@@ -1,7 +1,7 @@
 //
 // Folder monitor - the OS backend against a real filesystem. The base (filter, coalescing, flush) is covered
 // OS-independently in test_workspace with a fake monitor point; this only checks that the platform stream
-// delivers - FSEvents on macOS, inotify on Linux, the same cases for both.
+// delivers - FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows, the same cases for all.
 //
 #include <testinterface.h>
 #include <chrono>
@@ -28,8 +28,6 @@ DLL_EXPORT int test_foldermonitor_repeat(ITesting *t);
 DLL_EXPORT int test_foldermonitor(ITesting *t) {
     return kTR_Pass;
 }
-
-#if defined(GEDIT_MACOS) || defined(GEDIT_LINUX)
 
 static FolderMonitor::MonitorPoint::Ref CreatePlatformPoint(const std::filesystem::path &root) {
     return FolderMonitor::Create()->CreateMonitorPoint(root);
@@ -220,16 +218,3 @@ DLL_EXPORT int test_foldermonitor_repeat(ITesting *t) {
     return kTR_Pass;
 }
 
-#else
-
-DLL_EXPORT int test_foldermonitor_fsevents(ITesting *t) {
-    return kTR_Pass;
-}
-DLL_EXPORT int test_foldermonitor_stopinflight(ITesting *t) {
-    return kTR_Pass;
-}
-DLL_EXPORT int test_foldermonitor_repeat(ITesting *t) {
-    return kTR_Pass;
-}
-
-#endif

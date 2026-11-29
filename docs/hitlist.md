@@ -55,6 +55,10 @@ keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49
     up while git runs (`CREATE_NO_WINDOW`)
   - [ ] Windows - the editor quit while a git is running (a large repo, at once after opening) - exits at once, no
     `git.exe` left in Task Manager (the job object, `Process::StopAll`)
+  - [ ] Windows - **the folder monitor** (§4.7, `ReadDirectoryChangesW`; the `foldermonitor` module green on the XPS): a
+    file made / renamed / deleted in Explorer shows in the tree at once; an open file changed by another editor (Notepad)
+    reloads, or says it changed if it has edits; a build in the tree (`cmake --build` into `cmake-build-*`) leaves the
+    tree alone and the editor responsive
 - **Build messages** (#52) - the terminal version scripted (`build_messages`: `cc` on a broken file, `F8` / `Shift+F8` / `Ctrl+F8`)
   - [ ] Linux [x] Mac - the window: `make` / `cmake --build cmake-build-debug` with an error in a file - "build: N errors, M warnings" on the status line when it ends; `F8` opens the first error at its line and column ("error 1/N"), again goes on (errors, then warnings), `Shift+F8` back; `Cmd/Ctrl+[` comes back from each
   - [ ] Linux [x] Mac - `Cmd/Ctrl+F8`: the list (the command and the counts in the caption), type to filter, Enter goes there, `F8` goes on from that one

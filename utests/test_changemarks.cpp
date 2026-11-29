@@ -13,6 +13,7 @@
 #include "Core/Config/Config.h"
 #include "Core/Editor.h"
 #include "Core/Editor/Views/GutterView.h"
+#include "Core/Process.h"
 #include "Core/Graphics/Headless/HLScreen.h"
 #include "Core/UI/Views/RootView.h"
 #include "Core/Git/GitBase.h"
@@ -49,10 +50,23 @@ namespace {
         file << text;
     }
 
+    // Through Process, not std::system: no shell between, so the same on every platform (cmd.exe on Windows). The
+    // arguments are split on spaces - none of the calls has a space inside one
     bool Git(const fs::path &root, const std::string &arguments) {
-        auto command = "git -C '" + root.string() + "' -c user.name=test -c user.email=test@test -c commit.gpgsign=false "
-                       + arguments + " >/dev/null 2>&1";
-        return std::system(command.c_str()) == 0;
+        std::vector<std::string> argv = {"-C", root.string(), "-c", "user.name=test", "-c", "user.email=test@test",
+                                         "-c", "commit.gpgsign=false"};
+        size_t start = 0;
+        while (start < arguments.size()) {
+            auto end = arguments.find(' ', start);
+            if (end == std::string::npos) {
+                end = arguments.size();
+            }
+            if (end > start) {
+                argv.push_back(arguments.substr(start, end - start));
+            }
+            start = end + 1;
+        }
+        return Process::Create("git", argv)->Run().IsSuccess();
     }
 
     // A repository with 'src/file.txt' committed

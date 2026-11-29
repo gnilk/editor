@@ -244,8 +244,8 @@ if (APPLE)
     # Requires an Apple Developer ID certificate; see CPACK_BUNDLE_APPLE_CERT_APP + notarytool.
     include(CPack)
 elseif(WIN32)
-    # docs/windows-port.md - clang-cl (or cl) from Visual Studio. Phase 1: a window, editing, the config; the terminal,
-    # processes, the folder monitor and the system font fallback are stubs (src/Core/windows/)
+    # docs/windows-port.md - clang-cl (or cl) from Visual Studio. The terminal, the folder monitor and the system font
+    # fallback are stubs still (src/Core/windows/)
     message(STATUS "Windows build (${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION})")
 
     add_definitions(-DGEDIT_WINDOWS -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_CRT_SECURE_NO_WARNINGS)
@@ -688,9 +688,12 @@ list(APPEND utestsrc utests/test_runloop.cpp)
 list(APPEND utestsrc utests/test_cpplang.cpp)
 list(APPEND utestsrc utests/test_codeindex.cpp)
 list(APPEND utestsrc utests/test_exclusion.cpp)
-if (NOT WIN32)
-    # Real children and UnixPty - Windows' process and pty are stubs until phases 3 and 4 (docs/windows-port.md §7)
-    list(APPEND utestsrc utests/test_process.cpp)
+# Real children; the terminal's shell next to them is unix only until Windows' pty (phase 4, docs/windows-port.md §7)
+list(APPEND utestsrc utests/test_process.cpp)
+if (WIN32)
+    list(APPEND utestsrc utests/test_process_windows.cpp)
+else()
+    list(APPEND utestsrc utests/test_process_pty.cpp)
 endif()
 list(APPEND utestsrc utests/test_platform.cpp)
 list(APPEND utestsrc utests/test_lineendings.cpp)
@@ -770,13 +773,17 @@ endif()
 target_link_libraries(utests ${extlibs})
 gedit_warning_flags(utests)
 
-# test_process_stopall_atexit runs it: a program of its own that exits with a process running (open-bugs #32)
-if (NOT WIN32)
+# test_process_stopall_atexit runs it: a program of its own that exits with a process running (open-bugs #32); also
+# what a child sees (its working directory, its arguments)
+if (WIN32)
+    add_executable(process-exit-helper utests/helpers/process_exit_helper.cpp src/Core/Process.cpp
+                   src/Core/windows/ProcessWindows.cpp src/Core/windows/PlatformWindows.cpp)
+else()
     add_executable(process-exit-helper utests/helpers/process_exit_helper.cpp src/Core/Process.cpp src/Core/unix/ProcessUnix.cpp)
-    target_include_directories(process-exit-helper PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    gedit_warning_flags(process-exit-helper)
-    add_dependencies(utests process-exit-helper)
 endif()
+target_include_directories(process-exit-helper PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+gedit_warning_flags(process-exit-helper)
+add_dependencies(utests process-exit-helper)
 
 # Code index lexer benchmark (docs/code-index.md step 0) - a plain executable, not a trun case (trun links
 # the ASan runtime, which skews allocation-heavy numbers). Build in release: cmake --build --preset release

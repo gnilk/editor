@@ -47,6 +47,14 @@ keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49
     11-27: works, the flash is fine - a WinMain (no flash, but cmd no longer waits) not worth it for now
   - [ ] Windows - a clang-cl build with an error in the terminal panel (once phase 4 has a terminal) - `F8` to the line: MSVC's
     `file(12,5): error` read (unit tested on captured output)
+- **Windows, phase 3** (#81 - processes, 2026-11-29; `ProcessWindows`, the `process` / `gitstatus` / `changemarks` modules
+  green on the XPS)
+  - [ ] Windows - **git in the app**: open a clone (`goatedit %USERPROFILE%\src\github.com\editor`) - the tree colours the
+    changed and untracked files, the branch on the status line, the gutter's change marks on an edited line; edit + save a
+    file and its colour follows; `git switch` in a cmd next to it and the branch follows. **No console window** flashes
+    up while git runs (`CREATE_NO_WINDOW`)
+  - [ ] Windows - the editor quit while a git is running (a large repo, at once after opening) - exits at once, no
+    `git.exe` left in Task Manager (the job object, `Process::StopAll`)
 - **Build messages** (#52) - the terminal version scripted (`build_messages`: `cc` on a broken file, `F8` / `Shift+F8` / `Ctrl+F8`)
   - [ ] Linux [x] Mac - the window: `make` / `cmake --build cmake-build-debug` with an error in a file - "build: N errors, M warnings" on the status line when it ends; `F8` opens the first error at its line and column ("error 1/N"), again goes on (errors, then warnings), `Shift+F8` back; `Cmd/Ctrl+[` comes back from each
   - [ ] Linux [x] Mac - `Cmd/Ctrl+F8`: the list (the command and the counts in the caption), type to filter, Enter goes there, `F8` goes on from that one

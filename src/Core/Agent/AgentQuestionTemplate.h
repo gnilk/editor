@@ -61,7 +61,7 @@ namespace gedit {
 
         // A tool's file in the folders - the last folder that has it wins, like the templates - or empty
         static std::filesystem::path FindTool(const std::vector<std::filesystem::path> &folders, const std::string &name);
-        // How to start a tool's file: a '.py' with python3, anything else as is
+        // How to start a tool's file: a '.py' with Python (Platform::PythonCommand), anything else as is
         static Command ToolCommand(const std::filesystem::path &toolFile, const std::vector<std::string> &arguments);
         // A tool's output for the prompt: at most 'maxLines' lines, then one saying how many were cut
         static std::string CapOutput(const std::string &output, size_t maxLines);

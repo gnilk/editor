@@ -50,7 +50,8 @@ namespace gedit {
         // Same paths, same changes, same branch - nothing to redraw
         bool IsSameAs(const ChangeSet &other) const;
 
-        // The form paths are compared in: lexically normal, no trailing separator, '.' for an empty path
+        // The form paths are compared in: lexically normal, '/' between the names (git's), no trailing separator,
+        // '.' for an empty path
         static std::string Key(const std::filesystem::path &path);
     private:
         void Add(const std::filesystem::path &path, kChange change, bool isFolder);

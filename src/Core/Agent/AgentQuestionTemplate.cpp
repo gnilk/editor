@@ -11,6 +11,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include "AgentQuestionTemplate.h"
+#include "Core/Platform.h"
 
 using namespace gedit;
 namespace fs = std::filesystem;
@@ -216,7 +217,9 @@ fs::path AgentQuestionTemplate::FindTool(const std::vector<fs::path> &folders, c
 AgentQuestionTemplate::Command AgentQuestionTemplate::ToolCommand(const fs::path &toolFile, const std::vector<std::string> &arguments) {
     Command command;
     if (toolFile.extension() == ".py") {
-        command.program = "python3";
+        auto python = Platform::PythonCommand();
+        command.program = python.front();
+        command.arguments.assign(python.begin() + 1, python.end());
         command.arguments.push_back(toolFile.string());
     } else {
         command.program = toolFile.string();

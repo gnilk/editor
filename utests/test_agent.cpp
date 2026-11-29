@@ -555,7 +555,7 @@ DLL_EXPORT int test_agent_template_fill(ITesting *t) {
 }
 
 // A tool's command: split on spaces first, filled after - a value with a space stays one argument, an empty one goes;
-// a '.py' runs with python3; only a name, found in the tool folders (the later folder wins)
+// a '.py' runs with Python (python3, on Windows 'py -3'); only a name, found in the tool folders (the later folder wins)
 DLL_EXPORT int test_agent_template_tool(ITesting *t) {
     std::string error;
     auto structure = AgentQuestionTemplate::FromText("---\nname: s\nargs: [base]\nneeds: [file]\ntools:\n"
@@ -566,9 +566,10 @@ DLL_EXPORT int test_agent_template_tool(ITesting *t) {
     TR_ASSERT(t, (arguments == std::vector<std::string>{"--goatedit", "/Apps/My Editor/goatedit", "--file=a b.cpp"}));
 
     auto command = AgentQuestionTemplate::ToolCommand("/sys/Tools/typediff.py", arguments);
-    TR_ASSERT(t, command.program == "python3");
-    TR_ASSERT(t, command.arguments.size() == 4);
-    TR_ASSERT(t, command.arguments[0] == "/sys/Tools/typediff.py");
+    auto python = Platform::PythonCommand();
+    TR_ASSERT(t, command.program == python.front());
+    TR_ASSERT(t, command.arguments.size() == python.size() - 1 + 4);
+    TR_ASSERT(t, command.arguments[python.size() - 1] == std::filesystem::path("/sys/Tools/typediff.py").string());
     auto binary = AgentQuestionTemplate::ToolCommand("/sys/Tools/scan", {"-x"});
     TR_ASSERT(t, binary.program == "/sys/Tools/scan");
     TR_ASSERT(t, (binary.arguments == std::vector<std::string>{"-x"}));

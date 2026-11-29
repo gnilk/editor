@@ -154,6 +154,10 @@ bool Platform::WriteFileAtomic(const std::filesystem::path &path, const std::str
     return true;
 }
 
+std::vector<std::string> Platform::PythonCommand() {
+    return {"python3"};
+}
+
 // A unix program has no console of its own to give back - the terminal it runs in is the user's
 void Platform::ReleaseOwnConsole() {
 }

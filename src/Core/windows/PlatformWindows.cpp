@@ -161,6 +161,13 @@ std::optional<std::filesystem::path> Platform::FindExecutable(const std::string 
 
 // A temp file next to it, flushed, then moved over the target. Antivirus and the search indexer hold a just-written
 // file open for a moment, so the move is retried briefly.
+std::vector<std::string> Platform::PythonCommand() {
+    if (FindExecutable("py", GetEnvOr("PATH", ""))) {
+        return {"py", "-3"};
+    }
+    return {"python"};
+}
+
 bool Platform::WriteFileAtomic(const std::filesystem::path &path, const std::string &content) {
     std::filesystem::path tmpPath = path;
     tmpPath += ".tmp";

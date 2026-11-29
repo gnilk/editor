@@ -111,7 +111,9 @@ bool ChangeSet::IsSameAs(const ChangeSet &other) const {
 }
 
 std::string ChangeSet::Key(const fs::path &path) {
-    auto key = path.lexically_normal().string();
+    // '/' between the names on every platform, as git writes them: Windows' '\' would leave a listed folder's trailing
+    // separator on ('new/' -> 'new\') and a root below the top level would never match git's paths
+    auto key = path.lexically_normal().generic_string();
     while ((key.size() > 1) && (key.back() == '/')) {
         key.pop_back();
     }

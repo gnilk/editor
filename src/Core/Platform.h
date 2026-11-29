@@ -43,6 +43,10 @@ namespace gedit::Platform {
     std::optional<std::filesystem::path> FindExecutable(const std::string &name, const std::string &pathVariable,
                                                         const std::vector<std::filesystem::path> &moreDirs = {});
 
+    // How to run a Python 3 script: the program and the arguments before the script. 'python3' on unix; on Windows the
+    // 'py' launcher ('py -3') when it is on PATH, else 'python' - 'python3' there is often the Store's stub
+    std::vector<std::string> PythonCommand();
+
     // Writes 'content' so that a crash leaves either the old file or the new one, never half of it: a temp file next
     // to it, flushed to disk, then put in its place
     bool WriteFileAtomic(const std::filesystem::path &path, const std::string &content);

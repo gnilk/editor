@@ -78,8 +78,16 @@ bool LinuxFolderMonitorPoint::Stop() {
         close(iNotifyFd);
         iNotifyFd = -1;
     }
+    std::lock_guard<std::mutex> guard(watchesLock);
     watches.clear();
     return true;
+}
+
+// Main thread
+void LinuxFolderMonitorPoint::OnWatchIgnored(const std::filesystem::path &folder) {
+    if (iNotifyFd >= 0) {
+        AddWatch(folder);
+    }
 }
 
 void LinuxFolderMonitorPoint::EventThread() {
@@ -122,16 +130,20 @@ void LinuxFolderMonitorPoint::ProcessEvent(const struct inotify_event *event) {
         return;
     }
 
-    auto itWatch = watches.find(event->wd);
-    if (itWatch == watches.end()) {
-        return;
+    std::filesystem::path folder;
+    {
+        std::lock_guard<std::mutex> guard(watchesLock);
+        auto itWatch = watches.find(event->wd);
+        if (itWatch == watches.end()) {
+            return;
+        }
+        // The kernel removed the watch (folder deleted, or unmounted) - its wd may be handed out again
+        if (event->mask & IN_IGNORED) {
+            watches.erase(itWatch);
+            return;
+        }
+        folder = itWatch->second;
     }
-    // The kernel removed the watch (folder deleted, or unmounted) - its wd may be handed out again
-    if (event->mask & IN_IGNORED) {
-        watches.erase(itWatch);
-        return;
-    }
-    const auto folder = itWatch->second;
 
     // The watched folder itself was deleted or moved. Its parent's watch reports that too; only the root
     // has no parent watch, and then everything loaded may be stale.
@@ -151,6 +163,9 @@ void LinuxFolderMonitorPoint::ProcessEvent(const struct inotify_event *event) {
     if ((event->mask & IN_ISDIR) && (event->mask & (IN_CREATE | IN_MOVED_TO))) {
         if (IsFolderIncluded(path)) {
             WatchTree(path);
+        } else if (IsWatchedIgnored(path.lexically_normal())) {
+            // Listed in the tree, deleted and made again
+            AddWatch(path);
         }
     }
     OnRawEvent(path);
@@ -169,8 +184,15 @@ void LinuxFolderMonitorPoint::WatchTree(const std::filesystem::path &folder) {
             continue;
         }
         if (!IsFolderIncluded(it->path())) {
-            // Don't even walk it - a build tree or _deps can hold thousands of folders
-            it.disable_recursion_pending();
+            // Ignored, but listed in the tree (open-bugs #40)
+            auto normal = it->path().lexically_normal();
+            if (IsWatchedIgnored(normal)) {
+                AddWatch(it->path());
+            }
+            // Don't even walk it - a build tree or _deps can hold thousands of folders - unless the tree lists some
+            if (!HasWatchedIgnoredAtOrBelow(normal)) {
+                it.disable_recursion_pending();
+            }
             continue;
         }
         AddWatch(it->path());
@@ -190,6 +212,7 @@ void LinuxFolderMonitorPoint::AddWatch(const std::filesystem::path &folder) {
         return;
     }
     // The same folder gives the same wd (the mask is replaced) - the map stays one entry per folder
+    std::lock_guard<std::mutex> guard(watchesLock);
     watches[wd] = folder;
 }
 

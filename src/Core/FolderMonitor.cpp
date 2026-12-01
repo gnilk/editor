@@ -46,7 +46,43 @@ bool FolderMonitor::MonitorPoint::IsPathExcluded(const std::filesystem::path &pa
         return false;
     }
     std::error_code error;
-    return !exclusionRules->IsIncluded(path, std::filesystem::is_directory(path, error));
+    auto verdict = exclusionRules->Check(path, std::filesystem::is_directory(path, error));
+    if (verdict != ExclusionRules::kVerdict::kIgnored) {
+        return verdict == ExclusionRules::kVerdict::kExcluded;
+    }
+    // Ignored - unless the tree lists it: the folder itself, or an entry of one (open-bugs #40)
+    auto normal = path.lexically_normal();
+    return !IsWatchedIgnored(normal) && !IsWatchedIgnored(normal.parent_path());
+}
+
+void FolderMonitor::MonitorPoint::WatchIgnored(const std::filesystem::path &folder) {
+    auto canonical = pathutil::CanonicalPath(folder).lexically_normal();
+    {
+        std::lock_guard<std::mutex> guard(watchGuard);
+        if (!watchedIgnored.insert(canonical).second) {
+            return;
+        }
+    }
+    if (isRunning) {
+        OnWatchIgnored(canonical);
+    }
+}
+
+bool FolderMonitor::MonitorPoint::IsWatchedIgnored(const std::filesystem::path &folder) const {
+    std::lock_guard<std::mutex> guard(watchGuard);
+    return watchedIgnored.contains(folder);
+}
+
+bool FolderMonitor::MonitorPoint::HasWatchedIgnoredAtOrBelow(const std::filesystem::path &folder) const {
+    auto normal = folder.lexically_normal();
+    std::lock_guard<std::mutex> guard(watchGuard);
+    for (auto &watched : watchedIgnored) {
+        auto rel = watched.lexically_relative(normal);
+        if (!rel.empty() && (*rel.begin() != "..")) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // protected - called from the OS thread

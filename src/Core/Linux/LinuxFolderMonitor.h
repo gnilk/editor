@@ -13,6 +13,8 @@
 #include <atomic>
 #include <sys/inotify.h>
 
+#include <mutex>
+
 #include "logger.h"
 
 #include "Core/FolderMonitor.h"
@@ -46,11 +48,14 @@ namespace gedit {
         void WatchTree(const std::filesystem::path &folder);
         void AddWatch(const std::filesystem::path &folder);
         bool IsFolderIncluded(const std::filesystem::path &folder) const;
+        // An ignored folder listed in the tree gets its watch (open-bugs #40) - only it, deeper ones when listed
+        void OnWatchIgnored(const std::filesystem::path &folder) override;
 
     protected:
         gnilk::ILogger *logger = nullptr;
         int iNotifyFd = -1;
-        // wd -> folder. Filled by Start, then touched only by the event thread.
+        // wd -> folder. Filled by Start and the event thread, and by OnWatchIgnored on the main thread.
+        std::mutex watchesLock;
         std::unordered_map<int, std::filesystem::path> watches;
         bool isWatchLimitReported = false;
         std::thread eventThread;

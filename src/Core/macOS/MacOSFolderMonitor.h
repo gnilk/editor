@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <filesystem>
+#include <vector>
 
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>
@@ -40,9 +41,15 @@ namespace gedit {
         void OnFSEvents(size_t numEvents, const char **paths, const FSEventStreamEventFlags eventFlags[]);
     protected:
         MacOSFolderMonitorPoint() = default;
-        // The excluded top-level folders as concrete paths (FSEvents takes no globs, at most 8)
+        // An ignored folder listed in the tree: if the stream leaves it out, start it again without - from the event
+        // it stopped at, so nothing in between is missed (open-bugs #40)
+        void OnWatchIgnored(const std::filesystem::path &folder) override;
+        // The excluded top-level folders as concrete paths (FSEvents takes no globs, at most 8) - not one the tree
+        // lists (WatchIgnored)
         void SetOSExclusionPaths();
+        bool StartStream(FSEventStreamEventId sinceWhen);
     protected:
+        std::vector<std::filesystem::path> osExcludedPaths = {};
         FSEventStreamContext fsContext = {};
         FSEventStreamRef fsEventStream = nullptr;
         dispatch_queue_t dispatchQueue = nullptr;

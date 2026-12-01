@@ -814,6 +814,8 @@ namespace gedit {
         ExclusionRules::Ref CreateExclusionRules(const std::filesystem::path &rootPath);
         // The rules of the innermost root holding 'path'
         ExclusionRules::Ref ExclusionRulesFor(const std::filesystem::path &path);
+        // An ignored folder just listed is watched by its root's monitor (open-bugs #40)
+        void WatchIfIgnored(const Node::Ref &folder);
         bool IsPathIgnored(const std::filesystem::path &path, bool isFolder);
 
         bool RemoveNode(Node::Ref node);

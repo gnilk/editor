@@ -41,6 +41,9 @@ DLL_EXPORT int test_workspace_gonefromdisk(ITesting *t);
 DLL_EXPORT int test_workspace_monitorexclude(ITesting *t);
 DLL_EXPORT int test_workspace_monitorgitignore(ITesting *t);
 DLL_EXPORT int test_workspace_ignored(ITesting *t);
+DLL_EXPORT int test_workspace_ignoredlisted(ITesting *t);
+DLL_EXPORT int test_workspace_ignoredopenfile(ITesting *t);
+DLL_EXPORT int test_workspace_openstalefolder(ITesting *t);
 DLL_EXPORT int test_workspace_scannode_keepsopen(ITesting *t);
 DLL_EXPORT int test_workspace_reconcile(ITesting *t);
 DLL_EXPORT int test_workspace_monitorflush(ITesting *t);
@@ -765,6 +768,116 @@ DLL_EXPORT int test_workspace_ignored(ITesting *t) {
     TR_ASSERT(t, workspace.ReconcileFolder(src));
     TR_ASSERT(t, rootNode->FindNodeWithPath(root / "src" / "main.cpp")->IsIgnored());
     TR_ASSERT(t, !rootNode->FindNodeWithPath(root / "src" / "a.gen")->IsIgnored());
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// open-bugs #40: an ignored folder that is LISTED in the tree (expanded, a file opened in it, a restored session) is
+// watched until the session ends - '.gitignore' used to keep private files out of the repository, not out of sight.
+// A folder made in it shows up; folders never listed stay unwatched.
+DLL_EXPORT int test_workspace_ignoredlisted(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_ignoredlisted");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "private");
+    fs::create_directories(root / "out");
+    { std::ofstream(root / ".gitignore") << "/private/\n/out/\n"; }
+    { std::ofstream(root / "private" / "notes.txt") << "x\n"; }
+
+    Workspace workspace;
+    FakeMonitorGlue glue;
+    glue.Wire(workspace);
+    TR_ASSERT(t, workspace.OpenFolder(root.string()));
+    auto monitor = glue.monitor;
+    auto rootNode = workspace.GetProjectRoots()[0]->GetRootNode();
+
+    // Not listed yet: as before
+    TR_ASSERT(t, monitor->IsPathExcluded(root / "private" / "domain"));
+
+    auto priv = rootNode->FindNodeWithPath(root / "private");
+    TR_ASSERT(t, (priv != nullptr) && priv->IsIgnored());
+    workspace.ScanNode(priv);
+    // Listed: the folder and its entries are heard, deeper levels not until they are listed in turn
+    TR_ASSERT(t, !monitor->IsPathExcluded(root / "private"));
+    TR_ASSERT(t, !monitor->IsPathExcluded(root / "private" / "domain"));
+    TR_ASSERT(t, monitor->IsPathExcluded(root / "private" / "domain" / "qa.md"));
+    // Another ignored folder, never listed
+    TR_ASSERT(t, monitor->IsPathExcluded(root / "out" / "x.o"));
+
+    // A folder made from the shell shows up, as a frontier
+    fs::create_directories(root / "private" / "domain");
+    monitor->Event(root / "private" / "domain");
+    glue.RunPosted();
+    auto domain = rootNode->FindNodeWithPath(root / "private" / "domain");
+    TR_ASSERT(t, domain != nullptr);
+    TR_ASSERT(t, domain->IsIgnored());
+
+    // Listed in turn: a file made in it shows up
+    workspace.ScanNode(domain);
+    { std::ofstream(root / "private" / "domain" / "qa.md") << "x\n"; }
+    monitor->Event(root / "private" / "domain" / "qa.md");
+    glue.RunPosted();
+    TR_ASSERT(t, rootNode->FindNodeWithPath(root / "private" / "domain" / "qa.md") != nullptr);
+
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// open-bugs #40: a file opened below an ignored folder (a restored session, '.o') lists the folders on its way - they
+// are watched too, without an expand
+DLL_EXPORT int test_workspace_ignoredopenfile(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_ignoredopenfile");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "private" / "domain");
+    { std::ofstream(root / ".gitignore") << "/private/\n"; }
+    { std::ofstream(root / "private" / "domain" / "qa.md") << "x\n"; }
+
+    Workspace workspace;
+    FakeMonitorGlue glue;
+    glue.Wire(workspace);
+    TR_ASSERT(t, workspace.OpenFolder(root.string()));
+    auto monitor = glue.monitor;
+    auto projectRoot = workspace.GetProjectRoots()[0];
+
+    auto node = workspace.NewDocumentWithFileRef(root / "private" / "domain" / "qa.md");
+    TR_ASSERT(t, node != nullptr);
+    TR_ASSERT(t, projectRoot->GetRootNode()->FindNodeWithPath(root / "private" / "domain" / "qa.md") == node);
+    TR_ASSERT(t, !monitor->IsPathExcluded(root / "private" / "new"));
+    TR_ASSERT(t, !monitor->IsPathExcluded(root / "private" / "domain" / "qa.md"));
+
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// open-bugs #41: a file in the project whose folder came after its parent was listed (and the monitor didn't say so)
+// is found in the project - not put under 'default'. The listing is checked against disk, not trusted.
+DLL_EXPORT int test_workspace_openstalefolder(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_openstalefolder");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "docs");
+    { std::ofstream(root / "docs" / "a.md") << "x\n"; }
+
+    Workspace workspace;
+    TR_ASSERT(t, workspace.OpenFolder(root.string()));
+    auto projectRoot = workspace.GetProjectRoots()[0];
+    auto docs = projectRoot->GetRootNode()->FindNodeWithPath(root / "docs");
+    TR_ASSERT(t, docs != nullptr);
+    workspace.ScanNode(docs);
+    TR_ASSERT(t, docs->IsScanned());
+
+    // Made behind the tree's back
+    fs::create_directories(root / "docs" / "domain");
+    { std::ofstream(root / "docs" / "domain" / "qa.md") << "x\n"; }
+
+    auto node = workspace.NewDocumentWithFileRef(root / "docs" / "domain" / "qa.md");
+    TR_ASSERT(t, node != nullptr);
+    TR_ASSERT(t, projectRoot->GetRootNode()->FindNodeWithPath(root / "docs" / "domain" / "qa.md") == node);
+
     fs::remove_all(root, ec);
     return kTR_Pass;
 }

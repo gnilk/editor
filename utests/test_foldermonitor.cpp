@@ -23,6 +23,7 @@ DLL_EXPORT int test_foldermonitor(ITesting *t);
 DLL_EXPORT int test_foldermonitor_fsevents(ITesting *t);
 DLL_EXPORT int test_foldermonitor_stopinflight(ITesting *t);
 DLL_EXPORT int test_foldermonitor_repeat(ITesting *t);
+DLL_EXPORT int test_foldermonitor_watchignored(ITesting *t);
 }
 
 DLL_EXPORT int test_foldermonitor(ITesting *t) {
@@ -218,3 +219,51 @@ DLL_EXPORT int test_foldermonitor_repeat(ITesting *t) {
     return kTR_Pass;
 }
 
+
+// open-bugs #40: a '.gitignore'd folder the tree lists (WatchIgnored) is heard by the OS backend too - on macOS it was
+// left out of the stream at Start (FSEvents exclusion paths), on Linux it had no inotify watch. One never listed stays
+// unheard.
+DLL_EXPORT int test_foldermonitor_watchignored(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_fm_watchignored");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "private");           // exists at Start -> left out at the OS level
+    fs::create_directories(root / "out");
+    { std::ofstream(root / ".gitignore") << "/private/\n/out/\n"; }
+
+    PostCollector collector;
+    std::set<fs::path> dirty;
+    auto monitor = CreatePlatformPoint(root);
+    monitor->SetExclusionRules(ExclusionRules::Create(root, {}, true));
+    monitor->SetPostToMain([&collector](std::function<void()> callback) { collector.Post(std::move(callback)); });
+    monitor->SetDirtyHandler([&dirty](const std::set<fs::path> &folders, bool) {
+        dirty.insert(folders.begin(), folders.end());
+    });
+    TR_ASSERT(t, monitor->Start());
+    std::this_thread::sleep_for(300ms);
+
+    // Listed while running
+    monitor->WatchIgnored(root / "private");
+    std::this_thread::sleep_for(300ms);
+    fs::create_directories(root / "private" / "domain");
+    TR_ASSERT(t, collector.RunUntil([&dirty, &root]() { return dirty.contains(root / "private"); }, 3000ms));
+
+    // Its new folder, listed in turn: a file made in it
+    monitor->WatchIgnored(root / "private" / "domain");
+    std::this_thread::sleep_for(300ms);
+    dirty.clear();
+    { std::ofstream(root / "private" / "domain" / "qa.md") << "x\n"; }
+    TR_ASSERT(t, collector.RunUntil([&dirty, &root]() { return dirty.contains(root / "private" / "domain"); }, 3000ms));
+
+    // Never listed: nothing
+    collector.WaitAndRun(500ms);
+    dirty.clear();
+    { std::ofstream(root / "out" / "x.o") << "x\n"; }
+    collector.WaitAndRun(1000ms);
+    TR_ASSERT(t, !dirty.contains(root / "out"));
+
+    TR_ASSERT(t, monitor->Stop());
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}

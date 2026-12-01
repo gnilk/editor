@@ -405,6 +405,7 @@ Workspace::Node::Ref Workspace::EnsurePathInTree(const std::filesystem::path &pa
     // descended yet (the frontier). We scan ONLY from there, so cached levels are never re-listed (and
     // their scanned siblings never demoted).
     auto node = owningRoot->GetRootNode();
+    bool isRelisted = false;
     while (true) {
         Node::Ref next = nullptr;
         std::vector<Node::Ref> children;
@@ -420,11 +421,17 @@ Workspace::Node::Ref Workspace::EnsurePathInTree(const std::filesystem::path &pa
             }
         }
         if (next == nullptr) {
-            // No child on the path under `node`. If `node` was fully scanned, the next segment is
-            // genuinely absent (excluded / gone) - don't re-list a scanned dir. Otherwise `node` is the
-            // frontier to scan from.
+            // No child on the path under `node`. If `node` was fully scanned, its listing may be older than the
+            // file (made behind the tree's back, its folder unwatched - open-bugs #41): the file is on disk, so list
+            // `node` again, once. Still nothing - the next segment is excluded. Not scanned: `node` is the frontier.
             if (node->IsScanned()) {
-                return nullptr;
+                std::error_code ec;
+                if (isRelisted || !fs::exists(absFile, ec)) {
+                    return nullptr;
+                }
+                DoReconcileFolder(node);
+                isRelisted = true;
+                continue;
             }
             break;
         }
@@ -433,6 +440,7 @@ Workspace::Node::Ref Workspace::EnsurePathInTree(const std::filesystem::path &pa
             break;
         }
         node = next;                // cached, fully-scanned dir - keep descending
+        isRelisted = false;
     }
 
     ScanPathToReference(node, absFile);
@@ -523,9 +531,12 @@ void Workspace::ScanPathToReference(Node::Ref startNode, const std::filesystem::
             ApplyFsEntry(parent, path);
         }
     };
-    scanner.onLeaveDir = [&parents](const fs::path &, int, bool fullyScanned) {
+    scanner.onLeaveDir = [this, &parents](const fs::path &, int, bool fullyScanned) {
         if (parents.back() != nullptr) {
             parents.back()->SetIsScanned(fullyScanned);
+            if (fullyScanned) {
+                WatchIfIgnored(parents.back());
+            }
         }
         parents.pop_back();
     };
@@ -533,6 +544,7 @@ void Workspace::ScanPathToReference(Node::Ref startNode, const std::filesystem::
     scanner.ScanToReference(startNode->GetNodePath(), refPath, opts);
     // The scan root is never emitted, so mark it scanned here - we DID descend it toward refPath.
     startNode->SetIsScanned(true);
+    WatchIfIgnored(startNode);
 }
 
 // Add a file-ref node AND eagerly create its Document (the caller is explicitly opening this file).
@@ -918,6 +930,29 @@ void Workspace::ScanNode(Node::Ref node) {
     }
     DoReconcileFolder(node);
     node->SetIsScanned(true);
+    WatchIfIgnored(node);
+}
+
+// open-bugs #40: an ignored folder listed in the tree - by an expand, a file opened below it ('.o', a restored session)
+// - is kept current by its root's monitor until the session ends. Hooked where a folder is listed, never at the expand.
+void Workspace::WatchIfIgnored(const Node::Ref &folder) {
+    if ((folder == nullptr) || !folder->IsIgnored()) {
+        return;
+    }
+    auto folderPath = folder->GetNodePath().lexically_normal();
+    ProjectRoot::Ref owningRoot = nullptr;
+    size_t depthBest = 0;
+    for (auto &projectRoot : projectRoots) {
+        auto rootPath = projectRoot->GetRootPath().lexically_normal();
+        auto depth = (size_t)std::distance(rootPath.begin(), rootPath.end());
+        if ((projectRoot != defaultRoot) && IsAncestorPath(rootPath, folderPath) && (depth >= depthBest)) {
+            owningRoot = projectRoot;
+            depthBest = depth;
+        }
+    }
+    if ((owningRoot != nullptr) && owningRoot->HasFolderMonitor()) {
+        owningRoot->GetFolderMonitor()->WatchIgnored(folderPath);
+    }
 }
 
 bool Workspace::ReconcileFolder(Node::Ref node) {

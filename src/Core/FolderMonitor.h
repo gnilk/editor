@@ -71,8 +71,14 @@ namespace gedit {
             void SetDirtyHandler(DirtyDelegate newDirtyHandler);
 
             // True for a path nobody listens for: outside the root, or excluded / ignored (any component -
-            // 'cmake-build-debug/x/y.o'). Takes canonical paths.
+            // 'cmake-build-debug/x/y.o'). An ignored path is heard when it is, or is an entry of, a folder given to
+            // WatchIgnored. Takes canonical paths.
             bool IsPathExcluded(const std::filesystem::path &path) const;
+
+            // Main thread: an ignored folder is listed in the tree - keep it current until the session ends
+            // (open-bugs #40; '.gitignore' also keeps private files out of a repository, and those are worked in).
+            // Its entries are heard, deeper levels when they are listed in turn. Any time, before or after Start.
+            void WatchIgnored(const std::filesystem::path &folder);
 
         protected:
             MonitorPoint() = default;
@@ -84,6 +90,13 @@ namespace gedit {
             void OnRawEvent(const std::filesystem::path &path);
             // Any thread: the OS dropped events
             void OnLostEvents();
+            // Main thread: WatchIgnored added 'folder' (canonical) while running - a backend that doesn't hear ignored
+            // folders at the OS level starts to. The filter already lets its events through.
+            virtual void OnWatchIgnored(const std::filesystem::path &folder) {
+            }
+            bool IsWatchedIgnored(const std::filesystem::path &folder) const;
+            // 'folder' or something below it is watched though ignored - an OS-level exclusion of it would deafen that
+            bool HasWatchedIgnoredAtOrBelow(const std::filesystem::path &folder) const;
         private:
             // Caller holds dataGuard
             void PostFlush();
@@ -100,6 +113,9 @@ namespace gedit {
             std::set<std::filesystem::path> dirtyFolders = {};
             bool isLostEvents = false;
             bool isFlushPending = false;
+            // Read on the OS thread (the filter), written on the main thread
+            mutable std::mutex watchGuard;
+            std::set<std::filesystem::path> watchedIgnored = {};
         };
 
     public:

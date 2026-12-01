@@ -42,6 +42,31 @@ MacOSFolderMonitorPoint::~MacOSFolderMonitorPoint() {
 }
 
 bool MacOSFolderMonitorPoint::Start() {
+    return StartStream(kFSEventStreamEventIdSinceNow);
+}
+
+// Main thread
+void MacOSFolderMonitorPoint::OnWatchIgnored(const std::filesystem::path &folder) {
+    bool isLeftOut = false;
+    for (auto &excluded : osExcludedPaths) {
+        auto rel = folder.lexically_relative(excluded);
+        if (!rel.empty() && (*rel.begin() != "..")) {
+            isLeftOut = true;
+            break;
+        }
+    }
+    if (!isLeftOut) {
+        return;
+    }
+    auto logger = gnilk::Logger::GetLogger("FolderMonitor");
+    logger->Debug("Restarting the stream to hear the ignored folder: %s", folder.string().c_str());
+    // Events after this id come again (history), so the gap while the stream is down loses nothing
+    auto sinceWhen = FSEventsGetCurrentEventId();
+    Stop();
+    StartStream(sinceWhen);
+}
+
+bool MacOSFolderMonitorPoint::StartStream(FSEventStreamEventId sinceWhen) {
     if (isRunning) {
         return true;
     }
@@ -62,7 +87,7 @@ bool MacOSFolderMonitorPoint::Start() {
             &glbFSNotifyTrampoline,
             &fsContext,
             cfPathsToWatch,
-            kFSEventStreamEventIdSinceNow,
+            sinceWhen,
             kStreamLatency,
             kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot
     );
@@ -94,7 +119,9 @@ void MacOSFolderMonitorPoint::SetOSExclusionPaths() {
         return;
     }
 
-    // Only folders that exist now at the top level - a nested or later match is still dropped by the filter
+    // Only folders that exist now at the top level - a nested or later match is still dropped by the filter. Not one the
+    // tree lists, or has listed something in (WatchIgnored).
+    osExcludedPaths.clear();
     std::vector<std::filesystem::path> toExclude;
     std::error_code ec;
     for (auto it = std::filesystem::directory_iterator(pathToMonitor, ec); !ec && (it != std::filesystem::directory_iterator()); it.increment(ec)) {
@@ -102,13 +129,14 @@ void MacOSFolderMonitorPoint::SetOSExclusionPaths() {
             break;
         }
         std::error_code ecDir;
-        if (it->is_directory(ecDir) && !rules->IsIncluded(it->path(), true)) {
+        if (it->is_directory(ecDir) && !rules->IsIncluded(it->path(), true) && !HasWatchedIgnoredAtOrBelow(it->path().lexically_normal())) {
             toExclude.push_back(it->path());
         }
     }
     if (toExclude.empty()) {
         return;
     }
+    osExcludedPaths = toExclude;
 
     auto cfPathsToExclude = CFArrayCreateMutable(nullptr, static_cast<CFIndex>(toExclude.size()), &kCFTypeArrayCallBacks);
     for (auto &path : toExclude) {
@@ -151,6 +179,10 @@ void MacOSFolderMonitorPoint::OnFSEvents(size_t numEvents, const char **paths, c
                                                          kFSEventStreamEventFlagKernelDropped |
                                                          kFSEventStreamEventFlagRootChanged;
     for (size_t i = 0; i < numEvents; i++) {
+        // After a restart from an event id (OnWatchIgnored): the replay is over - a marker, no change
+        if (eventFlags[i] & kFSEventStreamEventFlagHistoryDone) {
+            continue;
+        }
         if (eventFlags[i] & lostFlags) {
             OnLostEvents();
             continue;

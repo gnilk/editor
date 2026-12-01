@@ -8,6 +8,20 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## Ignored folders kept current, the agent's tab not the console (2026-12-01) ✅
+
+**open-bugs #40, #41, #42** (found using the editor on a new project, 11-30). An ignored folder the tree has *listed* -
+expanded, a file opened below it, `.o`, a restored session - is watched until the session ends (`MonitorPoint::WatchIgnored`);
+`.o` lists a stale folder again when the file is on disk; the shipped `ai_agent` section is never the output console.
+**Load-bearing decisions:** `.gitignore` is also used for *privacy* (files kept out of GitHub, but worked in), so the tree
+decides, not the rule: hooked where a folder is listed (`ScanNode` / `ScanPathToReference`), never at the expand, so a
+restored session needs nothing of its own. Watching only keeps the tree honest - index, search and the agent's tools still
+skip ignored files. Collapsing doesn't stop it (the listing is kept, it would go stale). macOS restarts the FSEvents stream
+without that folder's OS-level exclusion, from the event it stopped at; Linux adds one inotify watch per listed folder.
+No 'editor messages' tab (user): simple confirmations move to the status line later (hitlist #86).
+
+---
+
 ## Build messages, the rest of step 4 (2026-11-20) ✅
 
 **Hitlist #52 done.** The build list shows each message's code on the line under it (the modal and the Messages tab);

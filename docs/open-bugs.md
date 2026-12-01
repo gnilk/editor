@@ -8,43 +8,6 @@ Numbers are stable (commits, docs and notes refer to them) - a fixed bug is remo
 
 ---
 
-## 42. Console output (`Buffer saved`, dot-command output) lands in the agent's tab
-
-Found 2026-11-30 (`screenshots/buffer_saved_wrong_terminal.png`, a project with Claude Code in the right panel). The
-output console is the terminal that had focus last: `TerminalView::OnActivate` calls `RegisterAsOutputConsole()`. Click
-into the agent's tab to chat, go back to the editor, `Cmd+S` - `savebuffer.js`'s `Console.WriteLine("Buffer saved")` is
-written into Claude Code's screen and garbles it (`Buffer savedde on (shift+tab to cycle)`). The Editor Agent's tab is
-already never the console (`AgentIntegrations.h`); a User Agent tab is a plain terminal, so it can be.
-
-**Decided (user, 2026-12-01):** a config problem - ship `ai_agent: { output_console: no }` in the default `config.yml`
-(a user's `ai_agent:` merges over it). No special 'editor messages' tab. Simple confirmations (`Buffer saved`) should
-go to the status line instead (`Editor::ShowStatusMessage`, 4 s fixed - fine as is) - that is hitlist #86, not this bug.
-
-## 41. `.o <file>` puts a file that is in the project under `default`
-
-Found 2026-11-30 (`screenshots/open_file_goes_to_default.png`). `.o private/domain/qa.md` - a file inside the project -
-opens under the `default` node. **Cause:** `Workspace::EnsurePathInTree` walks down to `private/`, which is scanned and has
-no `domain` child (the folder was made after the scan and the monitor never said so - #40), so it decides the path is
-absent and returns nullptr; `NewDocumentWithFileRef` then falls back to the default root. **Fix:** #40 fixes this case;
-also, when the file exists on disk under a project root, re-list a scanned folder that lacks the next path segment instead
-of trusting the old scan.
-
-## 40. A folder made inside a `.gitignore`d folder never shows in the tree
-
-Found 2026-11-30 (`screenshots/scanning_missing_new_folders.png`): `private/domain/` made from the shell doesn't appear
-under `private/`. `private/` is in `.gitignore` (dimmed). `FolderMonitor::MonitorPoint::IsPathExcluded` drops every event
-for a path `ExclusionRules` doesn't include - and `.gitignore` is soft (dimmed, a frontier until expanded, "skipped by index
-and monitor"), so nothing under an ignored folder is ever reported.
-
-**Not simply wrong (user, 2026-12-01):** the rule is right for build output (`cmake-build-*`), but here `.gitignore` was
-used for *safety* - keeping private files out of GitHub - and those are files the user works in.
-
-**Decided (user, 2026-12-01):** an ignored folder that has been *listed* in the tree is watched until the session ends -
-collapsing it doesn't stop that. The hook is where a folder is listed (`ScanNode` / `ScanPathToReference`), not the
-expand action, so every way in counts: expand, a file opened deep in it, `.o`, a restored session (it expands the same
-folders again). Folders never listed (`cmake-build-*`) stay unwatched. Privacy is unchanged: watching only keeps the tree
-honest - the code index, search and the agent's tools still skip ignored files.
-
 ## 39. SDL: the caret drifts right of the text on wide windows - nearly a cell at the right edge
 
 Found 2026-11-30 (`screenshots/cursor_off_left.png`, `cursor_off_right.png`). Flush with the text near the left, several

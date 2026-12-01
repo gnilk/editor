@@ -19,6 +19,15 @@ backend, in a sandbox HOME, and reads the screen back with its colours (`--list`
 ticked with `(scripted: <check>)` was ticked from that run, not by hand - it covers the editor, not the SDL backend's own
 keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49 fix).
 
+- **Ignored folders kept current, the agent's tab not the console** (open-bugs #40-#42 - `fix/ignored-folders-console`;
+  unit-tested on both, 1121 green Mac + Linux 2026-12-01)
+  - [ ] Linux [ ] Mac - a project whose `.gitignore` lists `private/`: expand `private/`, `mkdir private/domain` in the
+    terminal - `domain/` shows under it at once; expand it, `touch private/domain/qa.md` - shows. A folder never expanded
+    (`cmake-build-debug`) stays as it was, and a build doesn't flicker the tree
+  - [ ] Linux [ ] Mac - the same after a restart: `private/` was expanded when quitting - a new folder in it still shows
+  - [ ] Linux [ ] Mac - `.o private/domain/qa.md` opens it under `private/domain/` in the tree, not under `default`
+  - [ ] Linux [ ] Mac - the agent's tab (`config: ai_agent`, your own section without `output_console`): chat in it, click the
+    editor, `Cmd/Ctrl+S` - 'Buffer saved' lands in the Shell tab, never in the agent's screen
 - **Windows, the window** (#81, phase 1 - `feature/windows-port`, the XPS, `C:\Users\gnilk\src\github.com\editor\cmake-build-windows-debug\goatedit.exe`)
   - [x] Windows - opens at 300 % (3840x2400) sharp and at the right size, tree + highlighting + minimap, `räksmörgås.h` named
     right, clicks land, typing, `Ctrl+S` (an LF file stays LF) (2026-11-26)
@@ -297,7 +306,7 @@ Still wanted; done between the baseline steps as they come up. #53's remaining s
 
 | # | Item | Where | Size | Notes |
 |---|---|---|---|---|
-| 86 | Simple confirmations to the status line: a `StatusBar` JS module (`StatusBar.Show(msg)`, beside `Console`) over `Editor::ShowStatusMessage` (4 s, fixed); a redraw when the message runs out (today it stays until the next redraw); then sort the plugins' 98 `Console.WriteLine`s - confirmations (`Buffer saved`, `Reloaded`) to the status line, output asked for (`.theme list`, `.help`) stays in the console, errors both | open-bugs #42 | a day | user 2026-12-01: the function exists, no refactor; no special messages tab |
+| 86 | Simple confirmations to the status line: a `StatusBar` JS module (`StatusBar.Show(msg)`, beside `Console`) over `Editor::ShowStatusMessage` (4 s, fixed); a redraw when the message runs out (today it stays until the next redraw); then sort the plugins' 98 `Console.WriteLine`s - confirmations (`Buffer saved`, `Reloaded`) to the status line, output asked for (`.theme list`, `.help`) stays in the console, errors both | `TerminalController` / `ConsoleAPIWrapper` | a day | from open-bugs #42 (fixed); user 2026-12-01: the function exists, no refactor; no special messages tab |
 | 85 | A file changed on disk can't be missed: a banner / tint while `[!]` is set, the file marked in the tree, a notice on a silent reload of the shown file; a diff / merge later | usability §21 | a day | found 2026-11-30 working next to an agent; what it looks like is not decided |
 | 84 | A new app icon: the green border of today's reads as 'selected' in Cmd+Tab (the user always picks GoatEdit). Based on `lillen_orig_24bit_alpha.png` (the pixel goat), after macOS's icon rules - the standard rounded plate, a calm colour, no border; `.icns`, Linux `.svg` / `.png`, a Windows `.ico` | usability §20 | hours | note 2026-11-26 |
 | 83 | Trailing white space kept: the load drops it (`TextBuffer.cpp` `AppendLine`'s `rtrim`, and `Line(const std::u32string &)` trims too), so a save rewrites every such line - a stray diff in any repo opened in the editor (2026-11-26: a blank `config.cpp` header line in testrunner). Keep each line as read; trim only what the user edits, or a setting (`main.trim_trailing_whitespace: edited / all / none`?) - the silent-change class #81's line endings fixed | `src/Core/TextBuffer.cpp`, `src/Core/Line.cpp`, `windows-port.md` §4.2 ("not part of this") | half a day | found 2026-11-26; check what relies on lines having no trailing blanks (cursor at end, the tokenizer, reformat) before changing it |
@@ -325,9 +334,7 @@ Still wanted; done between the baseline steps as they come up. #53's remaining s
 | 36 | An "open folder" command (a dot-command and/or a key) - open a folder as the project after start-up | - | ? | no command for it yet; since #23 only `goatedit <one folder>` is a project, so this is the other way in. Design: what happens to the open files and the session |
 
 Smaller bugs not ranked yet: open-bugs #24 (readline history extras),
-#26 (`/usage` glyphs), #39 (SDL caret drifts on wide windows - cause known), #40 (folders under a `.gitignore`d folder
-not monitored - decided: listed = watched), #41 (`.o` into `default`, follows #40), #42 (console output into the agent's tab -
-a default config fix).
+#26 (`/usage` glyphs), #39 (SDL caret drifts on wide windows - cause known).
 
 ## Done
 

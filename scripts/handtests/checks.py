@@ -1654,6 +1654,124 @@ def sgr_mouse(kind, col, row):
     return f'\x1b[<{code};{col + 1};{row + 1}{"m" if kind == "release" else "M"}'.encode()
 
 
+def tree_names(g):
+    """The names in the project tree (the text left of the divider, above the status line), '+' / '-' and '/' dropped"""
+    names = []
+    for line in g.screen.lines():
+        if 'GoatEdit v' in line:
+            break
+        if '│' in line:
+            name = line.split('│')[0].strip().lstrip('+-').rstrip('/').strip()
+            if name:
+                names.append(name)
+    return names
+
+
+@check('open-bugs #40 #41 An ignored folder listed in the tree is kept current (also after a restart); .o finds a file in it')
+def ignored_folders(n):
+    sb, work = sandbox('ignored_folders')
+    git(work, 'init', '-q')
+    write(os.path.join(work, '.gitignore'), '/private/\n/out/\n')
+    write(os.path.join(work, 'private', 'notes.txt'), 'private notes\n')
+    write(os.path.join(work, 'out', 'old.o'), 'x\n')
+    write(os.path.join(work, 'a.txt'), 'file a\n')
+
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'private'), 'tree: private/ (ignored, dimmed) found')
+        g.send(ENTER, 0.6)
+        n(g.wait_for(lambda g: 'notes.txt' in tree_names(g), 2), 'expanded: notes.txt shows')
+        g.send(alt('t'), 0.4)
+        g.type('mkdir private/domain', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: 'domain' in tree_names(g), 4), f'mkdir private/domain in the terminal: domain/ shows in the tree {tree_names(g)}')
+        g.send(alt('p'), 0.4)
+        n(tree_select(g, 'domain'), 'tree: domain/ selectable')
+        g.send(ENTER, 0.6)
+        g.send(alt('t'), 0.4)
+        g.type('echo q > private/domain/qa.md', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: 'qa.md' in tree_names(g), 4), f'a file made in the new folder (expanded) shows {tree_names(g)}')
+        # Never expanded: stays as it was
+        g.type('mkdir out/sub', wait=0.1)
+        g.send(ENTER, 1.5)
+        n('sub' not in tree_names(g), 'out/ never expanded: nothing changes in the tree')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+    # The session brings private/ back expanded - it is listed again, so it is watched again
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        n(g.wait_for(lambda g: 'notes.txt' in tree_names(g), 3), f'restart: private/ comes back expanded {tree_names(g)}')
+        g.send(alt('t'), 0.4)
+        g.type('mkdir private/later', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: 'later' in tree_names(g), 4), f'after a restart a new folder in private/ shows {tree_names(g)}')
+        # #41: '.o' of a file in a folder the tree hasn't listed - under its folder, never under 'default'
+        g.type('mkdir private/later/deeper && echo deep > private/later/deeper/f.md', wait=0.1)
+        g.send(ENTER, 0.8)
+        g.type('.o private/later/deeper/f.md', wait=0.1)
+        g.send(ENTER, 1.0)
+        g.send(alt('e'), 0.5)
+        n(g.wait_text('deep', 2) and 'f.md' in g.status_line(), f'.o opened it ({g.status_line().strip()[:70]})')
+        names = tree_names(g)
+        n('default' not in names, f'.o: no "default" node {names}')
+        g.send(alt('p'), 0.4)
+        for folder in ('later', 'deeper'):
+            if tree_select(g, folder):
+                g.send(ENTER, 0.6)
+        names = tree_names(g)
+        n('f.md' in names and names.index('deeper') < names.index('f.md'), f'.o: f.md in the tree under private/later/deeper {names}')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
+@check('open-bugs #42 The agent tab (config: ai_agent, a user section without output_console) never gets console output')
+def console_not_agent(n):
+    sb, work = sandbox('console_not_agent')
+    write(os.path.join(work, 'a.txt'), 'hello\n')
+    # As the docs show it - the user's own section says nothing about output_console; the shipped one does
+    user_config(sb, 'main:\n'
+                    '  autosave_timeout_ms: 0\n'
+                    'panel:\n'
+                    '  tabs:\n'
+                    '    - name: Shell\n'
+                    '    - name: Agent\n'
+                    '      config: ai_agent\n'
+                    'ai_agent:\n'
+                    '  inherit: terminal\n'
+                    '  promote_target: yes\n')
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.quick('.o a.txt', 0.8)
+        # 'Chat' in the agent's tab, then back to the editor
+        g.send(alt('t'), 0.5)
+        g.send(alt('2'), 0.8)
+        g.type('echo chatting-$((6*7))', wait=0.1)
+        g.send(ENTER, 0.6)
+        n(g.wait_text('chatting-42', 2), 'the Agent tab is shown and used')
+        g.send(alt('e'), 0.5)
+        g.send(END, 0.2)
+        g.type('x', wait=0.3)
+        g.send(ctrl('s'), 1.0)
+        with open(os.path.join(work, 'a.txt')) as f:
+            n(f.read().startswith('hellox'), 'Ctrl+S saved')
+        n(g.screen.find('chatting-42') is not None and g.screen.find('Buffer saved') is None,
+          "'Buffer saved' is not written into the Agent tab (still shown)")
+        g.send(alt('t'), 0.5)
+        g.send(alt('1'), 0.8)
+        n(g.wait_text('Buffer saved', 2), "it is in the Shell tab")
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#41 Drag to select in the editor')
 def drag_select(n):
     sb, work = sandbox('drag_select')

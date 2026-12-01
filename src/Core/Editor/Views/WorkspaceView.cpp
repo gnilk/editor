@@ -41,6 +41,12 @@ static void FillTreeView(WorkspaceView::TreeRef tree, WorkspaceView::TreeNodeRef
     auto itExpandCollapse = expandCollapseCache.find(node->GetNodePath().string());
     if (itExpandCollapse != expandCollapseCache.end()) {
         parent->isExpanded = itExpandCollapse->second;
+        // Expanded in the saved session but not read this run - an ignored folder (the start-up scan stops at it) or one
+        // past the scan's limits. Listed here as an expand lists it, so it shows - and an ignored one is watched (open-bugs #40)
+        if (parent->isExpanded && node->IsFolder() && !node->IsScanned() && !fs::is_symlink(node->GetNodePath())) {
+            Editor::Instance().GetWorkspace()->ScanNode(node);
+            parent->hasUnfetchedChildren = false;
+        }
     }
 
 

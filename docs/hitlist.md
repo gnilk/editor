@@ -20,14 +20,18 @@ ticked with `(scripted: <check>)` was ticked from that run, not by hand - it cov
 keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49 fix).
 
 - **Ignored folders kept current, the agent's tab not the console** (open-bugs #40-#42 - `fix/ignored-folders-console`;
-  unit-tested on both, 1121 green Mac + Linux 2026-12-01)
-  - [ ] Linux [ ] Mac - a project whose `.gitignore` lists `private/`: expand `private/`, `mkdir private/domain` in the
-    terminal - `domain/` shows under it at once; expand it, `touch private/domain/qa.md` - shows. A folder never expanded
-    (`cmake-build-debug`) stays as it was, and a build doesn't flicker the tree
-  - [ ] Linux [ ] Mac - the same after a restart: `private/` was expanded when quitting - a new folder in it still shows
-  - [ ] Linux [ ] Mac - `.o private/domain/qa.md` opens it under `private/domain/` in the tree, not under `default`
-  - [ ] Linux [ ] Mac - the agent's tab (`config: ai_agent`, your own section without `output_console`): chat in it, click the
-    editor, `Cmd/Ctrl+S` - 'Buffer saved' lands in the Shell tab, never in the agent's screen
+  1121 unit tests + every app check green on Mac and Linux 2026-12-01; the SDL window itself still by hand)
+  - [x] Linux [x] Mac - a project whose `.gitignore` lists `private/`: expand `private/`, `mkdir private/domain` in the
+    terminal - `domain/` shows under it at once; expand it, add `qa.md` - shows. A folder never expanded (`out/`) stays as
+    it was (scripted: `ignored_folders`)
+  - [x] Linux [x] Mac - the same after a restart: `private/` comes back expanded and a new folder in it still shows - this
+    was broken (the start-up scan stops at an ignored folder; found by the check, fixed in `FillTreeView`) (scripted: `ignored_folders`)
+  - [x] Linux [x] Mac - `.o private/later/deeper/f.md` (a folder the tree never listed) opens it under its folder, no
+    `default` node (scripted: `ignored_folders`)
+  - [x] Linux [x] Mac - the agent's tab (`config: ai_agent`, your own section without `output_console`): use it, go to the
+    editor, `Ctrl+S` - 'Buffer saved' lands in the Shell tab, never in the agent's screen (scripted: `console_not_agent`)
+  - [ ] Linux [ ] Mac - the window, your real project (retcalc): the same with Claude Code in the right panel, a build
+    running in `cmake-build-*` doesn't make the tree flicker
 - **Windows, the window** (#81, phase 1 - `feature/windows-port`, the XPS, `C:\Users\gnilk\src\github.com\editor\cmake-build-windows-debug\goatedit.exe`)
   - [x] Windows - opens at 300 % (3840x2400) sharp and at the right size, tree + highlighting + minimap, `räksmörgås.h` named
     right, clicks land, typing, `Ctrl+S` (an LF file stays LF) (2026-11-26)

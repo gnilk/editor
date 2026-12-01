@@ -36,6 +36,7 @@ DLL_EXPORT int test_config_policy_denied(ITesting *t);
 DLL_EXPORT int test_config_project_strip_anysection(ITesting *t);
 DLL_EXPORT int test_config_inherit(ITesting *t);
 DLL_EXPORT int test_config_inherit_guards(ITesting *t);
+DLL_EXPORT int test_config_aiagent_notconsole(ITesting *t);
 DLL_EXPORT int test_config_patch_replace(ITesting *t);
 DLL_EXPORT int test_config_patch_insert(ITesting *t);
 DLL_EXPORT int test_config_patch_newsection(ITesting *t);
@@ -451,6 +452,32 @@ DLL_EXPORT int test_config_inherit(ITesting *t) {
     TR_ASSERT(t, !(*cfg)["ai_agent"].HasKey("init"));
     TR_ASSERT(t, (*cfg)["ai_agent"].GetStr("inherit") == "terminal");
     TR_ASSERT(t, (*cfg)["terminal"]["colours"].GetStr("bg") == "black");
+    return kTR_Pass;
+}
+
+// open-bugs #42: the agent's tab is never the output console - 'Buffer saved' was written into Claude Code's screen. The
+// shipped 'ai_agent' section says so, and a user's own 'ai_agent:' (as the docs show it) merges over it and keeps it.
+DLL_EXPORT int test_config_aiagent_notconsole(ITesting *t) {
+    std::ifstream file("resources/config.yml");
+    TR_ASSERT(t, file.is_open());
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    auto shipped = ConfigNode::FromString(buffer.str());
+    TR_ASSERT(t, shipped.has_value());
+    TR_ASSERT(t, !shipped->ResolveSection("ai_agent").GetBool("output_console", true));
+
+    auto user = ConfigNode::FromString(
+        "ai_agent:\n"
+        "  inherit: terminal\n"
+        "  bootstrap: [ claude ]\n"
+        "  promote_target: yes\n");
+    TR_ASSERT(t, user.has_value());
+    shipped->MergeNode(*user);
+    auto agent = shipped->ResolveSection("ai_agent");
+    TR_ASSERT(t, !agent.GetBool("output_console", true));
+    TR_ASSERT(t, agent.GetSequenceOfStr("bootstrap") == std::vector<std::string>{"claude"});
+    // A plain terminal still is one
+    TR_ASSERT(t, shipped->ResolveSection("terminal").GetBool("output_console", true));
     return kTR_Pass;
 }
 

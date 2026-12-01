@@ -297,6 +297,7 @@ Still wanted; done between the baseline steps as they come up. #53's remaining s
 
 | # | Item | Where | Size | Notes |
 |---|---|---|---|---|
+| 85 | A file changed on disk can't be missed: a banner / tint while `[!]` is set, the file marked in the tree, a notice on a silent reload of the shown file; a diff / merge later | usability §21 | a day | found 2026-11-30 working next to an agent; what it looks like is not decided |
 | 84 | A new app icon: the green border of today's reads as 'selected' in Cmd+Tab (the user always picks GoatEdit). Based on `lillen_orig_24bit_alpha.png` (the pixel goat), after macOS's icon rules - the standard rounded plate, a calm colour, no border; `.icns`, Linux `.svg` / `.png`, a Windows `.ico` | usability §20 | hours | note 2026-11-26 |
 | 83 | Trailing white space kept: the load drops it (`TextBuffer.cpp` `AppendLine`'s `rtrim`, and `Line(const std::u32string &)` trims too), so a save rewrites every such line - a stray diff in any repo opened in the editor (2026-11-26: a blank `config.cpp` header line in testrunner). Keep each line as read; trim only what the user edits, or a setting (`main.trim_trailing_whitespace: edited / all / none`?) - the silent-change class #81's line endings fixed | `src/Core/TextBuffer.cpp`, `src/Core/Line.cpp`, `windows-port.md` §4.2 ("not part of this") | half a day | found 2026-11-26; check what relies on lines having no trailing blanks (cursor at end, the tokenizer, reformat) before changing it |
 | 81 | Windows port (SDL3 only): a platform layer first - per-platform classes / functions instead of `#ifdef` (`FolderMonitor`, `PtySession`, `UserDirs`, `Platform::*`) on Linux + macOS, line endings kept; then the Windows build cross-compiled (llvm-mingw, Wine, scp), `%USERPROFILE%\.goatedit`, AltGr, ConPTY with Git Bash by default | `windows-port.md` (on main, cb6ea2fc) | 2-3 weeks | analysis 2026-11-24, decisions taken; phase 0 (the platform layer) is worth doing on its own |
@@ -323,7 +324,9 @@ Still wanted; done between the baseline steps as they come up. #53's remaining s
 | 36 | An "open folder" command (a dot-command and/or a key) - open a folder as the project after start-up | - | ? | no command for it yet; since #23 only `goatedit <one folder>` is a project, so this is the other way in. Design: what happens to the open files and the session |
 
 Smaller bugs not ranked yet: open-bugs #24 (readline history extras),
-#26 (`/usage` glyphs).
+#26 (`/usage` glyphs), #39 (SDL caret drifts on wide windows - cause known), #40 (folders under a `.gitignore`d folder
+not monitored - needs a decision), #41 (`.o` into `default`, follows #40), #42 (console output into the agent's tab -
+which terminal is the console?).
 
 ## Done
 

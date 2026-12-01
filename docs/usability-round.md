@@ -1230,3 +1230,19 @@ following macOS's app icon rules (Big Sur and later):
 
 **Outputs:** the `.icns` (all sizes, `iconutil`), the Linux `.svg` + 512 `.png` (`Assets/Graphics/com.gnilk.goatedit.*`), and a
 Windows `.ico` for the port's packaging (`windows-port.md` §7, phase 5). `Assets/Graphics/convert.sh` makes the sizes today.
+
+## 21. Note - a file changed on disk has to be seen (not scheduled)
+
+**The problem (user, 2026-11-30):** working next to an agent, the agent rewrites a file the user is editing. §0b handles it
+correctly but quietly: no unsaved edits - a silent reload; unsaved edits - kept, `[!]` in the header and one status-line
+message (`Workspace` folder flush), autosave won't write over it (`Node::AutoSaveData`), `.s` / `Cmd+S` asks Overwrite /
+Reload / Cancel. The user misses the `[!]` and the message, keeps editing, and in the end one side is lost - a reload drops
+the edits, an overwrite drops the agent's change. There is no merge.
+
+**Wanted:** something that can't be missed while it lasts. Not decided what (user, 2026-12-01) - ideas:
+- A banner across the top of the editor while `[!]` is set: "Changed on disk - Reload / Overwrite / Diff", with keys.
+- A background tint on the editor (or its header / gutter) while in conflict.
+- The file marked in the workspace tree and the open-files row too, not only the header.
+- A short notice for a silent reload of the file being looked at ("reloaded - changed by another program"), so a jump in the
+  text has a cause.
+- Later: a diff of the two sides (#68's diff view), then a three-way merge - larger, its own row when wanted.

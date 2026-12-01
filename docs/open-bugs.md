@@ -4,7 +4,54 @@ Durable list of known defects we've chosen NOT to fix in-place yet, with enough 
 up cold. Referenced from CLAUDE.md ("Documentation") so it surfaces each session.
 
 Numbers are stable (commits, docs and notes refer to them) - a fixed bug is removed, never renumbered.
-**Next bug is #39.**
+**Next bug is #43.**
+
+---
+
+## 42. Console output (`Buffer saved`, dot-command output) lands in the agent's tab
+
+Found 2026-11-30 (`screenshots/buffer_saved_wrong_terminal.png`, a project with Claude Code in the right panel). The
+output console is the terminal that had focus last: `TerminalView::OnActivate` calls `RegisterAsOutputConsole()`. Click
+into the agent's tab to chat, go back to the editor, `Cmd+S` - `savebuffer.js`'s `Console.WriteLine("Buffer saved")` is
+written into Claude Code's screen and garbles it (`Buffer savedde on (shift+tab to cycle)`). The Editor Agent's tab is
+already never the console (`AgentIntegrations.h`); a User Agent tab is a plain terminal, so it can be.
+
+**Open (user, 2026-12-01):** maybe `Console.WriteLine` should go to one specific terminal, not the last one used - not
+decided. Options: a configured / fixed console tab (the bottom panel's first shell); never a tab running a full-screen app
+or an agent (alt screen, or a tab whose `config:` is an agent); short notices like `Buffer saved` to the status line.
+
+## 41. `.o <file>` puts a file that is in the project under `default`
+
+Found 2026-11-30 (`screenshots/open_file_goes_to_default.png`). `.o private/domain/qa.md` - a file inside the project -
+opens under the `default` node. **Cause:** `Workspace::EnsurePathInTree` walks down to `private/`, which is scanned and has
+no `domain` child (the folder was made after the scan and the monitor never said so - #40), so it decides the path is
+absent and returns nullptr; `NewDocumentWithFileRef` then falls back to the default root. **Fix:** #40 fixes this case;
+also, when the file exists on disk under a project root, re-list a scanned folder that lacks the next path segment instead
+of trusting the old scan.
+
+## 40. A folder made inside a `.gitignore`d folder never shows in the tree
+
+Found 2026-11-30 (`screenshots/scanning_missing_new_folders.png`): `private/domain/` made from the shell doesn't appear
+under `private/`. `private/` is in `.gitignore` (dimmed). `FolderMonitor::MonitorPoint::IsPathExcluded` drops every event
+for a path `ExclusionRules` doesn't include - and `.gitignore` is soft (dimmed, a frontier until expanded, "skipped by index
+and monitor"), so nothing under an ignored folder is ever reported.
+
+**Not simply wrong (user, 2026-12-01):** the rule is right for build output (`cmake-build-*`), but here `.gitignore` was
+used for *safety* - keeping private files out of GitHub - and those are files the user works in. Needs thinking through:
+watch an ignored folder once the user has expanded it (or has a file open in it)? A config list of ignored folders still
+watched? Telling "ignored because generated" from "ignored because private" isn't possible from `.gitignore` alone.
+
+## 39. SDL: the caret drifts right of the text on wide windows - nearly a cell at the right edge
+
+Found 2026-11-30 (`screenshots/cursor_off_left.png`, `cursor_off_right.png`). Flush with the text near the left, several
+pixels off at the right end of a long line; worst in a terminal tab (the agent in the right panel). **Cause:**
+`SDLScreen::ComputeScalingFactors` truncates the column count (`cols = widthPixels / fontWidthAverage`), so the grid's cell
+is `widthPixels / cols` - a little wider than the font's advance. The caret (and anything placed by column) is on that
+grid (`SDLTranslate`, `col / fac_x_to_rc`); text is drawn from its start column and then steps by
+`glyphFont->CellAdvance() / density` per character (`SDLFont::RenderGlyph`). The gap grows by a fraction of a pixel per
+column. The terminal draws a row as one run, so the whole row drifts; the editor draws per token, each re-anchored to the
+grid - which is why one long token (a `=====` line) shows it. Both SDL2 and SDL3. **Fix:** step glyphs by the grid's cell
+width (or place each glyph at its own column), so text and caret share one source of truth.
 
 ---
 

@@ -16,9 +16,9 @@ into the agent's tab to chat, go back to the editor, `Cmd+S` - `savebuffer.js`'s
 written into Claude Code's screen and garbles it (`Buffer savedde on (shift+tab to cycle)`). The Editor Agent's tab is
 already never the console (`AgentIntegrations.h`); a User Agent tab is a plain terminal, so it can be.
 
-**Open (user, 2026-12-01):** maybe `Console.WriteLine` should go to one specific terminal, not the last one used - not
-decided. Options: a configured / fixed console tab (the bottom panel's first shell); never a tab running a full-screen app
-or an agent (alt screen, or a tab whose `config:` is an agent); short notices like `Buffer saved` to the status line.
+**Decided (user, 2026-12-01):** a config problem - ship `ai_agent: { output_console: no }` in the default `config.yml`
+(a user's `ai_agent:` merges over it). No special 'editor messages' tab. Simple confirmations (`Buffer saved`) should
+go to the status line instead (`Editor::ShowStatusMessage`, 4 s fixed - fine as is) - that is hitlist #86, not this bug.
 
 ## 41. `.o <file>` puts a file that is in the project under `default`
 
@@ -37,9 +37,13 @@ for a path `ExclusionRules` doesn't include - and `.gitignore` is soft (dimmed, 
 and monitor"), so nothing under an ignored folder is ever reported.
 
 **Not simply wrong (user, 2026-12-01):** the rule is right for build output (`cmake-build-*`), but here `.gitignore` was
-used for *safety* - keeping private files out of GitHub - and those are files the user works in. Needs thinking through:
-watch an ignored folder once the user has expanded it (or has a file open in it)? A config list of ignored folders still
-watched? Telling "ignored because generated" from "ignored because private" isn't possible from `.gitignore` alone.
+used for *safety* - keeping private files out of GitHub - and those are files the user works in.
+
+**Decided (user, 2026-12-01):** an ignored folder that has been *listed* in the tree is watched until the session ends -
+collapsing it doesn't stop that. The hook is where a folder is listed (`ScanNode` / `ScanPathToReference`), not the
+expand action, so every way in counts: expand, a file opened deep in it, `.o`, a restored session (it expands the same
+folders again). Folders never listed (`cmake-build-*`) stay unwatched. Privacy is unchanged: watching only keeps the tree
+honest - the code index, search and the agent's tools still skip ignored files.
 
 ## 39. SDL: the caret drifts right of the text on wide windows - nearly a cell at the right edge
 

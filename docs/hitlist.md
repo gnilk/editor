@@ -297,6 +297,7 @@ Still wanted; done between the baseline steps as they come up. #53's remaining s
 
 | # | Item | Where | Size | Notes |
 |---|---|---|---|---|
+| 86 | Simple confirmations to the status line: a `StatusBar` JS module (`StatusBar.Show(msg)`, beside `Console`) over `Editor::ShowStatusMessage` (4 s, fixed); a redraw when the message runs out (today it stays until the next redraw); then sort the plugins' 98 `Console.WriteLine`s - confirmations (`Buffer saved`, `Reloaded`) to the status line, output asked for (`.theme list`, `.help`) stays in the console, errors both | open-bugs #42 | a day | user 2026-12-01: the function exists, no refactor; no special messages tab |
 | 85 | A file changed on disk can't be missed: a banner / tint while `[!]` is set, the file marked in the tree, a notice on a silent reload of the shown file; a diff / merge later | usability §21 | a day | found 2026-11-30 working next to an agent; what it looks like is not decided |
 | 84 | A new app icon: the green border of today's reads as 'selected' in Cmd+Tab (the user always picks GoatEdit). Based on `lillen_orig_24bit_alpha.png` (the pixel goat), after macOS's icon rules - the standard rounded plate, a calm colour, no border; `.icns`, Linux `.svg` / `.png`, a Windows `.ico` | usability §20 | hours | note 2026-11-26 |
 | 83 | Trailing white space kept: the load drops it (`TextBuffer.cpp` `AppendLine`'s `rtrim`, and `Line(const std::u32string &)` trims too), so a save rewrites every such line - a stray diff in any repo opened in the editor (2026-11-26: a blank `config.cpp` header line in testrunner). Keep each line as read; trim only what the user edits, or a setting (`main.trim_trailing_whitespace: edited / all / none`?) - the silent-change class #81's line endings fixed | `src/Core/TextBuffer.cpp`, `src/Core/Line.cpp`, `windows-port.md` §4.2 ("not part of this") | half a day | found 2026-11-26; check what relies on lines having no trailing blanks (cursor at end, the tokenizer, reformat) before changing it |
@@ -325,8 +326,8 @@ Still wanted; done between the baseline steps as they come up. #53's remaining s
 
 Smaller bugs not ranked yet: open-bugs #24 (readline history extras),
 #26 (`/usage` glyphs), #39 (SDL caret drifts on wide windows - cause known), #40 (folders under a `.gitignore`d folder
-not monitored - needs a decision), #41 (`.o` into `default`, follows #40), #42 (console output into the agent's tab -
-which terminal is the console?).
+not monitored - decided: listed = watched), #41 (`.o` into `default`, follows #40), #42 (console output into the agent's tab -
+a default config fix).
 
 ## Done
 

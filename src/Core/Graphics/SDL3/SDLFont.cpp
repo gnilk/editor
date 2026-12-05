@@ -67,7 +67,7 @@ void SDLFont::RenderGlyph(float &x, float y, char32_t codePoint, float slant) {
             }
         }
     }
-    x += glyphFont->CellAdvance() / density;
+    x += (cellWidth > 0.0f) ? cellWidth : glyphFont->CellAdvance() / density;
 }
 
 // The glyph as a quad sheared about the baseline: a point 'h' above it moves right by slant * h (a descender left).

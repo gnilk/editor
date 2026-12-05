@@ -39,7 +39,14 @@ namespace gedit::SDL3 {
         // ASCII, at most 'maxChars' bytes - one cell per byte
         void RenderText(float x, float y, const char *text, size_t maxChars = SIZE_MAX, float slant = 0.0f);
 
+        // The font's own advance - what the grid is laid out from
         float MeasureText(const char *text) const;
+
+        // The grid's cell in logical pixels: each character steps by it, so text lands on the same columns as the caret
+        // and anything else placed by column (open-bugs #39). 0 = the font's own advance.
+        void SetCellWidth(float newCellWidth) {
+            cellWidth = newCellWidth;
+        }
 
         // Fonts to draw what this one has no glyph for, tried in order (GlyphFont::SetFallbackFiles)
         void SetFallbackFiles(const std::vector<std::filesystem::path> &files) {
@@ -81,6 +88,7 @@ namespace gedit::SDL3 {
         SDL_Renderer *renderer = nullptr;
         GlyphFont::Ref glyphFont;
         float density = 1.0f;
+        float cellWidth = 0.0f;
         std::vector<TexturePtr> textures;           // by page, made the first time the page is drawn from
         std::array<uint8_t, 256> coverageCurve = GlyphFont::CoverageCurve(1.0f);
         Uint8 colorR = 0xff;

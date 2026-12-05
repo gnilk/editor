@@ -8,20 +8,6 @@ Numbers are stable (commits, docs and notes refer to them) - a fixed bug is remo
 
 ---
 
-## 39. SDL: the caret drifts right of the text on wide windows - nearly a cell at the right edge
-
-Found 2026-11-30 (`screenshots/cursor_off_left.png`, `cursor_off_right.png`). Flush with the text near the left, several
-pixels off at the right end of a long line; worst in a terminal tab (the agent in the right panel). **Cause:**
-`SDLScreen::ComputeScalingFactors` truncates the column count (`cols = widthPixels / fontWidthAverage`), so the grid's cell
-is `widthPixels / cols` - a little wider than the font's advance. The caret (and anything placed by column) is on that
-grid (`SDLTranslate`, `col / fac_x_to_rc`); text is drawn from its start column and then steps by
-`glyphFont->CellAdvance() / density` per character (`SDLFont::RenderGlyph`). The gap grows by a fraction of a pixel per
-column. The terminal draws a row as one run, so the whole row drifts; the editor draws per token, each re-anchored to the
-grid - which is why one long token (a `=====` line) shows it. Both SDL2 and SDL3. **Fix:** step glyphs by the grid's cell
-width (or place each glyph at its own column), so text and caret share one source of truth.
-
----
-
 ## 38. macOS: an asset-only change (a plugin script, config.yml) doesn't reach the app bundle until the binary relinks
 
 Found 2026-11-26 (line endings, `savebuffer.js`). The bundle's `SharedSupport` is filled by a `POST_BUILD` command on

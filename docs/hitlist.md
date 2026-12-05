@@ -19,7 +19,7 @@ backend, in a sandbox HOME, and reads the screen back with its colours (`--list`
 ticked with `(scripted: <check>)` was ticked from that run, not by hand - it covers the editor, not the SDL backend's own
 keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49 fix).
 
-- **Ignored folders kept current, the agent's tab not the console** (open-bugs #40-#42 - `fix/ignored-folders-console`;
+- **Ignored folders kept current, the agent's tab not the console, the caret on the text** (open-bugs #39-#42 - `fix/ignored-folders-console`;
   1121 unit tests + every app check green on Mac and Linux 2026-12-01; the SDL window itself still by hand)
   - [x] Linux [x] Mac - a project whose `.gitignore` lists `private/`: expand `private/`, `mkdir private/domain` in the
     terminal - `domain/` shows under it at once; expand it, add `qa.md` - shows. A folder never expanded (`out/`) stays as
@@ -30,6 +30,9 @@ keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49
     `default` node (scripted: `ignored_folders`)
   - [x] Linux [x] Mac - the agent's tab (`config: ai_agent`, your own section without `output_console`): use it, go to the
     editor, `Ctrl+S` - 'Buffer saved' lands in the Shell tab, never in the agent's screen (scripted: `console_not_agent`)
+  - [ ] Linux [x] Mac - the caret stays on the text at the right edge of a wide window: a long comment line (one token)
+    and an `x+x+x+` line end on the same column (Mac: window captures before/after, 12-05); in the agent's tab on the
+    right, the caret sits on the character it is at, all the way across (#39)
   - [ ] Linux [ ] Mac - the window, your real project (retcalc): the same with Claude Code in the right panel, a build
     running in `cmake-build-*` doesn't make the tree flicker
 - **Windows, the window** (#81, phase 1 - `feature/windows-port`, the XPS, `C:\Users\gnilk\src\github.com\editor\cmake-build-windows-debug\goatedit.exe`)
@@ -338,7 +341,7 @@ Still wanted; done between the baseline steps as they come up. #53's remaining s
 | 36 | An "open folder" command (a dot-command and/or a key) - open a folder as the project after start-up | - | ? | no command for it yet; since #23 only `goatedit <one folder>` is a project, so this is the other way in. Design: what happens to the open files and the session |
 
 Smaller bugs not ranked yet: open-bugs #24 (readline history extras),
-#26 (`/usage` glyphs), #39 (SDL caret drifts on wide windows - cause known).
+#26 (`/usage` glyphs).
 
 ## Done
 

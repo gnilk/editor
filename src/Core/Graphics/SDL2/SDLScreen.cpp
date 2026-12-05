@@ -270,6 +270,11 @@ void SDLScreen::ComputeScalingFactors() {
 
     // Setup translation
     SDLTranslate::fac_x_to_rc = (float)cols / (float)(widthPixels);
+    // The columns are whole, so a cell is a little wider than the font's advance - the text steps by the cell, not the
+    // advance, or it falls behind the caret by up to a cell at the right edge (open-bugs #39)
+    if (cols > 0) {
+        font->SetCellWidth((float)widthPixels / (float)cols);
+    }
     SDLTranslate::fac_y_to_rc = (float)rows / (float)(heightPixels);
 
     logger->Debug("Scaling factors = (%f,%f)", SDLTranslate::fac_x_to_rc, SDLTranslate::fac_y_to_rc);

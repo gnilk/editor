@@ -8,7 +8,7 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
-## Ignored folders kept current, the agent's tab not the console (2026-12-01) ✅
+## Ignored folders kept current, the agent's tab not the console, the caret on the text (2026-12-01/05) ✅
 
 **open-bugs #40, #41, #42** (found using the editor on a new project, 11-30). An ignored folder the tree has *listed* -
 expanded, a file opened below it, `.o`, a restored session - is watched until the session ends (`MonitorPoint::WatchIgnored`);
@@ -19,6 +19,10 @@ restored session needs nothing of its own. Watching only keeps the tree honest -
 skip ignored files. Collapsing doesn't stop it (the listing is kept, it would go stale). macOS restarts the FSEvents stream
 without that folder's OS-level exclusion, from the event it stopped at; Linux adds one inotify watch per listed folder.
 No 'editor messages' tab (user): simple confirmations move to the status line later (hitlist #86).
+**open-bugs #39** (same round, 12-05): the SDL caret drifted right of the text on wide windows - the columns are whole, so
+a grid cell is a little wider than the font's advance, and text stepped by the advance. `SDLFont::SetCellWidth` (set in
+`ComputeScalingFactors`, both backends): each glyph steps by the grid's cell, so text and caret share one source of truth.
+The layout itself (how many columns) still comes from the font's advance (`MeasureText`).
 
 ---
 

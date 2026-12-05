@@ -30,8 +30,8 @@ keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49
     `default` node (scripted: `ignored_folders`)
   - [x] Linux [x] Mac - the agent's tab (`config: ai_agent`, your own section without `output_console`): use it, go to the
     editor, `Ctrl+S` - 'Buffer saved' lands in the Shell tab, never in the agent's screen (scripted: `console_not_agent`)
-  - [ ] Linux [x] Mac - the caret stays on the text at the right edge of a wide window: a long comment line (one token)
-    and an `x+x+x+` line end on the same column (Mac: window captures before/after, 12-05); in the agent's tab on the
+  - [x] Linux [x] Mac - the caret stays on the text at the right edge of a wide window: a long comment line (one token)
+    and an `x+x+x+` line end on the same column (window captures: Mac before/after, Linux SDL2, 12-05); in the agent's tab on the
     right, the caret sits on the character it is at, all the way across (#39)
   - [ ] Linux [ ] Mac - the window, your real project (retcalc): the same with Claude Code in the right panel, a build
     running in `cmake-build-*` doesn't make the tree flicker

@@ -1246,3 +1246,27 @@ the edits, an overwrite drops the agent's change. There is no merge.
 - A short notice for a silent reload of the file being looked at ("reloaded - changed by another program"), so a jump in the
   text has a cause.
 - Later: a diff of the two sides (#68's diff view), then a three-way merge - larger, its own row when wanted.
+
+## 22. Note - close files from the open-files list (not scheduled)
+
+Filed 2026-12-07 (user, daily use on a larger project). A common way of working: open a lot of files to wade through
+them, then close a bunch. Today each one is `.cb` / `.cb!` - tiresome. The open-files list (`Cmd+E` / `Ctrl+E`,
+`OpenFilesModal`, §1) already shows exactly what is open; closing from it is the natural place.
+
+**Behaviour:**
+- A key closes the selected file; the list stays open, the next row selected (the previous one at the end), the filter
+  kept. The last file closed closes the list.
+- Unsaved edits: asks as `.cb` does - Save / Discard / Cancel - on top of the list, then back to it.
+- The file being edited closed: the editor shows another open file, as `.cb` does.
+- Maybe: mark several rows (e.g. `Space`) and close the marked ones in one go - one question listing the edited ones,
+  as `.ca` does. Start without it; add it if closing one at a time from the list is still slow.
+
+**The key - open (user to decide):**
+- `Cmd+W` / `Ctrl+W` - "close what has focus": the terminal already binds `Cmd+W` to close the terminal tab, SDL doesn't
+  trap it. In the list the focus is the row, so it closes the selected file, not the list or the current window. Logical,
+  but could surprise the first time.
+- `Delete` - quick, but reads as "delete the file" (scary), and it clashes with editing the filter text. Not it.
+- Something marked as the list's own - `Ctrl+D`, or `Cmd+Backspace` (macOS's "move to trash" look has the same scare).
+Whatever it is: in the modal's own keymap, and the list's footer / hint line names it, so it can be found.
+
+Size: half a day - the question on top of an open modal, the row kept after a close, tests over the list.

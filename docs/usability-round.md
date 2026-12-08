@@ -1261,12 +1261,11 @@ them, then close a bunch. Today each one is `.cb` / `.cb!` - tiresome. The open-
 - Maybe: mark several rows (e.g. `Space`) and close the marked ones in one go - one question listing the edited ones,
   as `.ca` does. Start without it; add it if closing one at a time from the list is still slow.
 
-**The key - open (user to decide):**
-- `Cmd+W` / `Ctrl+W` - "close what has focus": the terminal already binds `Cmd+W` to close the terminal tab, SDL doesn't
-  trap it. In the list the focus is the row, so it closes the selected file, not the list or the current window. Logical,
-  but could surprise the first time.
-- `Delete` - quick, but reads as "delete the file" (scary), and it clashes with editing the filter text. Not it.
-- Something marked as the list's own - `Ctrl+D`, or `Cmd+Backspace` (macOS's "move to trash" look has the same scare).
-Whatever it is: in the modal's own keymap, and the list's footer / hint line names it, so it can be found.
+**The key (user, 2026-12-08): `Cmd+W` / `Ctrl+W`** - "close what has focus", as the terminal's `Cmd+W` closes its tab;
+in the list the focus is the row, so it closes the selected file. SDL doesn't trap it. In the modal's own keymap.
+(`Delete` was rejected - reads as deleting the file, and clashes with editing the filter text.)
+
+**A status row at the bottom of the list** (user): `Cmd+W : Close file` (`Ctrl+W` on Linux / Windows) - the list's own
+keys named where they are used, so they can be found. Taken from the keymap, not a fixed string.
 
 Size: half a day - the question on top of an open modal, the row kept after a close, tests over the list.

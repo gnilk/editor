@@ -32,7 +32,7 @@ keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49
     editor, `Ctrl+S` - 'Buffer saved' lands in the Shell tab, never in the agent's screen (scripted: `console_not_agent`)
   - [x] Linux [x] Mac - the caret stays on the text at the right edge of a wide window: a long comment line (one token)
     and an `x+x+x+` line end on the same column (window captures: Mac before/after, Linux SDL2, 12-05); in the agent's tab on the
-    right, the caret sits on the character it is at, all the way across (#39)
+    right, the caret sits on the character it is at, all the way across (#39; user confirmed in daily use, 12-08)
   - [ ] Linux [ ] Mac - the window, your real project (retcalc): the same with Claude Code in the right panel, a build
     running in `cmake-build-*` doesn't make the tree flicker
 - **Windows, the window** (#81, phase 1 - `feature/windows-port`, the XPS, `C:\Users\gnilk\src\github.com\editor\cmake-build-windows-debug\goatedit.exe`)

@@ -258,6 +258,20 @@ language it wasn't built from):** `.go`, plus `go.mod` / `go.sum` (`filenames:`,
 - Later, its own row: Go in the code index (Go to symbol / definition) - a `GoStructureScanner` beside the C++ one, on
   the generic structure engine (`code-index.md`).
 
+*How it fits (decided 2026-12-09): extend the generic engine, no Go parser.* Everything above is data except two
+additions to the engine - each a setting any language file can choose, like `numbers:` / `prefix:` / `indent_scoped`:
+1. **`after_name: <state> | pop`** on a state: the first regular word takes the state's `regular` class, then the state
+   switches (or pops). Today a state only moves on a listed token, never on "the name has been seen". Go's methods need
+   it - `func (r *Recv) Name(`: `func` pushes `in_func`; a `(` before the name pushes `in_receiver` (pops at `)`); the
+   name gets `function` and `after_name` moves on to a state that ends at `(` / `[`. Likewise `type Name struct|=|int`.
+   Python's `def` / `class` can use it too (today they lean on '(' / ':' popping); later `struct X` / `enum X`.
+   Hours, with tests (a method, a plain func, `func(` anonymous, a generic `Map[T any](`).
+2. **Hex floats in `GenericNumberMatcher`:** `0x1.8p3` / `0x1p-2` - a hex fraction and a `p` exponent. C, Java and Go have
+   them; for a language without, `0x1p3` isn't valid code anyway, so no switch. An hour.
+Then `go.yml`. Build output: `file.go:12:5:` most likely already matches the gcc form (check); a `panic` trace is a C++
+matcher in `BuildOutputParser` like Python's traceback - matchers in language files would be its own, larger change, not
+worth it at two.
+
 **And JSON, ported to a data file as the proof:** `json.yml` must tokenize every fixture exactly as `JSONLanguage` does.
 Once it does, `JSONLanguage.cpp` can go - the first C++ language replaced by data (done 2026-11-13). `MakeBuildLang` is next, but its
 post-pass prints build errors, which is a hook, not data; keep it until that's decided.

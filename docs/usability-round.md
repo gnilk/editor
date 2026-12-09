@@ -1254,6 +1254,20 @@ the edits, an overwrite drops the agent's change. There is no merge.
   text has a cause.
 - Later: a diff of the two sides (#68's diff view), then a three-way merge - larger, its own row when wanted.
 
+**Decided (user, 2026-12-09) - three ways were sketched:** A, a conflict bar; B, stop the next keystroke into a stale
+buffer and ask; C, merge (base = the text as last loaded / saved, mine = the buffer, theirs = the disk - lines apart merge
+by themselves, only overlapping ones are a conflict). **A now; then a proper diff engine and view (#67, #68) before B / C or
+anything else that builds on them - both need it; C afterwards** (B probably not: interrupting the typing is the wrong
+default next to an agent that changes files all the time).
+
+**A, as built:**
+- A bar between the editor's header and its text while the shown file is in conflict (unsaved edits here, the file
+  rewritten on disk): two rows - what happened, and what to do: `.rl!` takes theirs (drops yours), `.s!` keeps yours
+  (overwrites theirs). Coloured, so it reads as a warning, not as text. It goes when the conflict does (a save, a reload).
+- A silent reload of the shown file (no unsaved edits) says so in the same place, calmly, for a few seconds: which lines
+  changed - so a jump in the text has a cause.
+- The file is marked `[!]` in the workspace tree too (the open-files list already shows the header's markers).
+
 ## 22. Note - close files from the open-files list (not scheduled)
 
 Filed 2026-12-07 (user, daily use on a larger project). A common way of working: open a lot of files to wade through

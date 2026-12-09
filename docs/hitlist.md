@@ -266,6 +266,15 @@ keys and drawing. Linux run 2026-11-17: all pass (`sdl_no_display` since the #49
 
 ## Next - suggested order
 
+### Now (decided 2026-12-09): a daily-use block, then back to the agentic path
+
+The editor became the user's daily editor (another project, an agent beside it - 12-01), and daily use found small
+irritations; #77 / #78 are built. So first a short block of what daily use needs, in this order: **#83** (trailing white
+space kept - a save rewrites other people's lines), **#85** (a file changed on disk can't be missed - most of the work
+is agentic, an agent edits files under the editor), **#88** (close files from the open-files list), **#89** (Go),
+**#86** (confirmations to the status line). Then **back to the agentic baseline below - #76 / #74 first** (the user wants
+to get back to the agentic features). #87 (drop SDL2) and #81 (Windows, §4.8 fonts next) between blocks as they fit.
+
 ### The agentic baseline (reprioritised 2026-11-21, again after the tool pattern)
 
 **The next couple of weeks (decided 2026-11-21): 1) the UI change - #77 (layouts: a right panel for the agent tab;

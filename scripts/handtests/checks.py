@@ -1223,6 +1223,47 @@ def trailing_whitespace(n):
         g.kill()
 
 
+@check('#85 A file changed on disk: a bar over the text - a conflict until it is ended, a silent reload for a while')
+def disk_change_bar(n):
+    sb, work = sandbox('disk_change_bar')
+    user_config(sb, 'main:\n  autosave_timeout_ms: 0\n')
+    path = os.path.join(work, 'a.txt')
+    stamp = [time.time()]
+
+    def rewrite(text):
+        # Another program, later by the clock - the same second and size would look unchanged
+        write(path, text)
+        stamp[0] += 2
+        os.utime(path, (stamp[0], stamp[0]))
+
+    rewrite('one\ntwo\nthree\n')
+    # The folder as the project: its monitor sees the rewrite
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.quick('.o a.txt', 1.0)
+        n(not g.screen.find('changed on disk'), 'nothing to say: no bar')
+        g.send(alt('e'), 0.5)
+        g.send(END, 0.1)
+        g.type('!', wait=0.3)
+        rewrite('one\nTWO\nthree\n')
+        n(g.wait_text('changed on disk - you have unsaved edits', 6.0), 'unsaved edits + the file rewritten: the bar says so')
+        n(g.screen.find('.rl!') and g.screen.find('.s!'), 'and what to do')
+        n(any(name.endswith('[!]') for name in tree_names(g)), f'the tree marks the file ({tree_names(g)})')
+        g.quick('.s!', 1.0)
+        n(g.wait_for(lambda g: not g.screen.find('unsaved edits here'), 3.0), '.s! keeps mine: the bar goes')
+        with open(path) as f:
+            n(f.read().startswith('one!'), 'and the file has my edit')
+        # No unsaved edits: reloaded, and said - for a while
+        rewrite('one!\nTWO\nthree\nfour\n')
+        n(g.wait_text("Reloaded 'a.txt'", 6.0), 'a silent reload of the shown file: said')
+        n(g.screen.find('lines 2-4 changed'), 'with the lines that changed')
+        n(g.wait_for(lambda g: not g.screen.find('Reloaded'), 8.0), 'and gone after a few seconds')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#81 Line endings: kept on save, a mixed file asks, .line_endings converts')
 def line_endings(n):
     sb, work = sandbox('line_endings')

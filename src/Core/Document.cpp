@@ -343,7 +343,7 @@ bool Document::SaveData(const std::filesystem::path &pathName) {
     }
     if (isWriting) {
         TakeDiskStamp();
-        isConflictOnDisk = false;
+        SetConflictOnDisk(false);
     }
     return true;
 }
@@ -352,7 +352,7 @@ bool Document::SaveDataNoChangeCheck(const std::filesystem::path &pathName) {
         return false;
     }
     TakeDiskStamp();
-    isConflictOnDisk = false;
+    SetConflictOnDisk(false);
     return true;
 }
 
@@ -397,6 +397,14 @@ bool Document::IsChangedOnDisk() {
     return (size != diskStamp.size) || (time != diskStamp.time);
 }
 
+void Document::SetConflictOnDisk(bool newIsConflict) {
+    if (isConflictOnDisk == newIsConflict) {
+        return;
+    }
+    isConflictOnDisk = newIsConflict;
+    Editor::Instance().OnDiskStateChanged();
+}
+
 bool Document::ReloadFromDisk() {
     std::vector<std::u32string> newLines;
     auto diskEncoding = TextEncoding::kEncoding::kUTF8;
@@ -419,9 +427,13 @@ bool Document::ReloadFromDisk() {
         numSameAtEnd++;
     }
 
+    lastReloadedLines.reset();
     if ((idxFirst != numOld) || (numOld != numNew)) {
         size_t idxOldEnd = numOld - numSameAtEnd;      // exclusive
         size_t idxNewEnd = numNew - numSameAtEnd;
+        // What changed, as the file is now: lines only removed are said at the line after them
+        size_t idxLastChanged = (idxNewEnd > idxFirst) ? (idxNewEnd - 1) : idxFirst;
+        lastReloadedLines = std::make_pair(std::min(idxFirst, numNew - 1), std::min(idxLastChanged, numNew - 1));
         // ReplaceLineRange replaces at least one line: lines only added take a neighbour along
         if (idxOldEnd == idxFirst) {
             if (idxFirst > 0) {
@@ -438,7 +450,7 @@ bool Document::ReloadFromDisk() {
     textBuffer->SetFileLineEndings(diskEndings);
     textBuffer->MarkInSyncWithDisk(diskEncoding);
     TakeDiskStamp();
-    isConflictOnDisk = false;
+    SetConflictOnDisk(false);
 
     // A shorter file: the cursor goes to what is left
     auto idxLine = (size_t)documentViewState->lineCursor.idxActiveLine;

@@ -237,6 +237,11 @@ void WorkspaceView::CreateTree() {
             if (node->IsFolder()) {
                 return (node->GetDisplayName() + "/");
             }
+            // Changed on disk while it has unsaved edits here - as the header marks it (hitlist #85)
+            auto document = node->GetDocument();
+            if ((document != nullptr) && document->HasConflictOnDisk()) {
+                return node->GetDisplayName() + " [!]";
+            }
             return node->GetDisplayName();
         });
         // A file's place in the change set, by letter, at the right edge - the tree itself stays as it is

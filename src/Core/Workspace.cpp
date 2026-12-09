@@ -814,13 +814,21 @@ void Workspace::CheckOpenDocumentsOnDisk(const std::set<std::filesystem::path> &
         if (document->IsModified()) {
             if (!document->HasConflictOnDisk()) {
                 document->SetConflictOnDisk(true);
-                Editor::Instance().ShowStatusMessage(U"'" + name + U"' changed on disk - your unsaved edits are kept");
+                // The shown file: the bar over its text says it (hitlist #85) - another one only here
+                if (document != Editor::Instance().GetActiveDocument()) {
+                    Editor::Instance().ShowStatusMessage(U"'" + name + U"' changed on disk - your unsaved edits are kept");
+                }
                 isChanged = true;
             }
             continue;
         }
         if (document->ReloadFromDisk()) {
             isChanged = true;
+            // The file being looked at jumped: say so, and where (hitlist #85)
+            auto lines = document->LastReloadedLines();
+            if (lines.has_value() && (document == Editor::Instance().GetActiveDocument())) {
+                Editor::Instance().NoteReloaded(document, {lines->first, lines->second});
+            }
         }
     }
     if (isChanged) {

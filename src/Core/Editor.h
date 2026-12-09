@@ -32,6 +32,7 @@
 #include "Core/Editor/Views/PanelHost.h"
 #include "Core/Agent/AgentIntegration.h"
 #include "Core/Editor/AgentAsk.h"
+#include "Core/Editor/DiskChangeNotice.h"
 #include "Core/KeyMapping.h"
 #include "Core/Theme/Theme.h"
 #include "ClipBoard.h"
@@ -202,6 +203,14 @@ namespace gedit {
         void ShowStatusMessage(const std::u32string &message);
         // Empty when there is none
         std::u32string GetStatusMessage() const;
+        // The shown file and the disk (hitlist #85): what the bar above the text says
+        const DiskChangeNotice &GetDiskChangeNotice() const {
+            return diskChangeNotice;
+        }
+        // A conflict came or went, or a reload notice did: the bar shows or goes - a relayout (UI thread)
+        void OnDiskStateChanged();
+        // The shown file was reloaded behind the user's back - the bar says so, and which lines, for a few seconds
+        void NoteReloaded(const Document::Ref &document, DiskChangeNotice::Lines lines);
         // For testing - with no parse running
         void SetLibraryNames(LibraryNames::Ref newLibraryNames) {
             libraryNames = std::move(newLibraryNames);
@@ -439,6 +448,7 @@ namespace gedit {
         NavigationStack navigationStack;
         std::u32string statusMessage;
         std::chrono::steady_clock::time_point timeStatusMessageEnds = {};
+        DiskChangeNotice diskChangeNotice;
         Indexer::Ref indexer = nullptr;
         std::vector<std::filesystem::path> indexedRoots;
         FileFinder::Ref fileFinder = FileFinder::Create();

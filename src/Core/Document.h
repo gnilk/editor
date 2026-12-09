@@ -17,6 +17,7 @@
 #include "Core/LineDiff.h"
 
 #include <memory>
+#include <optional>
 #include <mutex>
 
 namespace gedit {
@@ -181,13 +182,17 @@ namespace gedit {
         // of the rest stays and undo steps back over what another program wrote. Clean afterwards. The cursor stays on
         // its line, clamped.
         bool ReloadFromDisk();
+        // The lines the last ReloadFromDisk changed, 0-based and inclusive, in the text as it is now - none when only the
+        // line endings did
+        std::optional<std::pair<size_t, size_t>> LastReloadedLines() const {
+            return lastReloadedLines;
+        }
         // Changed on disk while this document has unsaved edits: they are kept, the file isn't overwritten unasked
         bool HasConflictOnDisk() const {
             return isConflictOnDisk;
         }
-        void SetConflictOnDisk(bool newIsConflict) {
-            isConflictOnDisk = newIsConflict;
-        }
+        // A change either way is said (the bar above the text, hitlist #85)
+        void SetConflictOnDisk(bool newIsConflict);
 
         // Session serialisation (docs/session-cache.md §11.3). Aggregates the document's file identity
         // (path) with its DocumentViewState (cursor/scroll/selection/view-mode) into one DocumentSession.
@@ -387,6 +392,7 @@ namespace gedit {
         };
         DiskStamp diskStamp = {};
         bool isConflictOnDisk = false;
+        std::optional<std::pair<size_t, size_t>> lastReloadedLines = {};
 
         // The change marks - set on the main thread, compared on the parse thread
         std::mutex changesLock;

@@ -8,6 +8,18 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## A file changed on disk can't be missed - the bar (2026-12-09) ✅
+
+**Hitlist #85, way A** (usability §21 - three ways sketched; A now, then the diff engine #67 / #68, then the merge, C).
+A bar between the editor's header and its text: a conflict in amber, until a save or a reload ends it, with what to do
+(`.rl!` / `.s!`); a silent reload of the shown file in slate, 4 s, with the lines that changed; `[!]` in the tree.
+**Load-bearing decisions:** the bar is a `kFixed` view in the editor's stack whose `IsVisible` asks `DiskChangeNotice` -
+the stack leaves no row while there is nothing to say, so whoever changes what it says relayouts
+(`Editor::OnDiskStateChanged`: `Document::SetConflictOnDisk` either way, a reload notice and its timer). The words are a
+pure function (`DiskChangeNotice::For`). The status-line message stays only for a file that isn't the shown one.
+
+---
+
 ## Trailing white space kept (2026-12-09) ✅
 
 **Hitlist #83.** The load dropped trailing white space (`AppendLine`, and `Line`'s constructor), so the first save rewrote

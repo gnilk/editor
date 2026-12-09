@@ -982,6 +982,26 @@ std::u32string Editor::GetStatusMessage() const {
     return (std::chrono::steady_clock::now() < timeStatusMessageEnds) ? statusMessage : std::u32string{};
 }
 
+// The bar's row comes and goes with what it says - the stack asks DiskChangeBarView::IsVisible at a relayout
+void Editor::OnDiskStateChanged() {
+    if (!RuntimeConfig::Instance().HasRootView()) {
+        return;
+    }
+    RuntimeConfig::Instance().GetRootView().Initialize();
+    RuntimeConfig::Instance().GetRootView().InvalidateAll();
+    TriggerUIRedraw();
+}
+
+void Editor::NoteReloaded(const Document::Ref &document, DiskChangeNotice::Lines lines) {
+    // The notice ends on the timer's thread - the bar goes on the UI thread
+    diskChangeNotice.NoteReloaded(document, lines, []() {
+        Runloop::PostMessage(0x00, [](uint32_t) {
+            Editor::Instance().OnDiskStateChanged();
+        });
+    });
+    OnDiskStateChanged();
+}
+
 // Can come twice for one action: a view switch leaves by policy, then the action finishing leaves too. Each leave takes
 // a handler off the run loop, so a second one would take the root view and crash on the next key.
 void Editor::LeaveCommandMode() {

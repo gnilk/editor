@@ -14,6 +14,7 @@
 #include "Core/Config/Config.h"
 #include "Core/Workspace.h"
 #include "Core/ActionHelper.h"
+#include "Core/Editor/DiskChangeNotice.h"
 
 using namespace gedit;
 namespace fs = std::filesystem;
@@ -34,6 +35,8 @@ extern "C" {
     DLL_EXPORT int test_reload_retypeclean(ITesting *t);
     DLL_EXPORT int test_reload_savedbaseline(ITesting *t);
     DLL_EXPORT int test_reload_gotoline(ITesting *t);
+    DLL_EXPORT int test_reload_lines(ITesting *t);
+    DLL_EXPORT int test_reload_notice(ITesting *t);
 }
 
 namespace {
@@ -335,5 +338,71 @@ DLL_EXPORT int test_reload_gotoline(ITesting *t) {
     TR_ASSERT(t, lineCursor.idxActiveLine == 0);
     TR_ASSERT(t, !ActionHelper::GotoLine(fixture.document, 0));
     TR_ASSERT(t, !ActionHelper::GotoLine(nullptr, 1));
+    return kTR_Pass;
+}
+
+// Which lines a reload changed, as the file is now - what the bar says after a silent reload (hitlist #85)
+DLL_EXPORT int test_reload_lines(ITesting *t) {
+    struct Case {
+        std::vector<std::string> before;
+        std::vector<std::string> after;
+        size_t idxFirst;
+        size_t idxLast;
+    };
+    std::vector<Case> cases = {
+        {Numbered(10), {}, 5, 5},                               // one line in the middle (filled in below)
+        {{"a", "b"}, {"a", "b", "new"}, 2, 2},                  // added at the end
+        {{"a", "b"}, {"new", "a", "b"}, 0, 0},                  // added at the start
+        {{"a", "b", "c"}, {"a", "c"}, 1, 1},                    // removed: said at the line after
+        {{"a", "b"}, {"x", "y", "z"}, 0, 2},                    // all of it
+        {{"a", "b", "c"}, {"a"}, 0, 0},                         // removed at the end: the last line there is
+    };
+    cases[0].after = Numbered(10);
+    cases[0].after[5] = "changed";
+    int idxCase = 0;
+    for (auto &testCase : cases) {
+        Fixture fixture(t, "lines" + std::to_string(idxCase++), testCase.before);
+        WriteLines(fixture.path, testCase.after);
+        fixture.Flush();
+        auto lines = fixture.document->LastReloadedLines();
+        TR_ASSERT(t, lines.has_value());
+        TR_ASSERT(t, lines->first == testCase.idxFirst);
+        TR_ASSERT(t, lines->second == testCase.idxLast);
+    }
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_notice(ITesting *t) {
+    using kKind = DiskChangeNotice::kKind;
+    // The words: a conflict says what to do, and wins over a reload
+    DiskChangeNotice::Lines lines = {39, 45};
+    auto conflict = DiskChangeNotice::For(U"a.c", true, &lines);
+    TR_ASSERT(t, conflict.kind == kKind::kConflict);
+    TR_ASSERT(t, conflict.what.find(U"'a.c' changed on disk") != std::u32string::npos);
+    TR_ASSERT(t, conflict.todo.find(U".rl!") != std::u32string::npos);
+    TR_ASSERT(t, conflict.todo.find(U".s!") != std::u32string::npos);
+    auto reloaded = DiskChangeNotice::For(U"a.c", false, &lines);
+    TR_ASSERT(t, reloaded.kind == kKind::kReloaded);
+    TR_ASSERT(t, reloaded.todo.find(U"lines 40-46") != std::u32string::npos);
+    DiskChangeNotice::Lines one = {6, 6};
+    TR_ASSERT(t, DiskChangeNotice::For(U"a.c", false, &one).todo.find(U"line 7 ") != std::u32string::npos);
+    TR_ASSERT(t, DiskChangeNotice::For(U"a.c", false, nullptr).kind == kKind::kNone);
+
+    // For the document it is about, while it lasts; a conflict on top of it, and back
+    Fixture fixture(t, "notice", {"one"});
+    Fixture other(t, "notice_other", {"two"});
+    DiskChangeNotice notice;
+    TR_ASSERT(t, notice.Current(fixture.document).kind == kKind::kNone);
+    notice.NoteReloaded(fixture.document, {0, 0}, []() {});
+    TR_ASSERT(t, notice.Current(fixture.document).kind == kKind::kReloaded);
+    TR_ASSERT(t, notice.Current(other.document).kind == kKind::kNone);
+    TR_ASSERT(t, notice.Current(nullptr).kind == kKind::kNone);
+    fixture.document->SetConflictOnDisk(true);
+    TR_ASSERT(t, notice.Current(fixture.document).kind == kKind::kConflict);
+    fixture.document->SetConflictOnDisk(false);
+    TR_ASSERT(t, notice.Current(fixture.document).kind == kKind::kReloaded);
+    // A conflict needs no reload to be said
+    other.document->SetConflictOnDisk(true);
+    TR_ASSERT(t, notice.Current(other.document).kind == kKind::kConflict);
     return kTR_Pass;
 }

@@ -297,6 +297,7 @@
 #include "Core/UI/Views/HStackView.h"
 #include "Core/UI/Views/VStackView.h"
 #include "Core/Editor/Views/EditorHeaderView.h"
+#include "Core/Editor/Views/DiskChangeBarView.h"
 #include "Core/Editor/Views/HSplitViewStatus.h"
 #include "Core/Editor/Views/WorkspaceView.h"
 
@@ -521,6 +522,9 @@ int main(int argc, const char **argv) {
     vSplitViewUpper.SetRight(&vStackViewEditor);
 
     vStackViewEditor.AddSubView(&editorHeaderView, kFixed);
+    // Between the header and the text, only while the shown file and the disk disagree (hitlist #85)
+    auto diskChangeBarView = DiskChangeBarView();
+    vStackViewEditor.AddSubView(&diskChangeBarView, kFixed);
     vStackViewEditor.AddSubView(&hStackViewEditor, kFill);
 
 

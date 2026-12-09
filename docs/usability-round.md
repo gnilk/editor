@@ -1213,7 +1213,14 @@ hidden when it has no tabs (the status row then at the window's foot).
 splitters clamped; with no `panel_right` tabs the tree is today's. `test_session`: both panels' tabs round-trip, an older
 session restores all to the bottom. Promote finds the right panel's target first.
 
-## 20. Note - a new app icon, after macOS's icon rules (not scheduled)
+## 20. Note - a new app icon, after macOS's icon rules ✅ (2026-12-09)
+
+**Built (2026-12-09), the user's pick:** not the pixel goat below - today's picture kept, made into a proper macOS icon:
+the green frame painted as the plate, the plate opaque, corners rounded as macOS's (~22.5% of the plate) with the goat
+still breaking out of it, the plate on Apple's grid (824 of 1024) with a soft shadow. `Assets/Graphics/convert.sh` makes
+every file from `IconBase_Layers_1024x1024.png` (ImageMagick 7 + `iconutil`): `GoatEdit_1024.png`, the `.icns`,
+`appicon.png` (window / Dock), Linux `.png` + `.svg` (the PNG embedded - the old one was a black potrace outline), Windows
+`.ico`. Plate colour and corner radius are one line each there.
 
 **The problem (user, 2026-11-26):** tabbing through open apps (Cmd+Tab), GoatEdit always looks picked. The icon
 (`Assets/CMake/GoatEdit.icns`, `Assets/Graphics/com.gnilk.goatedit.png` / `.svg`, from `IconBase_Layers_1024x1024.png`) has

@@ -40,6 +40,9 @@ main:
   line_endings: platform
   # A file with both - ask (at its first save: keep or convert) | keep (each line as it is) | convert (to line_endings)
   mixed_line_endings: ask
+  # Trailing blanks / tabs on save - edited (a line you changed loses them; the others are written as read, so a save
+  # never rewrites lines nobody touched) | all (every line) | none (as they are)
+  trim_trailing_whitespace: edited
   plugin_directory: Plugins
   bootstrap_script_comment: "//"
   cmdlet_prefix: "."

@@ -26,6 +26,12 @@ using namespace gedit;
 // The lines outside an edit get changed names after a pause (the parse thread's idle tick)
 static const auto RECOLOUR_DELAY = std::chrono::milliseconds(300);
 
+// What 'trailing white space' is for a save (hitlist #83): blanks and tabs - the rest of strutil::rtrim's set can't be in
+// a line ('\n') or is kept as text
+static bool IsTrailingBlank(char32_t ch) {
+    return (ch == U' ') || (ch == U'\t') || (ch == U'\v') || (ch == U'\f');
+}
+
 TextBuffer::TextBuffer() : parseQueueEvent(0) {
 }
 
@@ -831,14 +837,15 @@ bool TextBuffer::Load(const std::filesystem::path &pathName) {
     // Change state, do this before UpdateLang - since lang checks if loaded before allowing parse to happen
     ChangeBufferState(kBuffer_Loaded);
     TakeCleanBaseline();
+    TakeDiskLines();
 //    UpdateLanguageParserFromFilename();
     return true;
 }
 
-// The lines as Load gives them - so a reload compares like with like. Trailing whitespace goes, as Line does it; a line
-// longer than GEDIT_MAX_LINE_LENGTH is split. An empty file is one empty line.
-// As ReadLines: a line per '\n', converted, trailing white space off; no line after a last '\n'; at least one line
-// A line as the editor holds it: trailing whitespace (and a '\r') dropped, longer than GEDIT_MAX_LINE_LENGTH split
+// The lines as Load gives them - so a reload compares like with like. A line longer than GEDIT_MAX_LINE_LENGTH is split.
+// An empty file is one empty line.
+// As ReadLines: a line per '\n', converted, trailing white space kept; no line after a last '\n'; at least one line
+// A line as the editor holds it: the '\r' dropped, longer than GEDIT_MAX_LINE_LENGTH split
 // 'isEnded': a '\n' came after the text - a '\r' before it makes the line a CRLF one (docs/windows-port.md §4.2); the last
 // line without a newline has no ending of its own.
 static void AppendLine(std::u32string_view text, bool isEnded, std::vector<std::u32string> &outLines,
@@ -848,11 +855,15 @@ static void AppendLine(std::u32string_view text, bool isEnded, std::vector<std::
     if (isEnded) {
         ending = (!text.empty() && (text.back() == U'\r')) ? kLineEnding::kCRLF : kLineEnding::kLF;
     }
+    // The line as written - trailing white space kept (a save writes it back as it was, hitlist #83); only the '\r' of
+    // a CRLF (or an old Mac '\r') is the ending, not text
+    if (!text.empty() && (text.back() == U'\r')) {
+        text.remove_suffix(1);
+    }
     const size_t maxLength = GEDIT_MAX_LINE_LENGTH - 1;
     do {
         auto length = std::min(maxLength, text.size());
         std::u32string line(text.substr(0, length));
-        strutil::rtrim(line);
         outLines.push_back(std::move(line));
         if (outEndings != nullptr) {
             outEndings->endings.push_back(ending);
@@ -985,6 +996,47 @@ void TextBuffer::MarkInSyncWithDisk(TextEncoding::kEncoding diskEncoding) {
     encoding = diskEncoding;
     ChangeBufferState(kBuffer_Loaded);
     TakeCleanBaseline();
+    TakeDiskLines();
+}
+
+TextBuffer::kTrimTrailing TextBuffer::TrimTrailingPolicy() {
+    auto policy = Config::Instance()["main"].GetStr("trim_trailing_whitespace", "edited");
+    if (policy == "all") {
+        return kTrimTrailing::kAll;
+    }
+    if (policy == "none") {
+        return kTrimTrailing::kNone;
+    }
+    return kTrimTrailing::kEdited;
+}
+
+std::u32string_view TextBuffer::TextToSave(const std::u32string &text, kTrimTrailing policy,
+                                           const std::unordered_set<size_t> &diskLines) {
+    std::u32string_view view(text);
+    if ((policy == kTrimTrailing::kNone) || view.empty() || !IsTrailingBlank(view.back())) {
+        return view;
+    }
+    if ((policy == kTrimTrailing::kEdited) && diskLines.contains(std::hash<std::u32string_view>()(view))) {
+        return view;
+    }
+    while (!view.empty() && IsTrailingBlank(view.back())) {
+        view.remove_suffix(1);
+    }
+    return view;
+}
+
+// The file's lines that end in white space - after a load or a reload the lines are what the file holds
+void TextBuffer::TakeDiskLines() {
+    std::hash<std::u32string_view> hasher;
+    diskLinesWithTrailing.clear();
+    for (auto &line : lines) {
+        line->Lock();
+        auto &text = line->Buffer();
+        if (!text.empty() && IsTrailingBlank(text.back())) {
+            diskLinesWithTrailing.insert(hasher(std::u32string_view(text)));
+        }
+        line->Release();
+    }
 }
 
 bool TextBuffer::Save(const std::filesystem::path &pathName) {
@@ -1025,9 +1077,15 @@ bool TextBuffer::DoSave(const std::filesystem::path &pathName, bool skipChangeCh
     auto dominant = counts.Dominant(preferred);
 
     std::string data(TextEncoding::ByteOrderMark(saveEncoding));
+    auto trimPolicy = TrimTrailingPolicy();
+    std::unordered_set<size_t> writtenWithTrailing;
+    std::hash<std::u32string_view> hasher;
     for (size_t idxLine = 0; idxLine < lines.size(); idxLine++) {
         size_t idxFailed = 0;
-        auto &text = lines[idxLine]->Buffer();
+        auto text = TextToSave(lines[idxLine]->Buffer(), trimPolicy, diskLinesWithTrailing);
+        if (!text.empty() && IsTrailingBlank(text.back())) {
+            writtenWithTrailing.insert(hasher(text));
+        }
         auto ending = lines[idxLine]->GetLineEnding();
         bool isLast = ((idxLine + 1) == lines.size());
         const char32_t *endingText = (isLast && !hasFinalNewline) ? U"" : LineEndings::Text((ending == kLineEnding::kDefault) ? dominant : ending);
@@ -1059,6 +1117,7 @@ bool TextBuffer::DoSave(const std::filesystem::path &pathName, bool skipChangeCh
         return false;
     }
     encoding = saveEncoding;
+    diskLinesWithTrailing = std::move(writtenWithTrailing);
     // The lines now say what the file has
     lineEndingCounts = {};
     for (size_t idxLine = 0; idxLine < lines.size(); idxLine++) {

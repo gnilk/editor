@@ -34,6 +34,9 @@ extern "C" {
     DLL_EXPORT int test_lineendings_mixedconvert(ITesting *t);
     DLL_EXPORT int test_lineendings_paste(ITesting *t);
     DLL_EXPORT int test_lineendings_readlines(ITesting *t);
+    DLL_EXPORT int test_lineendings_trailingkept(ITesting *t);
+    DLL_EXPORT int test_lineendings_trailingundone(ITesting *t);
+    DLL_EXPORT int test_lineendings_trailingpolicy(ITesting *t);
 }
 
 namespace {
@@ -55,6 +58,7 @@ namespace {
         Config::Instance()["main"].SetStr("line_endings", "unix");
         Config::Instance()["main"].SetStr("mixed_line_endings", "ask");
         Config::Instance()["main"].SetStr("convert_encoding", "keep");
+        Config::Instance()["main"].SetStr("trim_trailing_whitespace", "edited");
     }
 
     // Load, save without a change, compare
@@ -147,8 +151,8 @@ DLL_EXPORT int test_lineendings_crlfroundtrip(ITesting *t) {
     TR_ASSERT(t, buffer->GetLineEndingCounts().numCRLF == 3);
     TR_ASSERT(t, !buffer->GetLineEndingCounts().IsMixed());
     TR_ASSERT(t, buffer->SaveForce(path));
-    // Trailing white space still goes on load (not part of this) - the endings stay
-    TR_ASSERT(t, ReadBytes(path) == "int a;\r\n\r\nint b;\r\n");
+    // The endings stay - and the untouched line's trailing white space (hitlist #83)
+    TR_ASSERT(t, ReadBytes(path) == "int a;\r\n\r\nint b;   \r\n");
     TR_ASSERT(t, RoundTrips("crlf2.c", "a\r\nb\r\n"));
     // ... in UTF-16 too
     std::string utf16 = std::string("\xff\xfe", 2) + std::string("a\0\r\0\n\0b\0\r\0\n\0", 12);
@@ -330,5 +334,65 @@ DLL_EXPORT int test_lineendings_readlines(ITesting *t) {
     TR_ASSERT(t, endings.endings[1] == kLineEnding::kLF);
     TR_ASSERT(t, endings.endings[2] == kLineEnding::kDefault);
     TR_ASSERT(t, !endings.hasFinalNewline);
+    return kTR_Pass;
+}
+
+// Trailing white space (hitlist #83): the load kept it, so a save writes untouched lines back as they were - before, it
+// was dropped on load and every such line changed on the first save (a stray diff in any repo). A line that was edited
+// loses its trailing blanks in the file; the buffer keeps them (an autosave mid-word mustn't eat the space just typed).
+DLL_EXPORT int test_lineendings_trailingkept(ITesting *t) {
+    Defaults();
+    auto path = MakeFile("trailing.c", "keep  \nedit\nmore\t\n");
+    auto buffer = TextBuffer::CreateBufferFromFile(path);
+    TR_ASSERT(t, buffer != nullptr);
+    TR_ASSERT(t, buffer->LineAt(0)->Buffer() == U"keep  ");
+    TR_ASSERT(t, buffer->LineAt(2)->Buffer() == U"more\t");
+    buffer->LineAt(1)->Append(std::u32string(U"ed  "));
+    TR_ASSERT(t, buffer->Save(path));
+    TR_ASSERT(t, ReadBytes(path) == "keep  \nedited\nmore\t\n");
+    TR_ASSERT(t, buffer->LineAt(1)->Buffer() == U"edited  ");
+    // Typing on after the save: the space before the next word is still there
+    buffer->LineAt(1)->Append(std::u32string(U"x"));
+    TR_ASSERT(t, buffer->Save(path));
+    TR_ASSERT(t, ReadBytes(path) == "keep  \nedited  x\nmore\t\n");
+    // A line as given keeps its text - an undo puts a deleted line back through this
+    TR_ASSERT(t, Line::Create(U"a  ")->Buffer() == U"a  ");
+    return kTR_Pass;
+}
+
+// Edited and back to what the file has: not an edit - its blanks stay; a line moved whole keeps them too
+DLL_EXPORT int test_lineendings_trailingundone(ITesting *t) {
+    Defaults();
+    auto path = MakeFile("trailingundone.c", "keep  \nother\n");
+    auto buffer = TextBuffer::CreateBufferFromFile(path);
+    TR_ASSERT(t, buffer != nullptr);
+    buffer->LineAt(0)->Replace(U"x");
+    buffer->LineAt(0)->Replace(U"keep  ");
+    buffer->LineAt(1)->Append(std::u32string(U"!"));
+    TR_ASSERT(t, buffer->Save(path));
+    TR_ASSERT(t, ReadBytes(path) == "keep  \nother!\n");
+    // The same text on another line (moved, or copied whole) is the file's
+    buffer->Insert(2, Line::Create(U"keep  "));
+    TR_ASSERT(t, buffer->Save(path));
+    TR_ASSERT(t, ReadBytes(path) == "keep  \nother!\nkeep  \n");
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_lineendings_trailingpolicy(ITesting *t) {
+    std::unordered_set<size_t> disk = {std::hash<std::u32string_view>()(U"on disk  ")};
+    using kTrim = TextBuffer::kTrimTrailing;
+    TR_ASSERT(t, TextBuffer::TextToSave(U"on disk  ", kTrim::kEdited, disk) == U"on disk  ");
+    TR_ASSERT(t, TextBuffer::TextToSave(U"edited \t ", kTrim::kEdited, disk) == U"edited");
+    TR_ASSERT(t, TextBuffer::TextToSave(U"on disk  ", kTrim::kAll, disk) == U"on disk");
+    TR_ASSERT(t, TextBuffer::TextToSave(U"edited  ", kTrim::kNone, disk) == U"edited  ");
+    TR_ASSERT(t, TextBuffer::TextToSave(U"   ", kTrim::kEdited, disk).empty());
+    TR_ASSERT(t, TextBuffer::TextToSave(U"", kTrim::kAll, disk).empty());
+    // Only blanks and tabs are trailing white space - a '\r' left inside a line is text
+    TR_ASSERT(t, TextBuffer::TextToSave(U"a\r", kTrim::kAll, disk) == U"a\r");
+    Config::Instance()["main"].SetStr("trim_trailing_whitespace", "bogus");
+    TR_ASSERT(t, TextBuffer::TrimTrailingPolicy() == kTrim::kEdited);
+    Config::Instance()["main"].SetStr("trim_trailing_whitespace", "none");
+    TR_ASSERT(t, TextBuffer::TrimTrailingPolicy() == kTrim::kNone);
+    Defaults();
     return kTR_Pass;
 }

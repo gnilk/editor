@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include "TerminalScreen.h"
+#include "Core/StrUtil.h"
 
 using namespace gedit;
 
@@ -201,8 +202,9 @@ Line::Ref TerminalScreen::RowToLine(const Row &row) const {
         text.push_back(cell.ch);
     }
 
-    // Line's ctor rtrims trailing whitespace - matches every other Line in the editor and drops the
-    // blank padding cells without losing any visible content.
+    // The blank padding cells after the row's content go - no visible content is lost (a Line keeps its text as
+    // given, the terminal trims its own rows)
+    strutil::rtrim(text);
     auto line = Line::Create(text);
     auto trimmedLen = (int)line->Length();
 

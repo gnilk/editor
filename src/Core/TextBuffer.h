@@ -14,6 +14,7 @@
 #include <semaphore>
 #include <mutex>
 #include <chrono>
+#include <unordered_set>
 
 #include "logger.h"
 #include "Core/TextEncoding.h"
@@ -88,6 +89,18 @@ namespace gedit {
         static void SplitLines(std::string_view text, std::vector<std::u32string> &outLines);
         // The lines are what the file holds (a reload put them there): not changed, nothing to save
         void MarkInSyncWithDisk(TextEncoding::kEncoding diskEncoding);
+        // Trailing white space on save (main.trim_trailing_whitespace, hitlist #83): 'edited' (default) trims a line
+        // whose text isn't one the file had - a line read and written back untouched keeps its blanks, so a save
+        // never rewrites lines nobody edited; 'all' trims every line; 'none' writes lines as they are
+        enum class kTrimTrailing {
+            kEdited,
+            kAll,
+            kNone,
+        };
+        static kTrimTrailing TrimTrailingPolicy();
+        // What a save writes for 'text' - 'diskLines' are the hashes of the file's lines that end in white space
+        static std::u32string_view TextToSave(const std::u32string &text, kTrimTrailing policy,
+                                              const std::unordered_set<size_t> &diskLines);
         // What the file was loaded in, and what a save writes (main.convert_encoding: 'keep' - or 'auto': UTF-8)
         TextEncoding::kEncoding GetEncoding() const {
             return encoding;
@@ -341,6 +354,7 @@ namespace gedit {
         kLanguageTokenClass TokenClassOfName(const std::u32string &text, size_t idxName, const std::u32string &name);
         void OnLineRemoved(Line &line);
         void TakeCleanBaseline();
+        void TakeDiskLines();
         bool CanMatchCleanBaseline(size_t numLines);
         bool MatchesCleanBaseline(const std::vector<uint64_t> &hashes);
         void MarkCleanIfUnedited(uint64_t editsAtSweep);
@@ -388,6 +402,8 @@ namespace gedit {
         std::atomic<uint64_t> editCounter = 0;
         std::mutex cleanBaselineLock;
         std::vector<uint64_t> cleanBaseline;
+        // The file's lines that end in white space, as hashes (TextToSave) - taken on load, save and reload (UI thread)
+        std::unordered_set<size_t> diskLinesWithTrailing;
         bool hasCleanBaseline = false;
         TextEncoding::kEncoding cleanBaselineEncoding = TextEncoding::kEncoding::kUTF8;
         std::atomic<TextEncoding::kEncoding> encoding = TextEncoding::kEncoding::kUTF8;

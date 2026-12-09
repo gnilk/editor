@@ -28,9 +28,9 @@ Line::LineAttrib::LineAttrib() {
     tokenClass = kLanguageTokenClass::kRegular;
 }
 
+// The text as given - trailing white space is a save's business (TextBuffer::TextToSave, hitlist #83)
 Line::Line(const std::u32string &data) {
     buffer = data;
-    strutil::rtrim(buffer);
 }
 Line::Line(const Line::Ref &other) {
     buffer = other->buffer;

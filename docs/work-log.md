@@ -8,6 +8,18 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## Trailing white space kept (2026-12-09) ✅
+
+**Hitlist #83.** The load dropped trailing white space (`AppendLine`, and `Line`'s constructor), so the first save rewrote
+every such line - a stray diff in any repo edited here. **Load-bearing decisions:** lines are kept as read; the trim is a
+save's business and only for lines you changed (`main.trim_trailing_whitespace: edited`, default; `all` / `none`), and only
+in the file - the buffer keeps its blanks, or an autosave mid-word would eat the space just typed. "Changed" is not a flag
+on the line but "this text isn't one of the file's lines that end in white space" (hashes taken on load / save / reload) -
+so an edit undone, or a line moved whole, is untouched. `Line`'s constructor no longer trims (undo had restored a deleted
+line without its blanks); the terminal trims its own rows' padding (`TerminalScreen::RowToLine`).
+
+---
+
 ## The app icon, without the 'selected' look (2026-12-09) ✅
 
 **Hitlist #84 / usability §20.** The icon's bright green frame is what Cmd+Tab draws around the selected app, so GoatEdit

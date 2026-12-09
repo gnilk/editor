@@ -188,11 +188,12 @@ DLL_EXPORT int test_changemarks_renamed(ITesting *t) {
 }
 
 DLL_EXPORT int test_changemarks_split(ITesting *t) {
-    // The base splits as a load does: a last '\n' adds no line, trailing white space and '\r' go, empty is one line
+    // The base splits as a load does: a last '\n' adds no line, the '\r' goes, trailing white space stays (hitlist #83),
+    // empty is one line
     TR_ASSERT(t, Document::HashLines("a\nb\n")->size() == 2);
     TR_ASSERT(t, Document::HashLines("a\nb")->size() == 2);
     TR_ASSERT(t, Document::HashLines("")->size() == 1);
-    TR_ASSERT(t, (*Document::HashLines("a \r\n"))[0] == Line::HashOf(U"a"));
+    TR_ASSERT(t, (*Document::HashLines("a \r\n"))[0] == Line::HashOf(U"a "));
     return kTR_Pass;
 }
 

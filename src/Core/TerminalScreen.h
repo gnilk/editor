@@ -183,8 +183,7 @@ namespace gedit {
         // Lossless Row -> Line conversion (run-length encodes maximal same fg/bg/attrs spans into
         // LineAttrib spans, the same batching DrawScreenRow already does for live rendering) used at
         // every point a row leaves the live grid and becomes immutable scrollback history. Trailing
-        // blank cells are trimmed (Line's own ctor rtrims), matching how every other Line in the
-        // editor is stored. A wide character's right half (width 0) contributes nothing.
+        // blank cells are trimmed here (a Line keeps its text as given; padding cells aren't content). A wide character's right half (width 0) contributes nothing.
         Line::Ref RowToLine(const Row &row) const;
 
         static TextBuffer::Ref MakeScrollbackBuffer();

@@ -1195,6 +1195,34 @@ def latin1(n):
     n(data.startswith('Räksmörgås\nåäö ÅÄÖ\n'.encode('cp1252')), 'still cp1252 bytes on disk')
 
 
+@check('#83 Trailing white space: untouched lines saved as read, an edited line trimmed in the file')
+def trailing_whitespace(n):
+    sb, work = sandbox('trailing_whitespace')
+    user_config(sb, 'main:\n  autosave_timeout_ms: 0\n')
+    path = os.path.join(work, 'a.c')
+    write(path, b'keep  \nedit\nmore\t\n', 'wb')
+
+    def read():
+        with open(path, 'rb') as f:
+            return f.read()
+
+    g = Goat(sb, ['a.c'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('e'), 0.5)
+        g.send(DOWN, 0.1)
+        g.send(END, 0.1)
+        g.type('ed  ', wait=0.3)
+        g.send(ctrl('s'), 0.8)
+        n(read() == b'keep  \nedited\nmore\t\n', f'Ctrl+S: the other lines as read, the edited one trimmed ({read()!r})')
+        g.type('x', wait=0.3)
+        g.send(ctrl('s'), 0.8)
+        n(read() == b'keep  \nedited  x\nmore\t\n', f'typing on: the space before the next word kept ({read()!r})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#81 Line endings: kept on save, a mixed file asks, .line_endings converts')
 def line_endings(n):
     sb, work = sandbox('line_endings')

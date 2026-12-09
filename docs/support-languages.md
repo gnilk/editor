@@ -239,6 +239,25 @@ markdown_headings"). That bridge isn't planned.
 - Decorators through the prefix rule.
 - `indent_after: [":"]`, `reindent: no`.
 
+**Go (`go.yml`, hitlist #89 - user 2026-12-09: their everyday backend language; a test of the generic engine on a
+language it wasn't built from):** `.go`, plus `go.mod` / `go.sum` (`filenames:`, a small file of their own or plain text).
+- Keywords (`func`, `go`, `defer`, `chan`, `select`, `range`, `map`, `interface`, `struct`, `type`, ...), the predeclared
+  types (`int`..`uint64`, `rune`, `byte`, `error`, `any`, `comparable`) and builtins (`make`, `new`, `len`, `append`,
+  `panic`, `recover`, ...), constants `true` / `false` / `nil` / `iota`.
+- Strings: `"interpreted"` with escapes; `` `raw` `` across lines with no escapes at all (struct tags are these); runes
+  `'x'` / `'
+'` / `'é'`.
+- Numbers: the generic matcher - `0x` / `0o` / `0b`, `_` separators, hex floats, the `i` imaginary suffix.
+- Comments `//` and `/* */` across lines.
+- Names: `func Name(`, the method form `func (r *Recv) Name(` - the receiver in parentheses first is the test; `type Name
+  struct|interface`; generics `[T any]` / `[K comparable, V any]` must not read as an index.
+- Indenting: tabs (gofmt), `indent_after: ["{", "(" ]`; `reindent` as C's.
+- Build output: `go build` / `go vet` / `go test` print `path/file.go:12:5: message` - check #52's matchers take it (the
+  gcc form, no `error:` word); a `panic` trace (`goroutine 1 [running]:` then `	/path/file.go:42 +0x1d`) is a second matcher,
+  as Python's traceback was.
+- Later, its own row: Go in the code index (Go to symbol / definition) - a `GoStructureScanner` beside the C++ one, on
+  the generic structure engine (`code-index.md`).
+
 **And JSON, ported to a data file as the proof:** `json.yml` must tokenize every fixture exactly as `JSONLanguage` does.
 Once it does, `JSONLanguage.cpp` can go - the first C++ language replaced by data (done 2026-11-13). `MakeBuildLang` is next, but its
 post-pass prints build errors, which is a hook, not data; keep it until that's decided.

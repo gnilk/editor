@@ -1290,3 +1290,37 @@ in the list the focus is the row, so it closes the selected file. SDL doesn't tr
 keys named where they are used, so they can be found. Taken from the keymap, not a fixed string.
 
 Size: half a day - the question on top of an open modal, the row kept after a close, tests over the list.
+
+## 23. Note - select and copy in the terminal with the mouse; open a URL (not scheduled)
+
+Filed 2026-12-10 (user, daily use with an agent). The scenario: the agent says something needs a log looked at; the user
+switches to the terminal, `tail`s / greps the log, and the line holds a URL to open in the browser. Getting that one
+line out is hard: the terminal view has no mouse selection - only `.co` / `.ob` (the last command's whole output) and
+`Cmd`/`Ctrl`+click, which opens a `file:line`, not a URL. #64 (an older command's output) is a different need.
+
+**Part 1 - `Cmd`/`Ctrl`+click on a URL opens it in the browser** (the smallest thing that solves the scenario).
+- `OpenPlaceAtClick` first asks for a URL under the pointer (`http://`, `https://`, `file://`; ends at a blank or a
+  closing `)` `]` `>` `"` `'` not opened inside it, trailing `.` `,` `;` `:` dropped), then a `file:line` as today.
+- A URL wrapped over several rows (a long one, a narrow panel) is read as one: the rows are joined where the terminal
+  wrapped them itself (gvt's soft-wrap flag per row - check it is kept into scrollback `Line`s), not at a real newline.
+- Opened through the platform layer: `Platform::OpenURL` (`open` on macOS, `xdg-open` on Linux, `ShellExecute` on
+  Windows), run with `Process`, never through a shell (no quoting of the URL). Only those schemes - never a bare word.
+- The pointer over a URL with `Cmd`/`Ctrl` held: underlined, as the place is (if that is cheap; not required).
+
+**Part 2 - drag to select, copy** (what every terminal app does).
+- Drag selects, from the press cell to the pointer; double-click a word, triple-click a line. Over scrollback and the
+  live grid alike - the selection is held in absolute rows (the abs-row spine), so it stays put while output scrolls.
+- Dragging past the top / bottom edge scrolls the view.
+- `Cmd+C` copies on macOS. On Linux / Windows `Ctrl+C` stays the interrupt: `Ctrl+Shift+C` copies (and `Ctrl+Shift+V`
+  pastes, beside `Ctrl+V`). In the terminal keymap. With a selection, copy goes through the OS pasteboard (E.18).
+- The text: from the rows as `RowToLine` builds them - wide characters once, trailing blanks per line trimmed, soft-wrapped
+  rows joined without a newline, real line ends as `\n`.
+- The selection goes on typing (a key sent to the shell) or a new press; new output alone leaves it (it is in absolute
+  rows), unless the rows it covers are rewritten (alt screen redraws) - then it goes.
+- A program that reports the mouse (vim, claude?): `Shift`+drag selects anyway - the override the view already has for
+  clicks.
+- Drawn in the editor's selection colours.
+
+Size: part 1 half a day (the URL scan with tests, `Platform::OpenURL` per platform, the wrapped-row join); part 2 a day
+or two (selection model in absolute rows, drawing, the keys, word / line clicks, edge scroll, tests in the terminal
+screen tests + a `checks.py` check on the ANSI backend where it reports the mouse).

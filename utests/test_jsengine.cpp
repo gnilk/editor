@@ -46,6 +46,9 @@ extern "C" {
     DLL_EXPORT int test_jsengine_fmfilecmd(ITesting *t);
     DLL_EXPORT int test_jsengine_fmblockcmd(ITesting *t);
     DLL_EXPORT int test_jsengine_fmyaml(ITesting *t);
+    DLL_EXPORT int test_jsengine_solvecmd(ITesting *t);
+    DLL_EXPORT int test_jsengine_solveerrors(ITesting *t);
+    DLL_EXPORT int test_jsengine_require(ITesting *t);
 }
 
 DLL_EXPORT int test_jsengine(ITesting *t) {
@@ -925,5 +928,147 @@ DLL_EXPORT int test_jsengine_fmyaml(ITesting *t) {
     TR_ASSERT(t, !doc->IsModified());
 
     CloseTempFile(doc, "goatedit_fmyaml_test");
+    return kTR_Pass;
+}
+
+// '.solve' / '.=' (Scripts/solve.js over modules/expsolver.js): the expression is the whole command line, split on spaces
+// and glued back; the answer is the one line the old 'solve' tool printed
+namespace {
+    std::string Solve(PluginCommand::Ref cmd, CaptureConsole &console, const std::vector<std::string> &args) {
+        console.lines.clear();
+        cmd->Execute(args);
+        std::string out;
+        for (auto &line : console.lines) {
+            out += (out.empty() ? "" : "\n") + line;
+        }
+        return out;
+    }
+}
+
+DLL_EXPORT int test_jsengine_solvecmd(ITesting *t) {
+    TR_ASSERT(t, RuntimeConfig::Instance().HasPluginCommand("solve"));
+    TR_ASSERT(t, RuntimeConfig::Instance().HasPluginCommand("="));
+    auto cmd = RuntimeConfig::Instance().GetPluginCommand("=");
+    auto *prevConsole = RuntimeConfig::Instance().OutputConsole();
+    CaptureConsole console;
+    RuntimeConfig::Instance().SetOutputConsole(&console);
+
+    struct Case { std::vector<std::string> args; std::string expected; };
+    std::vector<Case> cases = {
+        // The old tool's format and prefixes
+        { {"3+2"}, "5, 0x5, %0101" },
+        { {"0x10", "+", "5"}, "21, 0x15, %0001 0101" },
+        { {"$10"}, "16, 0x10, %0001 0000" },
+        { {"x10"}, "16, 0x10, %0001 0000" },
+        { {"%1111", "+", "10"}, "25, 0x19, %0001 1001" },
+        { {"4<1?4*2+1:3*2+1"}, "7, 0x7, %0111" },
+        { {"-4+-1"}, "-5, 0xfffffffb, %1111 1111 1111 1111 1111 1111 1111 1011" },
+        { {"1<<4"}, "16, 0x10, %0001 0000" },
+        { {"8>>2"}, "2, 0x2, %0010" },
+        // Where the old one was wrong: 0 printed '0x', 0b was 0, '^' ended the expression, 2^32 wrapped
+        { {"0"}, "0, 0x0, %0000" },
+        { {"0b101", "*", "3"}, "15, 0xf, %1111" },
+        { {"0xff", "^", "0x0f"}, "240, 0xf0, %1111 0000" },
+        { {"0xffffffff", "+", "1"}, "4294967296, 0x100000000, %0001 0000 0000 0000 0000 0000 0000 0000 0000" },
+        // C's precedence, '**', '%' as remainder after a value, '_' in digits
+        { {"1", "+", "2", "*", "3"}, "7, 0x7, %0111" },
+        { {"(1", "+", "2)", "*", "3"}, "9, 0x9, %1001" },
+        { {"2**10"}, "1024, 0x400, %0100 0000 0000" },
+        { {"-2**2"}, "-4, 0xfffffffc, %1111 1111 1111 1111 1111 1111 1111 1100" },
+        { {"7", "%", "3"}, "1, 0x1, %0001" },
+        { {"(7)%10"}, "7, 0x7, %0111" },
+        { {"0xffff_0000", "&", "0x00ff_ff00"}, "16711680, 0xff0000, %1111 1111 0000 0000 0000 0000" },
+        { {"(1<<12)-1"}, "4095, 0xfff, %1111 1111 1111" },
+        { {"~0"}, "-1, 0xffffffff, %1111 1111 1111 1111 1111 1111 1111 1111" },
+        { {"-1", "&", "0xff"}, "255, 0xff, %1111 1111" },
+        { {"0o17"}, "15, 0xf, %1111" },
+        { {"3", ">=", "3", "&&", "!0"}, "1, 0x1, %0001" },
+        // 64 bits: past 32 and negative past 32
+        { {"1<<40"}, "1099511627776, 0x10000000000, %0001 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000" },
+        { {"-(1<<40)"}, "-1099511627776, 0xffffff0000000000, %1111 1111 1111 1111 1111 1111 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000" },
+        // A fraction: the whole part (towards zero) after it
+        { {"7/2"}, "3.5  (whole part: 3, 0x3, %0011)" },
+        { {"0.1+0.2"}, "0.3  (whole part: 0, 0x0, %0000)" },
+        { {"-7/2"}, "-3.5  (whole part: -3, 0xfffffffd, %1111 1111 1111 1111 1111 1111 1111 1101)" },
+        // A branch not taken isn't evaluated
+        { {"1", "?", "2", ":", "1/0"}, "2, 0x2, %0010" },
+        // Past 2^53: shown, with the note
+        { {"0xffffffffffffffff"}, "18446744073709551616  (beyond 2^53 - may be rounded)" },
+    };
+    for (auto &c : cases) {
+        auto out = Solve(cmd, console, c.args);
+        if (out != c.expected) {
+            fprintf(stderr, "solve '%s': got '%s', expected '%s'\n", c.args[0].c_str(), out.c_str(), c.expected.c_str());
+        }
+        TR_ASSERT(t, out == c.expected);
+    }
+
+    // Nothing to solve: the usage
+    TR_ASSERT(t, Solve(cmd, console, {}).find("use: .solve") != std::string::npos);
+
+    RuntimeConfig::Instance().SetOutputConsole(prevConsole);
+    return kTR_Pass;
+}
+
+// A mistake: the expression again and a caret under the column it is at, with what is wrong
+DLL_EXPORT int test_jsengine_solveerrors(ITesting *t) {
+    auto cmd = RuntimeConfig::Instance().GetPluginCommand("solve");
+    auto *prevConsole = RuntimeConfig::Instance().OutputConsole();
+    CaptureConsole console;
+    RuntimeConfig::Instance().SetOutputConsole(&console);
+
+    struct Case { std::string expr; std::string expected; };
+    std::vector<Case> cases = {
+        { "1/0", "ERR: 1/0\n      ^ division by zero" },
+        { "3 + * 4", "ERR: 3 + * 4\n         ^ expected a number, not '*'" },
+        { "(1+2", "ERR: (1+2\n         ^ missing ')' for the '(' at column 1" },
+        { "1+2)", "ERR: 1+2)\n        ^ ')' without a '('" },
+        { "abs(3)", "ERR: abs(3)\n     ^ unknown name 'abs' - no variables or functions" },
+        { "0x1g", "ERR: 0x1g\n        ^ 'g' is not a base 16 digit" },
+        { "0b102", "ERR: 0b102\n         ^ '2' is not a base 2 digit" },
+        { "1.5 & 1", "ERR: 1.5 & 1\n         ^ '&' needs whole numbers, not 1.5" },
+        { "1 << 64", "ERR: 1 << 64\n       ^ a shift is 0 to 63 bits, not 64" },
+        { "1 ? 2", "ERR: 1 ? 2\n          ^ '?' needs a ':' - <test> ? <if true> : <if false>" },
+        { "2 3", "ERR: 2 3\n       ^ expected an operator here" },
+        { "1 +", "ERR: 1 +\n        ^ the expression ends where a number should be" },
+        { "10 ** 400", "ERR: 10 ** 400\n        ^ too large" },
+    };
+    for (auto &c : cases) {
+        console.lines.clear();
+        cmd->Execute({c.expr});
+        std::string out;
+        for (auto &line : console.lines) {
+            out += (out.empty() ? "" : "\n") + line;
+        }
+        if (out != c.expected) {
+            fprintf(stderr, "solve '%s': got\n%s\nexpected\n%s\n", c.expr.c_str(), out.c_str(), c.expected.c_str());
+        }
+        TR_ASSERT(t, out == c.expected);
+    }
+
+    RuntimeConfig::Instance().SetOutputConsole(prevConsole);
+    return kTR_Pass;
+}
+
+// require(): a module from <plugin_directory>/modules/ (the asset dir, not the working directory); an id with a path
+// in it is refused, a missing one is an error the script can catch
+DLL_EXPORT int test_jsengine_require(ITesting *t) {
+    JSPluginEngine jsEngine;
+    TR_ASSERT(t, jsEngine.Initialize());
+    auto *prevConsole = RuntimeConfig::Instance().OutputConsole();
+    CaptureConsole console;
+    RuntimeConfig::Instance().SetOutputConsole(&console);
+
+    std::string script = "function main(args) {"
+        "  Console.WriteLine('solve: ' + require('expsolver').solve('6*7').value);"
+        "  try { require('../Scripts/solve'); } catch (e) { Console.WriteLine('path: ' + e.message); }"
+        "  try { require('nosuchmodule'); } catch (e) { Console.WriteLine('missing: ' + e.message); }"
+        "}";
+    TR_ASSERT(t, jsEngine.RunScriptOnce(script, {}));
+    TR_ASSERT(t, console.Contains("solve: 42"));
+    TR_ASSERT(t, console.Contains("path: module id must be a plain name"));
+    TR_ASSERT(t, console.Contains("missing: cannot find module: nosuchmodule"));
+
+    RuntimeConfig::Instance().SetOutputConsole(prevConsole);
     return kTR_Pass;
 }

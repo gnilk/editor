@@ -200,6 +200,7 @@ Typed in quick mode (`Esc`, then `.name` or `.short`, `Enter`) or at the termina
 | `.fm_file` | `.fmf` |  | Reformat (reindent) the whole active buffer - not for languages where indentation is syntax (YAML) |
 | `.fm_block` | `.fmb` |  | Reformat (reindent) the selection, else the enclosing block, else the line - as Cmd+I |
 | `.saveas` | `.sa` | filename | Save active buffer with a specific filename |
+| `.solve` | `.=` | expression | Solve: an expression with decimal, hex (0x1f, $1f) and binary (0b101, %101) numbers - the answer in all three ('.= 0x10 + 5' -> 21, 0x15, %0001 0101) |
 | `.theme_reload` | `.thr` |  | Reload current theme |
 | `.theme_list_colors` | `.thc` | theme color class | List colors for current theme |
 | `.theme` | `.theme` | action and its arguments | Theme: list \| use [--user \| --project] <name> - switch theme (kept in the user or project config) \| --import <file> [--name <name>] [--force] - convert a VS Code / Sublime theme |

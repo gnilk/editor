@@ -2406,6 +2406,31 @@ def desktop_window(n):
         p.wait()
 
 
+@check('#91 .solve / .= - an expression in decimal, hex and binary (a JS plugin over a require()d module)')
+def solve(n):
+    sb, work = sandbox('solve')
+    write(os.path.join(work, 'notes.txt'), 'notes\n')
+    g = Goat(sb, ['notes.txt'], cwd=work)
+    try:
+        g.ready()
+        # In the terminal: a command line, not the shell's
+        g.send(alt('t'), 0.5)
+        g.type('.= 0x10 + 5', wait=0.2)
+        g.send(ENTER, 0.5)
+        n(g.wait_text('21, 0x15, %0001 0101', 3), 'terminal: .= 0x10 + 5 -> 21, 0x15, %0001 0101')
+        g.type('.solve 3 + * 4', wait=0.2)
+        g.send(ENTER, 0.5)
+        n(g.wait_text('^ expected a number', 3), 'terminal: a mistake - the caret line under it')
+        n(g.screen.find('command not found') is None, 'the shell never saw either line')
+        # Quick mode, from the editor
+        g.send(alt('e'), 0.4)
+        g.quick('.= (1 << 12) - 1', 0.8)
+        n(g.wait_text('4095, 0xfff, %1111 1111 1111', 3), 'quick mode: .= (1 << 12) - 1 -> 4095, 0xfff, ...')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 # ---------------------------------------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()

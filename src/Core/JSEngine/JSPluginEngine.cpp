@@ -28,7 +28,6 @@ using namespace gedit;
 
 
 // Forward declare - implemented at the end - helpers...
-static void *LoadFile(const std::string &filename, size_t *outSz);
 static duk_ret_t cb_resolve_module(duk_context *ctx);
 static duk_ret_t cb_load_module(duk_context *ctx);
 
@@ -205,53 +204,34 @@ static duk_ret_t cb_resolve_module(duk_context *ctx) {
     return 1;   // Number of return values...
 }
 
-//
-// Note: I know we must rewrite this properly
-//
+// A module is '<plugin_directory>/modules/<id>.js', found through the asset loader (system, then user)
+// (`require("expsolver")` in a script) - never relative to the working directory. An id is a plain name: no path
+// separators, no '..', so a script can't reach outside the modules folder.
 static duk_ret_t cb_load_module(duk_context *ctx) {
     /*
      *  Entry stack: [ resolved_id exports module ]
      */
-
-    const char *filename;
-    const char *module_id;
-
-    module_id = duk_require_string(ctx, 0);
+    const char *moduleId = duk_require_string(ctx, 0);
     duk_get_prop_string(ctx, 2, "filename");
-    filename = duk_require_string(ctx, -1);
+    std::string filename = duk_require_string(ctx, -1);
 
-
-    std::string fullPath = "modules/";
-    fullPath += filename;
-
-//    printf("load_cb: id:'%s', filename:'%s'\n", module_id, fullPath.c_str()); //filename);
-
-    size_t szBuffer;
-    auto fileContents = LoadFile(fullPath, &szBuffer);
-    if (fileContents == nullptr) {
-        (void) duk_type_error(ctx, "cannot find module: %s (%s)", module_id, fullPath.c_str());
+    if ((filename.find('/') != std::string::npos) || (filename.find('\\') != std::string::npos) ||
+        (filename.find("..") != std::string::npos)) {
+        (void) duk_type_error(ctx, "module id must be a plain name: %s", moduleId);
     }
-    duk_push_string(ctx, (char *)fileContents);
+
+    auto pluginRoot = Config::Instance()["main"].GetStr("plugin_directory", "");
+    auto modulePath = std::filesystem::path(pluginRoot) / "modules" / filename;
+    // The shipped modules, then the user's (the asset loader's own order) - never a project's: a kAny load would fall
+    // back to the project's folder, and a cloned folder must not run code
+    auto &assetLoader = RuntimeConfig::Instance().GetAssetLoader();
+    auto asset = assetLoader.LoadTextAsset(modulePath.string(), AssetLoaderBase::kLocationType::kSystem);
+    if (asset == nullptr) {
+        asset = assetLoader.LoadTextAsset(modulePath.string(), AssetLoaderBase::kLocationType::kUser);
+    }
+    if (asset == nullptr) {
+        (void) duk_type_error(ctx, "cannot find module: %s (%s)", moduleId, modulePath.string().c_str());
+    }
+    duk_push_lstring(ctx, asset->GetPtrAs<const char *>(), asset->GetSize());
     return 1;
 }
-
-static void *LoadFile(const std::string &filename, size_t *outSz) {
-
-    auto path = std::filesystem::path(filename);
-    if (!std::filesystem::exists(path)) {
-        return nullptr;
-    }
-    auto szFile = std::filesystem::file_size(path);
-    void *buffer = calloc(1,szFile + 1);
-
-
-    auto f = fopen(path.string().c_str(), "r");
-    fread(buffer, szFile, 1, f);
-    fclose(f);
-    *outSz = szFile;
-    return buffer;
-}
-
-
-
-

@@ -8,6 +8,21 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## `.solve` - an expression solver as a JS plugin (2026-12-11) ✅
+
+**Hitlist #91.** The user's old `solve` tool (github.com/gnilk/solver, C++) in the editor: `.= 0x10 + 5` ->
+`21, 0x15, %0001 0101`, in the terminal panel or quick mode. Also meant to stress the plugin system.
+**Load-bearing decisions:** a port of the grammar and the output, not the code (the old one printed `0x` for 0, garbled a
+negative's binary, read `0b101` as 0, stopped at `^`). C's operators and precedence (`^` is xor, `**` the power), a tree
+so `?:` / `&&` / `||` evaluate only the side taken. Values are doubles: whole numbers exact to 2^53, past it shown with a
+note (decimal digits built from 16-bit limbs, not `toString`); the bit operators work on 64-bit words, two's complement
+for a negative. `%` is binary where a value stands, the remainder after one. The solver is a module so `require()` got
+fixed: it loaded `modules/<id>.js` from the **working directory** (with a leaked buffer) - now from
+`<plugin_directory>/modules/` through the asset loader, system then user, never a project's (a `kAny` load falls back
+to the project's folder last - a cloned folder must not run code), ids with a path refused.
+
+---
+
 ## A file changed on disk can't be missed - the bar (2026-12-09) ✅
 
 **Hitlist #85, way A** (usability §21 - three ways sketched; A now, then the diff engine #67 / #68, then the merge, C).

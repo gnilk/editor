@@ -1,8 +1,7 @@
 # Top-level FetchContent/clone dir only — NOT src/ext/ (vendored single-header libs live there)
 /ext/
-cmake-build-debug/
-cmake-build-asan/
-cmake-build-release/
+# every build folder - the presets' (debug, asan, release), Windows' (windows-debug, ...), CLion's
+cmake-build-*/
 bld/
 .idea/
 .github/
@@ -15,5 +14,4 @@ bld/
 *.deb
 AppDir/
 dist/
-cmake-build-sdl2/
 __pycache__/

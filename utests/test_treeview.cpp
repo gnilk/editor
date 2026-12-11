@@ -160,12 +160,49 @@ DLL_EXPORT int test_treeview_additem_no_flatten(ITesting *t) {
     tree.AddItemNoFlatten(parent, 2);
     tree.AddItemNoFlatten(parent, 3);
 
-    // flattenNodeList is stale here (only contains the parent); trigger a Flatten.
-    tree.Reflatten();
+    // The rows are stale here (only the parent); FinishAdding makes them once
+    tree.FinishAdding();
 
     TR_ASSERT(t, parent->children.size() == 3);
     // Parent has children → glyph '+' (collapsed).
     TR_ASSERT(t, parent->drawString[0] == '+');
+
+    // A tree with expanded folders: built in a batch, the same rows as AddItem one at a time (which flattens per item -
+    // the workspace tree took seconds that way on Windows)
+    TestTree each;
+    TestTree batch;
+    for (auto *tree : {&each, &batch}) {
+        tree->SetToStringDelegate([](int i) { return std::to_string(i); });
+    }
+    auto eachRoot = each.AddItem(10);
+    auto batchRoot = batch.AddItem(10);
+    eachRoot->isExpanded = true;
+    batchRoot->isExpanded = true;
+    for (int i = 0; i < 3; i++) {
+        auto eachFolder = each.AddItem(eachRoot, 20 + i);
+        auto batchFolder = batch.AddItemNoFlatten(batchRoot, 20 + i);
+        eachFolder->isExpanded = (i != 1);
+        batchFolder->isExpanded = (i != 1);
+        for (int j = 0; j < 4; j++) {
+            each.AddItem(eachFolder, 100 + i * 10 + j);
+            batch.AddItemNoFlatten(batchFolder, 100 + i * 10 + j);
+        }
+    }
+    batch.FinishAdding();
+    // Flatten draws the rows it makes: every node the same, a collapsed folder's items not drawn in either
+    std::vector<std::pair<TestTree::TreeNode::Ref, TestTree::TreeNode::Ref>> pending = {{eachRoot, batchRoot}};
+    size_t numDrawn = 0;
+    while (!pending.empty()) {
+        auto [a, b] = pending.back();
+        pending.pop_back();
+        TR_ASSERT(t, a->drawString == b->drawString);
+        numDrawn += a->drawString.empty() ? 0 : 1;
+        TR_ASSERT(t, a->children.size() == b->children.size());
+        for (size_t idx = 0; idx < a->children.size(); idx++) {
+            pending.emplace_back(a->children[idx], b->children[idx]);
+        }
+    }
+    TR_ASSERT(t, numDrawn == 1 + 3 + 4 + 4);
 
     return kTR_Pass;
 }

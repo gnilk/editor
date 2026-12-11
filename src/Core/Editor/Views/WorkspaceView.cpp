@@ -82,7 +82,7 @@ static void FillTreeView(WorkspaceView::TreeRef tree, WorkspaceView::TreeNodeRef
             if (child->IsIgnored() && !showIgnored) {
                 continue;
             }
-            auto newParent = tree->AddItem(parent, child);
+            auto newParent = tree->AddItemNoFlatten(parent, child);
             // FS-6 W5: the ONLY place where Workspace::Node::isScanned is translated into the
             // view flag. !is_symlink keeps non-followed symlink dirs as leaves (consistent with
             // scan behaviour — a symlink dir is emitted but not descended).
@@ -284,6 +284,7 @@ void WorkspaceView::CreateTree() {
             treeView->RemoveChildren(viewNode);
             // Empty expand/collapse cache: freshly-scanned nodes have no saved state.
             FillTreeView(treeView, viewNode, viewNode->data, excludePrefixes, isShowingIgnored, {});
+            treeView->FinishAdding();
         };
     }
 }
@@ -324,6 +325,8 @@ void WorkspaceView::PopulateTree() {
 
         FillTreeView(treeView, treeRoot, rootNode, excludePrefixList, isShowingIgnored, expandCollapseCache);
     }
+    // The tree is added without its rows (FillTreeView) - they are made once here
+    treeView->FinishAdding();
     // All nodes start collapsed, but we want the root to start expanded - on the first build only, a rebuild
     // has the snapshot. Expand() acts on the cursor row, so put it on the root first (a rebuild's stale row
     // index pointed at whatever moved into it).

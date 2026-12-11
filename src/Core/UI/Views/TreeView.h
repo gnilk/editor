@@ -329,6 +329,11 @@ namespace gedit {
             treeItem->parent = parent;
             return treeItem;
         }
+        // After a batch of AddItemNoFlatten: the rows, once. AddItem flattens on every call - a whole tree built with it
+        // re-walks the rows per item (883 items with folders expanded: 6 s on Windows' debug build)
+        void FinishAdding() {
+            Flatten();
+        }
 
 
         bool SetCurrentlySelectedItem(const T &item) {

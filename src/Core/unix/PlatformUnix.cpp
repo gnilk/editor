@@ -161,3 +161,11 @@ std::vector<std::string> Platform::PythonCommand() {
 // A unix program has no console of its own to give back - the terminal it runs in is the user's
 void Platform::ReleaseOwnConsole() {
 }
+
+std::vector<std::string> Platform::OpenURLCommand(const std::string &url) {
+#if defined(GEDIT_MACOS)
+    return {"open", url};
+#else
+    return {"xdg-open", url};
+#endif
+}

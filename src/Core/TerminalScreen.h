@@ -6,6 +6,7 @@
 #define GOATEDIT_TERMINALSCREEN_H
 
 #include <array>
+#include <set>
 #include <vector>
 #include <memory>
 #include <cstdint>
@@ -112,6 +113,9 @@ namespace gedit {
         uint64_t ScrollbackBase() const { return scrollbackBase; }
         uint64_t AbsRowCount() const;             // == absBottom (the live/cursor row's abs id)
         AbsRow RowAtAbs(uint64_t abs) const;
+        // The row continues on the next one - the terminal wrapped it, not a line end (a URL longer than the row is
+        // read as one). Scrollback rows keep it from when they scrolled out; grid rows ask the terminal.
+        bool IsAbsRowWrapped(uint64_t abs) const;
 
         // At most this many scrollback lines are kept, the oldest go; 0 = unlimited. The terminal's
         // 'scrollback_lines', handed over by its controller (the pty thread trims - never reads the config)
@@ -212,6 +216,8 @@ namespace gedit {
         TextBuffer::Ref scrollback;
         uint64_t scrollbackBase = 0;   // abs id of scrollback line 0 (bumped on eviction, §7)
         int scrollbackCap = DEFAULT_SCROLLBACK_LINES;
+        // Abs ids of the scrollback lines that wrapped into the next one (gvt's soft-wrap flag, kept as they scroll out)
+        std::set<uint64_t> wrappedHistory;
         // Abs id of the first row of the last command's output (MarkOutputStart)
         std::optional<uint64_t> lastOutputStart;
         // Abs id of the row after it, once known (MarkOutputEnd); none: up to the cursor row

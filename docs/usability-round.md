@@ -1295,7 +1295,7 @@ Size: half a day - the question on top of an open modal, the row kept after a cl
 `modal_keymap` by default), told up through the modal hook whenever the top modal changes - the Save / Discard question
 shown over the list gets the plain modal keys, the list its own back after it.
 
-## 23. Note - select and copy in the terminal with the mouse; open a URL (not scheduled)
+## 23. Note - select and copy in the terminal with the mouse; open a URL (built 2026-12-11, hitlist #90)
 
 Filed 2026-12-10 (user, daily use with an agent). The scenario: the agent says something needs a log looked at; the user
 switches to the terminal, `tail`s / greps the log, and the line holds a URL to open in the browser. Getting that one
@@ -1324,6 +1324,12 @@ line out is hard: the terminal view has no mouse selection - only `.co` / `.ob` 
 - A program that reports the mouse (vim, claude?): `Shift`+drag selects anyway - the override the view already has for
   clicks.
 - Drawn in the editor's selection colours.
+
+**Built 2026-12-11**, both parts. Differences from the above: the opener is `Platform::OpenURLCommand` (a command line,
+run with `Process` - Windows: `rundll32 url.dll,FileProtocolHandler`, no shell); no underline on hover yet; a drag
+past the edge scrolls a row per pointer move (no repeat while the pointer rests); the click tracker counts triple
+clicks for all views now. Known: a wide character in a scrollback row (`RowToLine` keeps it once) shifts the cells after
+it by one for the selection's columns.
 
 Size: part 1 half a day (the URL scan with tests, `Platform::OpenURL` per platform, the wrapped-row join); part 2 a day
 or two (selection model in absolute rows, drawing, the keys, word / line clicks, edge scroll, tests in the terminal

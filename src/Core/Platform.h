@@ -55,6 +55,10 @@ namespace gedit::Platform {
     // program started from Explorer or a shortcut, an empty window next to the editor's. One shared with the shell that
     // started the editor (cmd, a terminal) stays: its stderr is read there. Nothing on unix
     void ReleaseOwnConsole();
+
+    // The command that opens a URL in the user's browser (its default handler), run with Process - never through a
+    // shell, so the URL needs no quoting: 'open' (macOS), 'xdg-open' (Linux), rundll32's FileProtocolHandler (Windows)
+    std::vector<std::string> OpenURLCommand(const std::string &url);
 }
 
 #endif //GOATEDIT_PLATFORM_H

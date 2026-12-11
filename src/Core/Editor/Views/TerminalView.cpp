@@ -9,6 +9,10 @@
 #include "TerminalView.h"
 #include "Core/ActionHelper.h"
 #include "Core/Build/TextPlace.h"
+#include "Core/Platform.h"
+#include "Core/Process.h"
+#include "Core/RuntimeConfig.h"
+#include "Core/TextUrl.h"
 #include "Core/Editor.h"
 #include "Core/Editor/LineRender.h"
 #include "Core/PathUtil.h"
@@ -67,6 +71,8 @@ void TerminalView::OnActivate(bool isActivated) {
 
 void TerminalView::OnKeyPress(const KeyPress &keyPress) {
     logger->Debug("OnKeyPress");
+    // Typing goes on - the selection was for a copy before it
+    ClearSelection();
     auto strCursor = cursor;
     size_t dummyLineIndex = 0;
     if (controller.HandleKeyPress(strCursor, dummyLineIndex, keyPress)) {
@@ -77,6 +83,25 @@ void TerminalView::OnKeyPress(const KeyPress &keyPress) {
 }
 
 bool TerminalView::OnAction(const EditorAction &kpAction) {
+    // Copy with a selection: Cmd+C on the Mac, Ctrl+Shift+C on Linux / Windows (Ctrl+C stays the interrupt) - before
+    // the app gets the key, whatever runs
+    if ((kpAction.action == kAction::kActionCopyToClipboard) && !TerminalController::IsInterruptKey(kpAction.keyPress) &&
+        CopySelection()) {
+        return true;
+    }
+    // Paging the view keeps the selection (it is in absolute rows); anything else goes on from here
+    switch (kpAction.uiAction) {
+        case kUIAction::kUIActionPageUp :
+        case kUIAction::kUIActionPageDown :
+        case kUIAction::kUIActionBufferStart :
+        case kUIAction::kUIActionBufferEnd :
+            break;
+        default:
+            if (kpAction.action != kAction::kActionCopyToClipboard) {
+                ClearSelection();
+            }
+            break;
+    }
     if (kpAction.action == kAction::kActionPasteFromClipboard) {
         PasteFromClipboard();
         return true;
@@ -136,7 +161,30 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
         auto origin = GetContentRect().TopLeft();
         pressedCell = Point(mouseEvent.x - origin.x, mouseEvent.y - origin.y);
         // What the click stands for (Cmd/Ctrl+click: OpenPlaceAtClick) - from the keymap's 'mouse:' section
-        return Editor::Instance().DispatchMouseBinding(controller.Settings().GetStr("keymap", "terminal_keymap"), mouseEvent);
+        if (Editor::Instance().DispatchMouseBinding(controller.Settings().GetStr("keymap", "terminal_keymap"), mouseEvent)) {
+            return true;
+        }
+        // A plain left press: a selection starts - characters once it is dragged, a word on a double click, a line on
+        // a triple one. A press that selects nothing drops the one there was.
+        ClearSelection();
+        if (mouseEvent.button != MouseEvent::kButtonLeft) {
+            return false;
+        }
+        auto cell = SelectionCellAt(mouseEvent);
+        if (!cell.has_value()) {
+            return false;
+        }
+        auto unit = (mouseEvent.clicks >= 3) ? TerminalSelection::kUnit::kLine :
+                    (mouseEvent.clicks == 2) ? TerminalSelection::kUnit::kWord : TerminalSelection::kUnit::kChar;
+        {
+            std::lock_guard<std::mutex> guard(controller.GetScreenLock());
+            isSelectionOnAltScreen = controller.GetScreen().IsAltScreen();
+            auto &screen = controller.GetScreen();
+            selection.Start(*cell, unit, [this](uint64_t abs) { return SelectionRowText(abs); },
+                            [&screen](uint64_t abs) { return screen.IsAbsRowWrapped(abs); });
+        }
+        InvalidateView();
+        return true;
     }
     if (mouseEvent.kind != MouseEvent::kMouseEventKind_Wheel) {
         return ViewBase::OnMouseEvent(mouseEvent);
@@ -144,6 +192,157 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
     controller.ScrollViewport(-(int64_t)mouseEvent.wheelDelta * linesPerScrollWheelNotch);
     InvalidateView();
     return true;
+}
+
+// A left press OnMouseEvent took for a selection (not one forwarded to an app, nor a Cmd/Ctrl+click)
+bool TerminalView::KeepsDragAfterPress(const MouseEvent &press) {
+    return (press.button == MouseEvent::kButtonLeft) &&
+           ((press.modifiers & (Keyboard::CtrlMask() | Keyboard::CmdMask() | Keyboard::AltMask())) == 0);
+}
+
+// Each move takes the selection to the pointer; past the top or the bottom the view scrolls a row a move, so a drag
+// reaches into the scrollback
+void TerminalView::OnMouseDrag(const MouseEvent &mouseEvent) {
+    if (mouseEvent.kind != MouseEvent::kMouseEventKind_Move) {
+        return;
+    }
+    auto contentRect = GetContentRect();
+    int viewY = mouseEvent.y - contentRect.TopLeft().y;
+    if (viewY < 0) {
+        controller.ScrollViewport(-1);
+    } else if ((viewY >= contentRect.Height()) && !controller.IsFollowingBottom()) {
+        controller.ScrollViewport(1);
+    }
+    auto cell = SelectionCellAt(mouseEvent);
+    if (!cell.has_value()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> guard(controller.GetScreenLock());
+        auto &screen = controller.GetScreen();
+        selection.Extend(*cell, [this](uint64_t abs) { return SelectionRowText(abs); },
+                         [&screen](uint64_t abs) { return screen.IsAbsRowWrapped(abs); });
+    }
+    InvalidateView();
+}
+
+std::optional<TerminalSelection::Pos> TerminalView::SelectionCellAt(const MouseEvent &mouseEvent) {
+    auto origin = GetContentRect().TopLeft();
+    int viewY = mouseEvent.y - origin.y;
+    int col = std::max(0, mouseEvent.x - origin.x);
+    // The rows that show an absolute row - blank padding and the 'scrolled' line show none
+    int firstShown = -1;
+    int lastShown = -1;
+    for (int y = 0; y < (int)drawnAbs.size(); y++) {
+        if (drawnAbs[(size_t)y] >= 0) {
+            firstShown = (firstShown < 0) ? y : firstShown;
+            lastShown = y;
+        }
+    }
+    if (firstShown < 0) {
+        return {};
+    }
+    if (viewY < firstShown) {
+        // Above the text: the row before the first shown, from its start
+        auto abs = (uint64_t)drawnAbs[(size_t)firstShown];
+        bool isAbove = (viewY < 0) && (abs > controller.GetScreen().ScrollbackBase());
+        return TerminalSelection::Pos{isAbove ? abs - 1 : abs, 0};
+    }
+    if (viewY > lastShown) {
+        // Below it: the last row shown, to its end
+        auto abs = (uint64_t)drawnAbs[(size_t)lastShown];
+        return TerminalSelection::Pos{abs, std::max(col, (int)drawnRows[(size_t)lastShown].size())};
+    }
+    return TerminalSelection::Pos{(uint64_t)drawnAbs[(size_t)viewY], col};
+}
+
+std::u32string TerminalView::SelectionRowText(uint64_t abs) {
+    for (size_t y = 0; y < drawnAbs.size(); y++) {
+        if (drawnAbs[y] == (int64_t)abs) {
+            return drawnRows[y];
+        }
+    }
+    auto &screen = controller.GetScreen();
+    auto located = screen.RowAtAbs(abs);
+    if (auto *line = std::get_if<Line::Ref>(&located)) {
+        return (*line)->Buffer();
+    }
+    if (auto *gridRow = std::get_if<const TerminalScreen::Row *>(&located)) {
+        std::u32string text;
+        for (auto &cell : **gridRow) {
+            text.push_back((cell.ch == 0) ? U'\0' : cell.ch);
+        }
+        return text;
+    }
+    return {};
+}
+
+std::u32string TerminalView::SelectedText() {
+    std::lock_guard<std::mutex> guard(controller.GetScreenLock());
+    auto &screen = controller.GetScreen();
+    return selection.Text([this](uint64_t abs) { return SelectionRowText(abs); },
+                          [&screen](uint64_t abs) { return screen.IsAbsRowWrapped(abs); });
+}
+
+// Through the OS pasteboard, as every copy (E.18). False: nothing selected - the key does what it did before
+bool TerminalView::CopySelection() {
+    if (!selection.IsActive()) {
+        return false;
+    }
+    auto text = SelectedText();
+    if (text.empty()) {
+        return false;
+    }
+    Editor::Instance().GetClipBoard().CopyText(text);
+    return true;
+}
+
+void TerminalView::ClearSelection() {
+    if (selection.IsActive()) {
+        selection.Clear();
+        InvalidateView();
+    }
+}
+
+// The rows on the view the selection covers, as one overlay from its first cell to the cell after its last - a part
+// above or below the view starts at the top / ends past the bottom
+void TerminalView::DrawSelection(DrawContext &dc) {
+    dc.ClearOverlays();
+    if (!selection.IsActive()) {
+        return;
+    }
+    auto [first, last] = selection.Range();
+    std::optional<Point> start;
+    std::optional<Point> end;
+    int lastShown = -1;
+    for (int y = 0; y < (int)drawnAbs.size(); y++) {
+        auto abs = drawnAbs[(size_t)y];
+        if (abs < 0) {
+            continue;
+        }
+        lastShown = y;
+        if (!start.has_value() && ((uint64_t)abs >= first.abs) && ((uint64_t)abs <= last.abs)) {
+            start = Point(((uint64_t)abs == first.abs) ? first.col : 0, y);
+        }
+        if ((uint64_t)abs == last.abs) {
+            end = Point(last.col, y);
+        }
+    }
+    if (!start.has_value()) {
+        return;
+    }
+    if (!end.has_value()) {
+        end = Point(0, lastShown + 1);
+    }
+    DrawContext::Overlay overlay;
+    overlay.Set(*start, *end);
+    overlay.color = Editor::Instance().GetTheme()->GetContentColors()["selection"];
+    overlay.isActive = true;
+    dc.AddOverlay(overlay);
+    for (int y = start->y; y <= std::min(end->y, (int)drawnAbs.size() - 1); y++) {
+        dc.DrawLineOverlays(y);
+    }
+    dc.ClearOverlays();
 }
 
 // Mouse reporting (?1000/1002/1003, SGR or X10 bytes): the event at its grid cell, if the app's mode reports it
@@ -194,6 +393,11 @@ bool TerminalView::OnActionCommitLine() {
 
 void TerminalView::DrawViewContents() {
     auto &dc = window->GetContentDC();
+    DrawTerminal(dc);
+    DrawSelection(dc);
+}
+
+void TerminalView::DrawTerminal(DrawContext &dc) {
     dc.ResetDrawColors();
     auto termColors = Editor::Instance().GetTheme()->GetTerminalColor();
     dc.SetColor(termColors.GetColor("foreground"), termColors.GetColor("background"));
@@ -206,6 +410,12 @@ void TerminalView::DrawViewContents() {
     auto &screen = controller.GetScreen();
     int viewHeight = dc.GetRect().Height();
     drawnRows.assign((size_t)std::max(0, viewHeight), std::u32string());
+    drawnWrapped.assign((size_t)std::max(0, viewHeight), false);
+    drawnAbs.assign((size_t)std::max(0, viewHeight), -1);
+    // Output that switched screens rewrote the rows the selection was on
+    if (selection.IsActive() && (screen.IsAltScreen() != isSelectionOnAltScreen)) {
+        selection.Clear();
+    }
     // The editor's bar at the local prompt; an app's own caret (DECSCUSR, DECTCEM) while it owns the terminal
     cursor.shape = Cursor::Shape::kBar;
     cursor.isVisible = true;
@@ -230,6 +440,8 @@ void TerminalView::DrawViewContents() {
     uint64_t historyBottom = screen.AbsRowCount();   // exclusive — the live/cursor row is NOT in H
 
     auto drawAbsRow = [&](uint64_t abs, int viewY) {
+        drawnWrapped[(size_t)viewY] = screen.IsAbsRowWrapped(abs);
+        drawnAbs[(size_t)viewY] = (int64_t)abs;
         auto resolved = screen.RowAtAbs(abs);
         if (std::holds_alternative<Line::Ref>(resolved)) {
             auto historyLine = screen.ResolveHistoryLine(std::get<Line::Ref>(resolved));
@@ -290,6 +502,7 @@ void TerminalView::DrawViewContents() {
     // colors are preserved, then draw the user's inputLine text after it.
     int inputViewRow = viewHeight - 1;
     dc.ClearLine(inputViewRow);
+    drawnAbs[(size_t)inputViewRow] = (int64_t)historyBottom;
 
     auto &cursorRow = screen.GetRow(cursorGridRow);
 
@@ -334,6 +547,9 @@ void TerminalView::DrawAppFrame(DrawContext &dc, const TerminalScreen &screen, c
         for (int y = 0; y < viewHeight; y++) {
             dc.ClearLine(y);
             DrawScreenRow(dc, frame.GetRow(y), y);
+            if ((size_t)y < drawnAbs.size()) {
+                drawnAbs[(size_t)y] = (int64_t)(frame.gridTopAbs + (uint64_t)y);
+            }
         }
         gridRowAtViewTop = 0;
         cursor.position.x = frame.cursor.x;
@@ -377,6 +593,8 @@ void TerminalView::DrawAppScreen(DrawContext &dc, const TerminalScreen &screen, 
             continue;
         }
         uint64_t abs = windowTop + (uint64_t)(viewY - blankRows);
+        drawnWrapped[(size_t)viewY] = screen.IsAbsRowWrapped(abs);
+        drawnAbs[(size_t)viewY] = (int64_t)abs;
         if (abs < gridTop) {
             auto resolved = screen.RowAtAbs(abs);
             if (std::holds_alternative<Line::Ref>(resolved)) {
@@ -402,8 +620,8 @@ void TerminalView::DrawScreenRow(DrawContext &dc, const TerminalScreen::Row &row
     std::u32string text;
     text.reserve(row.size());
     for (auto &cell : row) {
-        // A wide character's right half (ch 0) keeps the columns lined up with the cells
-        text.push_back((cell.ch == 0) ? U' ' : cell.ch);
+        // A wide character's right half (ch 0) keeps the columns lined up with the cells - '\0': no text of its own
+        text.push_back((cell.ch == 0) ? U'\0' : cell.ch);
     }
     RecordDrawnRow(y, text);
     auto toTextAttributes = [](uint8_t attrs) {
@@ -468,6 +686,9 @@ void TerminalView::OpenPlaceAtClick() {
     if (!pressedCell.has_value() || (pressedCell->y < 0) || ((size_t)pressedCell->y >= drawnRows.size()) || (pressedCell->x < 0)) {
         return;
     }
+    if (OpenUrlAtClick()) {
+        return;
+    }
     auto place = TextPlace::At(drawnRows[(size_t)pressedCell->y], (size_t)pressedCell->x);
     if (!place.has_value()) {
         return;
@@ -484,6 +705,30 @@ void TerminalView::OpenPlaceAtClick() {
     auto line = (place->line > 0) ? place->line - 1 : 0;
     auto column = (place->column > 0) ? place->column - 1 : 0;
     ActionHelper::JumpTo(path, line, column);
+}
+
+// A URL under the press - the rows the terminal wrapped read as one - goes to the browser, through the platform's opener
+// (no shell). True: there was one, whether or not the opener started.
+bool TerminalView::OpenUrlAtClick() {
+    auto url = TextUrl::At(drawnRows, drawnWrapped, (size_t)pressedCell->y, (size_t)pressedCell->x);
+    if (!url.has_value()) {
+        return false;
+    }
+    auto command = Platform::OpenURLCommand(*url);
+    auto process = Process::Create(command.front(), std::vector<std::string>(command.begin() + 1, command.end()));
+    auto opener = command.front();
+    process->SetOnExit([opener](const Process::Result &result) {
+        if (result.IsSuccess() || !RuntimeConfig::Instance().HasRootView()) {
+            return;
+        }
+        auto why = (result.state == Process::kState::kFailedToStart) ? result.error : "exit " + std::to_string(result.exitCode);
+        RuntimeConfig::Instance().GetRootView().PostMessage([opener, why]() {
+            Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32("Couldn't open the link - " + opener + ": " + why));
+        });
+    });
+    process->Start();
+    Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32("Opening " + *url));
+    return true;
 }
 
 std::string TerminalView::ResolveClickedPath(const std::string &path) {

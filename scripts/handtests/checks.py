@@ -13,6 +13,7 @@ session and shell history are never read or written) with the work folder inside
 below $HOME). Every check prints what it saw, so a failure can be read without re-running it.
 """
 import argparse
+import base64
 import json
 import platform
 import re
@@ -2445,6 +2446,137 @@ def openfiles_close(n):
         n(edited not in header(), f'{edited} closed, the edit dropped ({header().strip()[:80]})')
         with open(os.path.join(work, (edited or 'gamma') + '.txt')) as f:
             n(f.read() == (edited or 'gamma') + '.txt\n', 'the file on disk as it was')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
+@check('#90 part 1: Ctrl+click on a URL in the terminal opens it (a wrapped one whole) - a fake opener, not your browser')
+def terminal_url(n):
+    sb, work = sandbox('terminal_url')
+    write(os.path.join(work, 'notes.txt'), 'notes\n')
+    # 'open' (macOS) / 'xdg-open' (Linux) first on PATH: each writes its arguments to a file, one line per call
+    fake_bin = os.path.join(sb, 'fakebin')
+    opened = os.path.join(sb, 'opened.txt')
+    for name in ('open', 'xdg-open'):
+        write(os.path.join(fake_bin, name), f'#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done >> {opened}\n')
+        os.chmod(os.path.join(fake_bin, name), 0o755)
+    env = {'PATH': fake_bin + os.pathsep + os.environ.get('PATH', '')}
+    g = Goat(sb, ['notes.txt'], cwd=work, env=env)
+
+    def ctrl_click(col, row):
+        # SGR button code 16 = Ctrl held, as xterm reports it
+        g.send(f'\x1b[<16;{col + 1};{row + 1}M'.encode(), 0.1)
+        g.send(f'\x1b[<16;{col + 1};{row + 1}m'.encode(), 0.8)
+
+    def opened_urls():
+        if not os.path.exists(opened):
+            return []
+        with open(opened) as f:
+            return [line.rstrip('\n') for line in f if line.strip()]
+
+    try:
+        g.ready()
+        g.send(alt('t'), 0.5)
+        g.type("printf 'upload failed, see https://ci.example.com/build/1234?log=1 (retrying)\\n'", wait=0.2)
+        g.send(ENTER, 0.8)
+        at = g.screen.find('see https://ci.example')
+        n(at is not None, 'the line is in the terminal')
+        if at:
+            ctrl_click(at[1] + 12, at[0])
+            n(g.wait_for(lambda g: opened_urls() == ['https://ci.example.com/build/1234?log=1'], 4),
+              f'Ctrl+click on it: the opener got the URL alone, ")" and the rest left out ({opened_urls()})')
+
+        # Longer than the terminal is wide: wrapped over rows, read as one - click its last row
+        long_url = 'https://logs.example.com/' + '/'.join(f'segment{i:03d}' for i in range(20)) + '/end.log'
+        g.type(f"printf '%s\\n' '{long_url}'", wait=0.2)
+        g.send(ENTER, 0.8)
+        tail = g.screen.find('/end.log')
+        n(tail is not None and g.screen.text(tail[0]).find('https://') < 0, 'the URL wraps (its end on a row of its own)')
+        if tail:
+            ctrl_click(tail[1] + 2, tail[0])
+            n(g.wait_for(lambda g: long_url in opened_urls(), 4), 'Ctrl+click on its last row: the whole URL opened')
+        # A plain word: nothing opened
+        count = len(opened_urls())
+        word = g.screen.find('upload failed')
+        if word:
+            ctrl_click(word[1] + 1, word[0])
+            g.pump(0.8)
+            n(len(opened_urls()) == count, 'Ctrl+click on a word: nothing opened')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
+@check('#90 part 2: select in the terminal with the mouse - drag, double / triple click - and copy (Ctrl+Shift+C)')
+def terminal_select(n):
+    sb, work = sandbox('terminal_select')
+    write(os.path.join(work, 'notes.txt'), 'notes\n')
+    g = Goat(sb, ['notes.txt'], cwd=work)
+    copy_key = b'\x1b[99;6u'      # Ctrl+Shift+C (kitty CSI u) - Ctrl+C alone is the interrupt
+
+    def copied():
+        """The last text the editor put on the clipboard - the ANSI backend sends it out as OSC 52"""
+        found = re.findall(rb'\x1b\]52;c;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)', bytes(g.raw))
+        return base64.b64decode(found[-1]).decode('utf-8') if found else None
+
+    def mouse(code, col, row, final='M'):
+        g.send(f'\x1b[<{code};{col + 1};{row + 1}{final}'.encode(), 0.05)
+
+    def click(col, row):
+        mouse(0, col, row)
+        mouse(0, col, row, 'm')
+
+    try:
+        g.ready()
+        g.send(alt('t'), 0.5)
+        g.type("printf 'alpha one two\\nbeta three\\ngamma four\\n'", wait=0.2)
+        g.send(ENTER, 1.0)
+        # The output rows, not the printf line typed above them (it holds the same words)
+        def output_row(text):
+            for row in range(g.rows):
+                line = g.screen.text(row)
+                if line.strip() == text:
+                    return row, line.find(text)
+            return None
+        one = output_row('alpha one two')
+        beta = output_row('beta three')
+        gamma = output_row('gamma four')
+        n(one is not None and beta is not None and gamma is not None, 'the three lines are in the terminal')
+        if not (one and beta and gamma):
+            return
+
+        # Drag from 'one' to the end of 'three': both ends included, the line end a newline
+        mouse(0, one[1] + 6, one[0])
+        mouse(32, one[1] + 9, one[0])
+        mouse(32, beta[1] + 9, beta[0])
+        mouse(0, beta[1] + 9, beta[0], 'm')
+        g.pump(0.4)
+        selected_bg = g.screen.runs(one[0], one[1] + 6)[0][2] if g.screen.runs(one[0], one[1] + 6) else None
+        plain_bg = g.screen.runs(one[0], one[1])[0][2] if g.screen.runs(one[0], one[1]) else None
+        n(selected_bg is not None and selected_bg != plain_bg, f'the selection is drawn ({selected_bg} over {plain_bg})')
+        g.send(copy_key, 0.6)
+        n(copied() == 'one two\nbeta three', f'Ctrl+Shift+C copies it ({copied()!r})')
+
+        # Double click: the word; triple click: the line
+        click(gamma[1] + 2, gamma[0])
+        click(gamma[1] + 2, gamma[0])
+        g.pump(0.3)
+        g.send(copy_key, 0.6)
+        n(copied() == 'gamma', f'double click: the word ({copied()!r})')
+        click(beta[1] + 1, beta[0])
+        click(beta[1] + 1, beta[0])
+        click(beta[1] + 1, beta[0])
+        g.pump(0.3)
+        g.send(copy_key, 0.6)
+        n(copied() == 'beta three', f'triple click: the line ({copied()!r})')
+
+        # Typing drops it: the copy key then copies nothing new
+        g.type('x', wait=0.3)
+        before = len(re.findall(rb'\x1b\]52;', bytes(g.raw)))
+        g.send(copy_key, 0.6)
+        n(len(re.findall(rb'\x1b\]52;', bytes(g.raw))) == before, 'typed on: the selection is gone, nothing copied')
+        g.send(BACKSPACE, 0.2)
         n(g.quit(), 'quits')
     finally:
         g.kill()

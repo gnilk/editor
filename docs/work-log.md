@@ -8,6 +8,25 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## The terminal and the mouse: open a URL, select and copy (2026-12-11) ✅
+
+**Hitlist #90** (usability §23). The scenario: an agent says to look at a log, the log line holds a URL - there was no way
+to get it out of the terminal but `.co` or a screenshot. **Part 1:** `Cmd`/`Ctrl`+click on a URL opens it in the browser.
+**Part 2:** drag / double / triple click selects, `Cmd+C` (Linux / Windows `Ctrl+Shift+C`) copies.
+**Load-bearing decisions:** a URL the terminal wrapped is read whole - gvt's soft-wrap flag was dropped when a row
+scrolled into the scrollback; it is kept now as a set of absolute row ids (`TerminalScreen::IsAbsRowWrapped`), and the
+view records, per drawn row, its absolute row and whether it wraps. The URL scan is pure (`TextUrl`: schemes only,
+brackets it didn't open and trailing punctuation end it). The opener is a command line per platform
+(`Platform::OpenURLCommand`), run with `Process` - never a shell, so the URL needs no quoting. The selection is a pure
+model in absolute rows (`TerminalSelection`: a unit - characters, words, lines - and the rows' text and wrap flags as
+functions), so output scrolling leaves it on its text and it is tested without a screen; the view reads a row as drawn
+when it is on the view, else from the screen. Drawn with the editor's selection overlay. `Ctrl+C` stays the interrupt -
+it is told by the keypress (`IsInterruptKey`), so Linux binds copy / paste with Shift in the terminal keymap. The click
+tracker counts 1, 2, 3 (was 1, 2, 1). Checks drive it on the ANSI backend: a fake `open` / `xdg-open` first on PATH, and
+the copy read back from the OSC 52 the backend sends.
+
+---
+
 ## Close files from the open-files list (2026-12-11) ✅
 
 **Hitlist #88** (usability §22). `Cmd+W` / `Ctrl+W` in the open-files list closes the selected file; the list stays with

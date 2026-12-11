@@ -75,15 +75,25 @@ DLL_EXPORT int test_mouseclicktracker_different_button(ITesting *t) {
     return kTR_Pass;
 }
 
-// Three quick clicks on the same cell → 1, 2, 1 (reset after the double — no runaway 2,2,2).
+// Quick clicks on the same cell → 1, 2, 3, then 1 again (reset after the triple — no runaway 3,3,3). The window runs
+// from the last press: a slow third click is a new single.
 DLL_EXPORT int test_mouseclicktracker_triple_resets(ITesting *t) {
     MouseClickTracker tracker(milliseconds(250));
     int c1 = tracker.RegisterPress(At(0),   10, 5, MouseClickTracker::kLeftButton);
     int c2 = tracker.RegisterPress(At(80),  10, 5, MouseClickTracker::kLeftButton);
     int c3 = tracker.RegisterPress(At(160), 10, 5, MouseClickTracker::kLeftButton);
+    int c4 = tracker.RegisterPress(At(240), 10, 5, MouseClickTracker::kLeftButton);
+    int c5 = tracker.RegisterPress(At(320), 10, 5, MouseClickTracker::kLeftButton);
     TR_ASSERT(t, c1 == 1);
     TR_ASSERT(t, c2 == 2);
-    TR_ASSERT(t, c3 == 1);
+    TR_ASSERT(t, c3 == 3);
+    TR_ASSERT(t, c4 == 1);
+    TR_ASSERT(t, c5 == 2);
+
+    MouseClickTracker slow(milliseconds(250));
+    slow.RegisterPress(At(0), 10, 5, MouseClickTracker::kLeftButton);
+    TR_ASSERT(t, slow.RegisterPress(At(200), 10, 5, MouseClickTracker::kLeftButton) == 2);
+    TR_ASSERT(t, slow.RegisterPress(At(700), 10, 5, MouseClickTracker::kLeftButton) == 1);
     return kTR_Pass;
 }
 

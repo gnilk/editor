@@ -202,6 +202,11 @@ bool Platform::WriteFileAtomic(const std::filesystem::path &path, const std::str
 
 // The console is ours alone when we are the only process on it: Windows made it for us (an Explorer start). Started
 // from cmd or a terminal, the shell is on it too - it stays, so stderr is still read there
+// What ShellExecute's 'open' does, as a command: no cmd.exe, so '&' in a URL is just a character
+std::vector<std::string> Platform::OpenURLCommand(const std::string &url) {
+    return {"rundll32", "url.dll,FileProtocolHandler", url};
+}
+
 void Platform::ReleaseOwnConsole() {
     DWORD processes[2];
     if (GetConsoleProcessList(processes, 2) == 1) {

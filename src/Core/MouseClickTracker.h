@@ -22,6 +22,8 @@ namespace gedit {
 
         // SDL_BUTTON_LEFT == 1; only the left button participates in double-click detection.
         static constexpr int kLeftButton = 1;
+        // A triple click is the most counted (a line in the terminal); a fourth starts over
+        static constexpr int kMaxClicks = 3;
     public:
         MouseClickTracker() = default;
         explicit MouseClickTracker(DurationMS _threshold) : threshold(_threshold) {}
@@ -34,10 +36,10 @@ namespace gedit {
             return threshold;
         }
 
-        // Register a press and return its click count: 1 = single, 2 = double.
-        // A press is the SECOND click (=> 2) when it lands on the same cell, with the same (left)
-        // button, within the threshold of the previous press. After emitting a 2 the tracker resets,
-        // so a third quick click counts as 1 again (sequence is 1,2,1,2… never a runaway 2,2,2).
+        // Register a press and return its click count: 1 = single, 2 = double, 3 = triple.
+        // A press counts on from the last one when it lands on the same cell, with the same (left)
+        // button, within the threshold of the previous press. After a 3 the tracker resets, so a
+        // fourth quick click counts as 1 again (1,2,3,1,… never a runaway 3,3,3).
         int RegisterPress(TimePoint now, int x, int y, int button);
 
     private:
@@ -47,6 +49,7 @@ namespace gedit {
         int lastX = 0;
         int lastY = 0;
         int lastButton = 0;
+        int clickCount = 0;
     };
 }
 

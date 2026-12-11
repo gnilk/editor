@@ -31,7 +31,7 @@ namespace gedit {
         float subCellY = 0.0f;
         int button = 0;         // valid for Press/Release; raw backend button index
         int wheelDelta = 0;     // valid for Wheel; positive/negative notch count
-        int clicks = 1;         // valid for Press; 1 = single, 2 = double. Default for release/wheel/move.
+        int clicks = 1;         // valid for Press; 1 = single, 2 = double, 3 = triple. Default for release/wheel/move.
         uint8_t modifiers = 0;  // Keyboard::kModifierKeys mask, same as KeyPress::modifiers
     };
 }

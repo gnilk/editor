@@ -14,19 +14,25 @@ int MouseClickTracker::RegisterPress(TimePoint now, int x, int y, int button) {
         return 1;
     }
 
-    bool isDouble = hasLastPress &&
+    bool isRepeat = hasLastPress &&
                     (button == lastButton) &&
                     (x == lastX) && (y == lastY) &&
                     ((now - lastPress) <= threshold);
 
-    if (isDouble) {
-        // Reset after a double so a third quick click counts as 1 again (1,2,1,2…, never 2,2,2).
-        hasLastPress = false;
-        return 2;
+    if (isRepeat) {
+        // Each quick click on the cell counts on from the last one (the window runs from the last press)
+        clickCount++;
+        lastPress = now;
+        if (clickCount >= kMaxClicks) {
+            // Reset after a triple so a fourth quick click counts as 1 again (1,2,3,1,…, never 3,3,3)
+            hasLastPress = false;
+        }
+        return clickCount;
     }
 
-    // First click of a potential pair — remember it as the anchor for the next press.
+    // First click of a run - remember it as the anchor for the next press
     hasLastPress = true;
+    clickCount = 1;
     lastPress = now;
     lastX = x;
     lastY = y;

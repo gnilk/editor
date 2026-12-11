@@ -167,6 +167,7 @@ void TerminalScreen::SeedScrollback(const std::vector<Line::Ref> &lines) {
         scrollback->AddLine(line);
     }
     scrollbackBase = 0;
+    wrappedHistory.clear();     // a restored session's rows are whole lines
     lastOutputStart.reset();
     lastOutputEnd.reset();
 }
@@ -180,6 +181,7 @@ void TerminalScreen::TrimScrollbackIfNeeded() {
         scrollback->DeleteLineAt(0);
         scrollbackBase++;
     }
+    wrappedHistory.erase(wrappedHistory.begin(), wrappedHistory.lower_bound(scrollbackBase));
     if (lastOutputStart.has_value() && (lastOutputStart.value() < scrollbackBase)) {
         lastOutputStart.reset();    // its start is gone - a partial output is not the output
         lastOutputEnd.reset();
@@ -327,6 +329,18 @@ TerminalScreen::AbsRow TerminalScreen::RowAtAbs(uint64_t abs) const {
     return std::monostate{};
 }
 
+bool TerminalScreen::IsAbsRowWrapped(uint64_t abs) const {
+    if (abs < scrollbackBase) {
+        return false;
+    }
+    uint64_t rel = abs - scrollbackBase;
+    uint64_t scrollbackLines = scrollback->NumLines();
+    if (rel < scrollbackLines) {
+        return wrappedHistory.count(abs) != 0;
+    }
+    return terminal->IsRowWrapped((int)(rel - scrollbackLines));
+}
+
 TerminalScreen::Frame TerminalScreen::CaptureFrame() const {
     Frame frame;
     frame.rows.reserve(Rows());
@@ -369,6 +383,9 @@ int TerminalScreen::Rows() const {
 // gnilk::vt::ITerminalHost
 //
 void TerminalScreen::OnRowScrolledOut(std::span<const gnilk::vt::Cell> row, bool isWrapped) {
+    if (isWrapped) {
+        wrappedHistory.insert(scrollbackBase + scrollback->NumLines());
+    }
     scrollback->AddLine(RowToLine(ResolveRow(row, true)));
     TrimScrollbackIfNeeded();
 }
@@ -377,6 +394,7 @@ void TerminalScreen::OnRowScrolledOut(std::span<const gnilk::vt::Cell> row, bool
 void TerminalScreen::OnClearScrollback() {
     scrollbackBase += scrollback->NumLines();
     scrollback = MakeScrollbackBuffer();
+    wrappedHistory.clear();
     if (lastOutputStart.has_value() && (lastOutputStart.value() < scrollbackBase)) {
         lastOutputStart.reset();
         lastOutputEnd.reset();

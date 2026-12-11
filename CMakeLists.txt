@@ -168,15 +168,16 @@ if (APPLE)
             MACOSX_BUNDLE_INFO_PLIST ${PLIST_FILE_IN}
             )
 
-    # This copies the 'goatedit' (shared resource folder) in to the application bundle...
-    # Don't know if this is possible with some other CMake command - perhaps it is - this did work for me...
-    add_custom_command(
-            TARGET ${CUR_TARGET}
-            POST_BUILD
-            # Cleared first - a copy only adds, so a deleted asset would live on in the bundle (open-bugs #22)
-            COMMAND ${CMAKE_COMMAND} -E rm -rf $<TARGET_FILE_DIR:${CUR_TARGET}>/../SharedSupport
-            COMMAND ${CMAKE_COMMAND} -E copy_directory ${EDITOR_ASSET_DIR} $<TARGET_FILE_DIR:${CUR_TARGET}>/../SharedSupport
-    )
+    # The assets in the application bundle (Contents/SharedSupport), mirrored on EVERY build of the target - a POST_BUILD
+    # copy only ran when the binary relinked, so a change to assets alone (a plugin's .js, a keymap, config.yml) never
+    # reached the bundle. The mirror copies what changed and deletes what the sources no longer have (open-bugs #22).
+    # TARGET_FILE_DIR adds no dependency on the target (CMP0112), so there is no cycle.
+    add_custom_target(${CUR_TARGET}_bundle_assets ${CMAKE_COMMAND}
+            -DRESOURCES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/Assets/Resources
+            -DPLUGINS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/Plugins
+            -DDEST_DIR=$<TARGET_FILE_DIR:${CUR_TARGET}>/../SharedSupport
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/MirrorAssets.cmake)
+    add_dependencies(${CUR_TARGET} ${CUR_TARGET}_bundle_assets)
 
 
     #

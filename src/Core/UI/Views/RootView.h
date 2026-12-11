@@ -253,8 +253,12 @@ namespace gedit {
         // instances, see AddTopView), (3) activate the enclosing top view (focus-follows-click), (4)
         // call OnMouseEvent on the hit view, bubbling to parentView while it returns false.
         bool DispatchMouse(const MouseEvent &mouseEvent) {
-            // No button held: only the pointer's shape follows - no view sees it, nothing is laid out
+            // No button nor modifier held: only the pointer's shape follows - no view sees it, nothing is laid out. The
+            // view that had the buttonless moves (a modifier was held) is told they are over.
             if (mouseEvent.kind == MouseEvent::kMouseEventKind_Hover) {
+                SendLeave(mouseEvent);
+                lastMouseX = -1;
+                lastMouseY = -1;
                 ShowPointerShape(PointerShapeUnder(mouseEvent.x, mouseEvent.y));
                 return true;
             }
@@ -304,6 +308,16 @@ namespace gedit {
             // a move may lay the views out again - unless a drag under way draws finer than cells
             if (IsMoveWithinCell(mouseEvent)) {
                 return true;
+            }
+            // A buttonless move (a modifier held, hitlist #92) goes to the view under the pointer like a press; the one
+            // that had the last one, if another, is told the pointer left it
+            if (IsButtonlessMove(mouseEvent)) {
+                auto handledBy = DispatchButtonlessMove(mouseEvent);
+                if (handledBy != leaveView) {
+                    SendLeave(mouseEvent);
+                }
+                leaveView = handledBy;
+                return handledBy != nullptr;
             }
             // A drag under way: its view gets everything up to the release. A press means the release was lost (the
             // pointer let go outside the window) - the drag is over, and this press is a new one.
@@ -355,8 +369,9 @@ namespace gedit {
                 // A release is the tail of a gesture already focused on its press - re-activating the
                 // hit view's top view here would clobber any focus change the press handler just made
                 // (e.g. WorkspaceView double-click opens a file and switches to the editor view; the
-                // release that follows must not yank focus back to the workspace panel).
-                if (mouseEvent.kind != MouseEvent::kMouseEventKind_Release) {
+                // release that follows must not yank focus back to the workspace panel). Nor on a move:
+                // a pointer passing over a view is no gesture to focus it.
+                if ((mouseEvent.kind == MouseEvent::kMouseEventKind_Press) || (mouseEvent.kind == MouseEvent::kMouseEventKind_Wheel)) {
                     auto topViewName = FindEnclosingTopViewName(hit);
                     if (topViewName.has_value()) {
                         // A click is an explicit "focus this view" gesture, so it must leave
@@ -387,10 +402,64 @@ namespace gedit {
             bool isSameCell = (mouseEvent.x == lastMouseX) && (mouseEvent.y == lastMouseY);
             lastMouseX = mouseEvent.x;
             lastMouseY = mouseEvent.y;
-            if (mouseEvent.kind != MouseEvent::kMouseEventKind_Move) {
+            // A buttonless move in the same cell is a modifier pressed or let go - the backend sends only those
+            if ((mouseEvent.kind != MouseEvent::kMouseEventKind_Move) || IsButtonlessMove(mouseEvent)) {
                 return false;
             }
             return isSameCell && ((dragView == nullptr) || !dragView->IsSubCellDrag());
+        }
+
+        static bool IsButtonlessMove(const MouseEvent &mouseEvent) {
+            return (mouseEvent.kind == MouseEvent::kMouseEventKind_Move) && (mouseEvent.button == MouseEvent::kButtonNone);
+        }
+
+        // To the view under the pointer, bubbling as a press does - no focus, no drag. No button held means a drag's
+        // release was lost (let go outside the window): the drag is over. The view that took it, nullptr for none.
+        ViewBase *DispatchButtonlessMove(const MouseEvent &mouseEvent) {
+            dragView = nullptr;
+            ViewBase *stopAt = nullptr;
+            ViewBase *hit = nullptr;
+            if (HasModal()) {
+                stopAt = TopModal();
+                hit = stopAt->HitTest(mouseEvent.x, mouseEvent.y);
+            } else {
+                hit = HitTest(mouseEvent.x, mouseEvent.y);
+            }
+            for (auto view = hit; view != nullptr; view = view->GetParentView()) {
+                if (view->OnMouseEvent(mouseEvent)) {
+                    return view;
+                }
+                if (view == stopAt) {
+                    break;
+                }
+            }
+            return nullptr;
+        }
+
+        // The view that took the last buttonless move hears it is over - unless it has left the tree since (a tab
+        // closed with Cmd+W while Cmd is held: the pointer may be all that is left of it)
+        void SendLeave(const MouseEvent &mouseEvent) {
+            auto view = leaveView;
+            leaveView = nullptr;
+            if ((view == nullptr) || !IsInTree(view)) {
+                return;
+            }
+            MouseEvent leave = mouseEvent;
+            leave.kind = MouseEvent::kMouseEventKind_Leave;
+            leave.button = MouseEvent::kButtonNone;
+            view->OnMouseEvent(leave);
+        }
+
+        bool IsInTree(const ViewBase *view) {
+            if (ContainsView(view)) {
+                return true;
+            }
+            for (auto &modal : modals) {
+                if (modal->ContainsView(view)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void OnViewInitialized() override {
@@ -476,6 +545,7 @@ namespace gedit {
         std::vector<TopViewInstance> topViews;
         std::vector<ModalView::Ptr> modals;     // Top of the stack (back) gets the input
         ViewBase *dragView = nullptr;           // the view a drag belongs to, up to its release (OnMouseDragStart)
+        ViewBase *leaveView = nullptr;          // the view that took the last buttonless move - told when it is over
         kPointerShape shownPointerShape = kPointerShape::kDefault;
         int lastMouseX = -1;                    // the cell the pointer was last reported in
         int lastMouseY = -1;

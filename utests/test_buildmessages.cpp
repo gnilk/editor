@@ -899,5 +899,13 @@ DLL_EXPORT int test_buildmessages_textplace(ITesting *t) {
     TR_ASSERT(t, is(TextPlace::At(frame, 15), "/work/my game/main.py", 12, 0));
     TR_ASSERT(t, is(TextPlace::At(frame, 38), "/work/my game/main.py", 12, 0));
     TR_ASSERT(t, !is(TextPlace::At(frame, 44), "/work/my game/main.py", 12, 0));   // 'in <module>'
+
+    // Where it is written (hitlist #92 underlines it): the numbers in, the tool's ':' after them out
+    auto written = TextPlace::At(gcc, 4);
+    TR_ASSERT(t, written.has_value() && (written->start == 0) && (written->end == 14));
+    written = TextPlace::At(U"In file included from a.h:3,", 23);
+    TR_ASSERT(t, written.has_value() && (written->start == 22) && (written->end == 27));
+    written = TextPlace::At(frame, 15);
+    TR_ASSERT(t, written.has_value() && (written->start == 2) && (written->end == 39));
     return kTR_Pass;
 }

@@ -146,6 +146,11 @@ void TerminalView::PasteFromClipboard() {
 }
 
 bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
+    // The modifier let go, or the pointer went elsewhere
+    if (mouseEvent.kind == MouseEvent::kMouseEventKind_Leave) {
+        ClearUnderline();
+        return true;
+    }
     if (controller.IsAppActive()) {
         // Shift keeps the mouse for the editor even when the app reports it (xterm's override)
         bool isShift = (mouseEvent.modifiers & (Keyboard::kMod_LeftShift | Keyboard::kMod_RightShift)) != 0;
@@ -156,6 +161,11 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
         if (controller.GetScreen().IsAltScreen() && (mouseEvent.kind == MouseEvent::kMouseEventKind_Wheel)) {
             return false;
         }
+    }
+    // No button, a modifier held (RootView: a buttonless move) - if it is the one a click opens with, what it would open
+    if ((mouseEvent.kind == MouseEvent::kMouseEventKind_Move) && (mouseEvent.button == MouseEvent::kButtonNone)) {
+        UnderlineAtPointer(mouseEvent);
+        return true;
     }
     if (mouseEvent.kind == MouseEvent::kMouseEventKind_Press) {
         auto origin = GetContentRect().TopLeft();
@@ -362,9 +372,10 @@ bool TerminalView::ForwardMouseToApp(const MouseEvent &mouseEvent) {
     if (mouseEvent.modifiers & (Keyboard::kMod_LeftCtrl | Keyboard::kMod_RightCtrl)) {
         modifiers |= gnilk::vt::kModCtrl;
     }
-    // SDL numbers the buttons 1 left, 2 middle, 3 right
-    auto button = (mouseEvent.button == 2) ? MouseButton::kMiddle :
-                  (mouseEvent.button == 3) ? MouseButton::kRight : MouseButton::kLeft;
+    // SDL numbers the buttons 1 left, 2 middle, 3 right; a move without one (a modifier held) is plain motion
+    auto button = (mouseEvent.button == MouseEvent::kButtonNone) ? MouseButton::kNone :
+                  (mouseEvent.button == MouseEvent::kButtonMiddle) ? MouseButton::kMiddle :
+                  (mouseEvent.button == MouseEvent::kButtonRight) ? MouseButton::kRight : MouseButton::kLeft;
     switch (mouseEvent.kind) {
         case MouseEvent::kMouseEventKind_Press:
             return controller.ForwardMouse(button, MouseAction::kPress, x, y, modifiers);
@@ -374,6 +385,8 @@ bool TerminalView::ForwardMouseToApp(const MouseEvent &mouseEvent) {
             return controller.ForwardMouse(button, MouseAction::kMotion, x, y, modifiers);
         case MouseEvent::kMouseEventKind_Hover:
             return controller.ForwardMouse(MouseButton::kNone, MouseAction::kMotion, x, y, modifiers);
+        case MouseEvent::kMouseEventKind_Leave:
+            return false;
         case MouseEvent::kMouseEventKind_Wheel: {
             auto wheel = (mouseEvent.wheelDelta > 0) ? MouseButton::kWheelUp : MouseButton::kWheelDown;
             bool isSent = false;
@@ -386,6 +399,98 @@ bool TerminalView::ForwardMouseToApp(const MouseEvent &mouseEvent) {
     return false;
 }
 
+// Only when the modifiers are the ones the keymap's 'mouse:' OpenPlaceAtClick binding clicks with - the underline says
+// what that click would do
+void TerminalView::UnderlineAtPointer(const MouseEvent &mouseEvent) {
+    std::vector<UnderlineSpan> spans;
+    if (IsOpenPlaceClick(controller.Settings().GetStr("keymap", "terminal_keymap"), mouseEvent)) {
+        auto origin = GetContentRect().TopLeft();
+        spans = OpenableSpansAt(drawnRows, drawnWrapped, drawnAbs, mouseEvent.x - origin.x, mouseEvent.y - origin.y,
+                                [this](const std::string &path) { return IsClickablePath(path); });
+    }
+    if (spans != underlined) {
+        underlined = std::move(spans);
+        InvalidateView();
+    }
+}
+
+bool TerminalView::IsOpenPlaceClick(const std::string &keymapName, const MouseEvent &mouseEvent) {
+    auto keymap = Editor::Instance().GetKeyMapping(keymapName);
+    if (keymap == nullptr) {
+        return false;
+    }
+    MouseEvent click = mouseEvent;
+    click.kind = MouseEvent::kMouseEventKind_Press;
+    click.button = MouseEvent::kButtonLeft;
+    click.clicks = 1;
+    auto action = keymap->ActionFromMouse(click);
+    return action.has_value() && (action->action == kAction::kActionOpenPlaceAtClick);
+}
+
+// As OpenPlaceAtClick reads the cell: a URL (on every row it is wrapped over), else a 'file:line' whose file is there.
+// View-relative cell in, absolute rows out - output that scrolls the rows keeps the underline on its text.
+std::vector<TerminalView::UnderlineSpan> TerminalView::OpenableSpansAt(const std::vector<std::u32string> &rows,
+                                                                       const std::vector<bool> &isWrapped,
+                                                                       const std::vector<int64_t> &absRows, int viewX,
+                                                                       int viewY,
+                                                                       const std::function<bool(const std::string &)> &isFile) {
+    std::vector<UnderlineSpan> spans;
+    if ((viewX < 0) || (viewY < 0) || ((size_t)viewY >= rows.size())) {
+        return spans;
+    }
+    auto absOf = [&absRows](size_t row) {
+        return (row < absRows.size()) ? absRows[row] : (int64_t)-1;
+    };
+    for (auto &span : TextUrl::SpansAt(rows, isWrapped, (size_t)viewY, (size_t)viewX)) {
+        if (absOf(span.idxRow) >= 0) {
+            spans.push_back({(uint64_t)absOf(span.idxRow), (int)span.start, (int)span.end});
+        }
+    }
+    if (!spans.empty()) {
+        return spans;
+    }
+    auto place = TextPlace::At(rows[(size_t)viewY], (size_t)viewX);
+    if (place.has_value() && (absOf((size_t)viewY) >= 0) && isFile(place->path)) {
+        spans.push_back({(uint64_t)absOf((size_t)viewY), (int)place->start, (int)place->end});
+    }
+    return spans;
+}
+
+bool TerminalView::IsClickablePath(const std::string &path) {
+    auto it = checkedPaths.find(path);
+    if (it != checkedPaths.end()) {
+        return it->second;
+    }
+    bool isFile = !ResolveClickedPath(path).empty();
+    checkedPaths[path] = isFile;
+    return isFile;
+}
+
+// The files may come and go before the modifier is held again
+void TerminalView::ClearUnderline() {
+    checkedPaths.clear();
+    if (!underlined.empty()) {
+        underlined.clear();
+        InvalidateView();
+    }
+}
+
+// Under the rows just drawn that show the underlined text, in the terminal's foreground colour
+void TerminalView::DrawUnderline(DrawContext &dc) {
+    if (underlined.empty()) {
+        return;
+    }
+    dc.SetColor(Editor::Instance().GetTheme()->GetTerminalColor().GetColor("foreground"),
+                Editor::Instance().GetTheme()->GetTerminalColor().GetColor("background"));
+    for (auto &span : underlined) {
+        for (size_t y = 0; y < drawnAbs.size(); y++) {
+            if (drawnAbs[y] == (int64_t)span.abs) {
+                dc.DrawUnderline(span.start, (int)y, span.end - span.start);
+            }
+        }
+    }
+}
+
 bool TerminalView::OnActionCommitLine() {
     controller.CommitLine();
     return true;
@@ -395,6 +500,7 @@ void TerminalView::DrawViewContents() {
     auto &dc = window->GetContentDC();
     DrawTerminal(dc);
     DrawSelection(dc);
+    DrawUnderline(dc);
 }
 
 void TerminalView::DrawTerminal(DrawContext &dc) {

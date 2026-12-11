@@ -321,6 +321,19 @@ namespace gedit {
             return kPointerShape::kDefault;
         }
 
+        // 'view' is this one or in its subview tree - by address, never dereferenced (it may be gone)
+        virtual bool ContainsView(const ViewBase *view) const final {
+            if (view == this) {
+                return true;
+            }
+            for (auto subview : subviews) {
+                if (subview->ContainsView(view)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // Deepest visible view whose absolute viewRect contains (x,y) - row/col, same space as
         // viewRect (Core/Rect.h). Rects are absolute screen coordinates (splitters Move() children off
         // the parent's origin), so this generic walk works unchanged for stacks/splitters. Returns

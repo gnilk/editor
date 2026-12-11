@@ -10,6 +10,8 @@
 #include "Core/Platform.h"
 #include "Core/TerminalScreen.h"
 #include "Core/TextUrl.h"
+#include "Core/Editor/Views/TerminalView.h"
+#include "Core/Keyboard.h"
 
 using namespace gedit;
 
@@ -19,6 +21,9 @@ extern "C" {
     DLL_EXPORT int test_texturl_wrapped(ITesting *t);
     DLL_EXPORT int test_texturl_screenwrap(ITesting *t);
     DLL_EXPORT int test_texturl_opener(ITesting *t);
+    DLL_EXPORT int test_texturl_spans(ITesting *t);
+    DLL_EXPORT int test_texturl_underline(ITesting *t);
+    DLL_EXPORT int test_texturl_underline_modifier(ITesting *t);
 }
 
 DLL_EXPORT int test_texturl(ITesting *t) {
@@ -145,5 +150,82 @@ DLL_EXPORT int test_texturl_opener(ITesting *t) {
 #else
     TR_ASSERT(t, command.front() == "rundll32");
 #endif
+    return kTR_Pass;
+}
+
+// Hitlist #92: where the URL is - what is underlined. Every row a wrapped one is on, each with the columns on that row;
+// the same URL from any of its columns
+DLL_EXPORT int test_texturl_spans(ITesting *t) {
+    auto span = TextUrl::SpanAt(U"see https://a.b/c. Next", 6);
+    TR_ASSERT(t, span.has_value());
+    TR_ASSERT(t, (span->start == 4) && (span->end == 17));      // the '.' is the sentence's
+    TR_ASSERT(t, !TextUrl::SpanAt(U"see https://a.b/c. Next", 1).has_value());
+
+    std::vector<std::u32string> rows = {
+        U"see https://ci.exa",
+        U"mple.com/build/12",
+        U"34 for details",
+    };
+    std::vector<bool> wrapped = { true, true, false };
+    for (auto [row, column] : std::vector<std::pair<size_t, size_t>>{{0, 4}, {1, 3}, {2, 0}}) {
+        auto spans = TextUrl::SpansAt(rows, wrapped, row, column);
+        TR_ASSERT(t, spans.size() == 3);
+        TR_ASSERT(t, (spans[0].idxRow == 0) && (spans[0].start == 4) && (spans[0].end == rows[0].size()));
+        TR_ASSERT(t, (spans[1].idxRow == 1) && (spans[1].start == 0) && (spans[1].end == rows[1].size()));
+        TR_ASSERT(t, (spans[2].idxRow == 2) && (spans[2].start == 0) && (spans[2].end == 2));
+    }
+    TR_ASSERT(t, TextUrl::SpansAt(rows, wrapped, 2, 5).empty());     // 'for'
+    TR_ASSERT(t, TextUrl::SpansAt(rows, wrapped, 0, 40).empty());    // past the row's text
+    return kTR_Pass;
+}
+
+// What the terminal underlines at a cell: a URL on every row it is drawn on (as absolute rows), a 'file:line' only when
+// its file is there, nothing on a row that shows no absolute row
+DLL_EXPORT int test_texturl_underline(ITesting *t) {
+    std::vector<std::u32string> rows = {
+        U"src/a.cpp:3:16: error: oops",
+        U"see https://ci.exa",
+        U"mple.com/b now",
+        U"",
+    };
+    std::vector<bool> wrapped = { false, true, false, false };
+    std::vector<int64_t> abs = { 100, 101, 102, -1 };
+    auto isFile = [](const std::string &path) {
+        return path == "src/a.cpp";
+    };
+    using Span = TerminalView::UnderlineSpan;
+
+    auto url = TerminalView::OpenableSpansAt(rows, wrapped, abs, 2, 2, isFile);
+    TR_ASSERT(t, (url == std::vector<Span>{{101, 4, 18}, {102, 0, 10}}));
+
+    // The place, its numbers included, not the ':' after them
+    auto place = TerminalView::OpenableSpansAt(rows, wrapped, abs, 11, 0, isFile);
+    TR_ASSERT(t, (place == std::vector<Span>{{100, 0, 14}}));
+    // A word that is no file
+    TR_ASSERT(t, TerminalView::OpenableSpansAt(rows, wrapped, abs, 17, 0, isFile).empty());
+    // A blank, past the rows, outside the view, a row with no absolute row
+    TR_ASSERT(t, TerminalView::OpenableSpansAt(rows, wrapped, abs, 15, 0, isFile).empty());
+    TR_ASSERT(t, TerminalView::OpenableSpansAt(rows, wrapped, abs, 0, 7, isFile).empty());
+    TR_ASSERT(t, TerminalView::OpenableSpansAt(rows, wrapped, abs, -1, 0, isFile).empty());
+    TR_ASSERT(t, TerminalView::OpenableSpansAt({U"src/a.cpp"}, {false}, {-1}, 2, 0, isFile).empty());
+    return kTR_Pass;
+}
+
+// Underlined only with the modifiers the keymap's OpenPlaceAtClick clicks with - Cmd on the Mac, Ctrl elsewhere
+DLL_EXPORT int test_texturl_underline_modifier(ITesting *t) {
+    MouseEvent move;
+    move.kind = MouseEvent::kMouseEventKind_Move;
+    move.button = MouseEvent::kButtonNone;
+#ifdef GEDIT_MACOS
+    move.modifiers = Keyboard::kMod_LeftCommand;
+#else
+    move.modifiers = Keyboard::kMod_LeftCtrl;
+#endif
+    TR_ASSERT(t, TerminalView::IsOpenPlaceClick("terminal_keymap", move));
+    move.modifiers = Keyboard::kMod_LeftShift;
+    TR_ASSERT(t, !TerminalView::IsOpenPlaceClick("terminal_keymap", move));
+    move.modifiers = Keyboard::kMod_LeftAlt;
+    TR_ASSERT(t, !TerminalView::IsOpenPlaceClick("terminal_keymap", move));
+    TR_ASSERT(t, !TerminalView::IsOpenPlaceClick("no_such_keymap", move));
     return kTR_Pass;
 }

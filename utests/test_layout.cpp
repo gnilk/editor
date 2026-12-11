@@ -1,6 +1,7 @@
 //
 // Created by gnilk on 28.05.2026.
 //
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <testinterface.h>
@@ -12,6 +13,7 @@
 #include "Core/UI/Views/TabbedView.h"
 #include "Core/UI/UIHost.h"
 #include "Core/MouseEvent.h"
+#include "Core/Keyboard.h"
 #include "Core/Graphics/Headless/HLScreen.h"
 #include "Core/Editor/Views/MessagesView.h"
 #include "logger.h"
@@ -620,6 +622,133 @@ extern "C" int test_layout_drag_nofocus(ITesting *t) {
     int splitterPos = hSplitView.GetSplitterPos();
     rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Move, x, splitterPos + 6));
     TR_ASSERT(t, hSplitView.GetSplitterPos() == splitterPos);
+    return kTR_Pass;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Hitlist #92: a move with a modifier held and no button (the open-modifier: what a click would open is underlined) goes
+// to the view under the pointer - focus stays, quick-command mode isn't left - and that view hears when it is over: the
+// pointer reaching another view, or the modifier let go (a Hover).
+// ---------------------------------------------------------------------------------------------------
+namespace {
+    // Takes every event, writes down the kinds
+    struct RecordingView : public ViewBase {
+        std::vector<MouseEvent::kMouseEventKind> events;
+        bool OnMouseEvent(const MouseEvent &mouseEvent) override {
+            events.push_back(mouseEvent.kind);
+            return true;
+        }
+        size_t Count(MouseEvent::kMouseEventKind kind) const {
+            return (size_t)std::count(events.begin(), events.end(), kind);
+        }
+    };
+
+    MouseEvent ModifierMove(int x, int y, uint8_t modifiers = Keyboard::kMod_LeftCtrl) {
+        auto move = Mouse(MouseEvent::kMouseEventKind_Move, x, y);
+        move.button = MouseEvent::kButtonNone;
+        move.modifiers = modifiers;
+        return move;
+    }
+}
+
+extern "C" int test_layout_modifier_move(ITesting *t) {
+    RootView rootView;
+    HSplitView hSplitView;
+    rootView.AddView(&hSplitView);
+    RecordingView upperView;
+    RecordingView lowerView;
+    hSplitView.SetUpper(&upperView);
+    hSplitView.SetLower(&lowerView);
+    rootView.AddTopView(&upperView, "upper");
+    rootView.AddTopView(&lowerView, "lower");
+    rootView.Initialize();
+    TR_ASSERT(t, rootView.GetTopViewName().value() == "upper");
+    bool leaveNotified = false;
+    UIHost::Instance().SetOnLeaveQuickCommand([&leaveNotified]() {
+        leaveNotified = true;
+    });
+    int x = hSplitView.GetContentRect().Width() / 2;
+    int lowerY = hSplitView.GetSplitterPos() + 3;
+
+    // Over the lower panel: it gets the move; the upper one keeps the focus
+    TR_ASSERT(t, rootView.DispatchMouse(ModifierMove(x, lowerY)));
+    TR_ASSERT(t, lowerView.Count(MouseEvent::kMouseEventKind_Move) == 1);
+    TR_ASSERT(t, rootView.GetTopViewName().value() == "upper");
+    TR_ASSERT(t, !leaveNotified);
+    // The same cell again: a modifier pressed or let go there - it goes on too
+    rootView.DispatchMouse(ModifierMove(x, lowerY, Keyboard::kMod_LeftCtrl | Keyboard::kMod_LeftShift));
+    TR_ASSERT(t, lowerView.Count(MouseEvent::kMouseEventKind_Move) == 2);
+    TR_ASSERT(t, lowerView.Count(MouseEvent::kMouseEventKind_Leave) == 0);
+
+    // Into the upper panel: the lower one is told the pointer left
+    rootView.DispatchMouse(ModifierMove(x, 1));
+    TR_ASSERT(t, lowerView.Count(MouseEvent::kMouseEventKind_Leave) == 1);
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Move) == 1);
+    TR_ASSERT(t, rootView.GetTopViewName().value() == "upper");
+
+    // The modifier let go: a Hover - the upper one is told, once
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Hover, x, 2));
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Hover, x, 3));
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Leave) == 1);
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Hover) == 0);
+    TR_ASSERT(t, !leaveNotified);
+
+    // Held again where it was let go: it goes on (the cell isn't 'the same as before')
+    rootView.DispatchMouse(ModifierMove(x, 3));
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Move) == 2);
+    UIHost::Instance().SetOnLeaveQuickCommand(nullptr);
+    return kTR_Pass;
+}
+
+// A drag whose release was lost (let go outside the window): the next move comes with no button - the drag is over, and
+// the move goes to the view under the pointer, not to the drag
+extern "C" int test_layout_modifier_move_stuckdrag(ITesting *t) {
+    RootView rootView;
+    HSplitView hSplitView;
+    rootView.AddView(&hSplitView);
+    SelectingView upperView;
+    RecordingView lowerView;
+    hSplitView.SetUpper(&upperView);
+    hSplitView.SetLower(&lowerView);
+    rootView.Initialize();
+    int x = hSplitView.GetContentRect().Width() / 2;
+    int lowerY = hSplitView.GetSplitterPos() + 3;
+
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Press, x, 1));
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Move, x, 2));
+    TR_ASSERT(t, upperView.drags.size() == 1);
+    rootView.DispatchMouse(ModifierMove(x, lowerY));
+    TR_ASSERT(t, upperView.drags.size() == 1);
+    TR_ASSERT(t, lowerView.Count(MouseEvent::kMouseEventKind_Move) == 1);
+    // A move with a button after it is no drag of the upper view's any more
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Move, x, 2));
+    TR_ASSERT(t, upperView.drags.size() == 1);
+    // And the splitter's divider is no drag either: a buttonless move over it moves nothing
+    int splitterPos = hSplitView.GetSplitterPos();
+    rootView.DispatchMouse(ModifierMove(x, splitterPos));
+    rootView.DispatchMouse(ModifierMove(x, splitterPos + 4));
+    TR_ASSERT(t, hSplitView.GetSplitterPos() == splitterPos);
+    return kTR_Pass;
+}
+
+// The view that had the moves left the tree meanwhile (a tab closed with Cmd+W while Cmd is held): it hears nothing
+extern "C" int test_layout_modifier_move_removed(ITesting *t) {
+    RootView rootView;
+    HSplitView hSplitView;
+    rootView.AddView(&hSplitView);
+    RecordingView upperView;
+    RecordingView lowerView;
+    hSplitView.SetUpper(&upperView);
+    hSplitView.SetLower(&lowerView);
+    rootView.Initialize();
+    int x = hSplitView.GetContentRect().Width() / 2;
+    int lowerY = hSplitView.GetSplitterPos() + 3;
+
+    rootView.DispatchMouse(ModifierMove(x, lowerY));
+    TR_ASSERT(t, lowerView.Count(MouseEvent::kMouseEventKind_Move) == 1);
+    hSplitView.RemoveView(&lowerView);
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Hover, x, 1));
+    TR_ASSERT(t, lowerView.Count(MouseEvent::kMouseEventKind_Leave) == 0);
     return kTR_Pass;
 }
 

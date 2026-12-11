@@ -64,8 +64,9 @@ namespace gedit::SDL2 {
         // The window's pixel size changed - lay out again only when it is because the density did
         void OnPixelSizeChanged();
         void SetMousePosition(MouseEvent &mouseEvent, float pixelX, float pixelY);
-        // No button held: a hover, only when the pointer reaches another cell - the shape is all that follows it
-        void PostHover(MouseEvent &hover);
+        // No button held: a Hover without a modifier (the pointer's shape is all that follows it), a Move with one (what a
+        // Cmd/Ctrl+click would open is underlined, hitlist #92) - only when the cell or the modifiers change
+        void PostPointerMove(MouseEvent &pointer);
         void FreePointerShapes();
         // Load the app icon (appicon.png) via the asset loader and set it as the window/taskbar
         // icon. Without this the WM has no icon to show (ALT+TAB) unless a matching .desktop is
@@ -99,6 +100,7 @@ namespace gedit::SDL2 {
         SDL_Cursor *pointerShapes[4] = {};
         int hoverCellX = -1;
         int hoverCellY = -1;
+        uint8_t hoverModifiers = 0;
     };
 }
 

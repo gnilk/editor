@@ -2,6 +2,7 @@
 // TextUrl - a URL at a column of a line, or of wrapped screen rows
 //
 
+#include <algorithm>
 #include <cctype>
 
 #include "TextUrl.h"
@@ -52,6 +53,14 @@ static size_t EndOfUrl(const std::u32string &text, size_t start) {
 }
 
 std::optional<std::string> TextUrl::At(const std::u32string &text, size_t column) {
+    auto span = SpanAt(text, column);
+    if (!span.has_value()) {
+        return {};
+    }
+    return UnicodeHelper::utf32to8(text.substr(span->start, span->end - span->start));
+}
+
+std::optional<TextUrl::Span> TextUrl::SpanAt(const std::u32string &text, size_t column) {
     if (column >= text.size()) {
         return {};
     }
@@ -69,7 +78,7 @@ std::optional<std::string> TextUrl::At(const std::u32string &text, size_t column
                 continue;       // the scheme alone
             }
             if ((column >= start) && (column < end)) {
-                return UnicodeHelper::utf32to8(text.substr(start, end - start));
+                return Span{0, start, end};
             }
             start = end;        // the next one starts after this one
             break;
@@ -78,32 +87,63 @@ std::optional<std::string> TextUrl::At(const std::u32string &text, size_t column
     return {};
 }
 
-std::optional<std::string> TextUrl::At(const std::vector<std::u32string> &rows, const std::vector<bool> &isWrapped,
-                                       size_t idxRow, size_t column) {
-    if (idxRow >= rows.size()) {
-        return {};
-    }
+// The rows around 'idxRow' the terminal wrapped, as the one line they show: its text, where each row starts in it
+namespace {
+    struct JoinedRows {
+        std::u32string line;
+        size_t idxFirst = 0;
+        std::vector<size_t> rowStarts;
+    };
+}
+
+static JoinedRows JoinWrapped(const std::vector<std::u32string> &rows, const std::vector<bool> &isWrapped, size_t idxRow) {
     auto wraps = [&isWrapped](size_t idx) {
         return (idx < isWrapped.size()) && isWrapped[idx];
     };
-    auto first = idxRow;
-    while ((first > 0) && wraps(first - 1)) {
-        first--;
+    JoinedRows joined;
+    joined.idxFirst = idxRow;
+    while ((joined.idxFirst > 0) && wraps(joined.idxFirst - 1)) {
+        joined.idxFirst--;
     }
-    std::u32string line;
-    size_t columnInLine = 0;
-    for (auto idx = first; idx < rows.size(); idx++) {
-        if (idx == idxRow) {
-            columnInLine = line.size() + column;
-        }
-        line += rows[idx];
+    for (auto idx = joined.idxFirst; idx < rows.size(); idx++) {
+        joined.rowStarts.push_back(joined.line.size());
+        joined.line += rows[idx];
         if (!wraps(idx)) {
             break;
         }
     }
+    return joined;
+}
+
+std::optional<std::string> TextUrl::At(const std::vector<std::u32string> &rows, const std::vector<bool> &isWrapped,
+                                       size_t idxRow, size_t column) {
     // A click past the row's text is not on the next row's
-    if (column >= rows[idxRow].size()) {
+    if ((idxRow >= rows.size()) || (column >= rows[idxRow].size())) {
         return {};
     }
-    return At(line, columnInLine);
+    auto joined = JoinWrapped(rows, isWrapped, idxRow);
+    return At(joined.line, joined.rowStarts[idxRow - joined.idxFirst] + column);
+}
+
+std::vector<TextUrl::Span> TextUrl::SpansAt(const std::vector<std::u32string> &rows, const std::vector<bool> &isWrapped,
+                                            size_t idxRow, size_t column) {
+    if ((idxRow >= rows.size()) || (column >= rows[idxRow].size())) {
+        return {};
+    }
+    auto joined = JoinWrapped(rows, isWrapped, idxRow);
+    auto span = SpanAt(joined.line, joined.rowStarts[idxRow - joined.idxFirst] + column);
+    if (!span.has_value()) {
+        return {};
+    }
+    std::vector<Span> spans;
+    for (size_t i = 0; i < joined.rowStarts.size(); i++) {
+        auto rowStart = joined.rowStarts[i];
+        auto rowEnd = rowStart + rows[joined.idxFirst + i].size();
+        auto start = std::max(span->start, rowStart);
+        auto end = std::min(span->end, rowEnd);
+        if (start < end) {
+            spans.push_back(Span{joined.idxFirst + i, start - rowStart, end - rowStart});
+        }
+    }
+    return spans;
 }

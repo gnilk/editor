@@ -9,7 +9,8 @@
 
 namespace gedit {
     struct MouseEvent {
-        // The buttons as the backends number them (SDL's numbering; Gansi maps onto it)
+        // The buttons as the backends number them (SDL's numbering; Gansi maps onto it); none: a Move without a button
+        static constexpr int kButtonNone = 0;
         static constexpr int kButtonLeft = 1;
         static constexpr int kButtonMiddle = 2;
         static constexpr int kButtonRight = 3;
@@ -18,8 +19,9 @@ namespace gedit {
             kMouseEventKind_Press,
             kMouseEventKind_Release,
             kMouseEventKind_Wheel,
-            kMouseEventKind_Move,       // with a button held: a drag
-            kMouseEventKind_Hover,      // no button held, into another cell - only the pointer's shape follows it
+            kMouseEventKind_Move,       // with a button held: a drag; without one (kButtonNone): a modifier is held (#92)
+            kMouseEventKind_Hover,      // no button nor modifier held, into another cell - only the pointer's shape follows it
+            kMouseEventKind_Leave,      // RootView: the pointer left the view that got the last buttonless Move
         } kMouseEventKind;
 
         kMouseEventKind kind = kMouseEventKind_Press;
@@ -29,7 +31,7 @@ namespace gedit {
         // minimap, docs/usability-round.md §7). A backend that only knows cells leaves the cell's corner.
         float subCellX = 0.0f;
         float subCellY = 0.0f;
-        int button = 0;         // valid for Press/Release; raw backend button index
+        int button = 0;         // valid for Press/Release/Move; raw backend button index, kButtonNone for none
         int wheelDelta = 0;     // valid for Wheel; positive/negative notch count
         int clicks = 1;         // valid for Press; 1 = single, 2 = double, 3 = triple. Default for release/wheel/move.
         uint8_t modifiers = 0;  // Keyboard::kModifierKeys mask, same as KeyPress::modifiers

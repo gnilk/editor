@@ -5,8 +5,10 @@
 #ifndef GOATEDIT_TERMINALVIEW_H
 #define GOATEDIT_TERMINALVIEW_H
 
+#include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "Core/Editor/Controllers/TerminalController.h"
@@ -41,6 +43,23 @@ namespace gedit {
 
         // What a copy would take now - empty without a selection. For tests.
         std::u32string SelectedText();
+        // What a Cmd/Ctrl+click would open, underlined while the modifier is held over it (hitlist #92): per row it is on,
+        // the absolute row and columns [start, end). For tests.
+        struct UnderlineSpan {
+            uint64_t abs = 0;
+            int start = 0;
+            int end = 0;
+            bool operator==(const UnderlineSpan &other) const = default;
+        };
+        const std::vector<UnderlineSpan> &Underlined() const { return underlined; }
+        // What would be underlined at a view cell: the rows as drawn (text, wrapped on, the absolute row shown or -1), a
+        // URL first, else a 'file:line' whose file 'isFile' finds
+        static std::vector<UnderlineSpan> OpenableSpansAt(const std::vector<std::u32string> &rows,
+                                                          const std::vector<bool> &isWrapped,
+                                                          const std::vector<int64_t> &absRows, int viewX, int viewY,
+                                                          const std::function<bool(const std::string &)> &isFile);
+        // The keymap's 'mouse:' binding for a left click with these modifiers is OpenPlaceAtClick
+        static bool IsOpenPlaceClick(const std::string &keymapName, const MouseEvent &mouseEvent);
         // The I-beam: what is under the pointer is text
         std::optional<kPointerShape> PointerShapeAt(int x, int y) override {
             return viewRect.PointInRect(x, y) ? std::optional(kPointerShape::kText) : std::nullopt;
@@ -68,6 +87,11 @@ namespace gedit {
         // The file 'path' names, as the shell in this terminal sees it, else as the last build does; empty when none has it
         std::string ResolveClickedPath(const std::string &path);
         bool ForwardMouseToApp(const MouseEvent &mouseEvent);
+        // A move with a modifier held and no button: underline what a click with it would open, if it opens anything
+        void UnderlineAtPointer(const MouseEvent &mouseEvent);
+        bool IsClickablePath(const std::string &path);
+        void ClearUnderline();
+        void DrawUnderline(DrawContext &dc);
         void DrawAppFrame(DrawContext &dc, const TerminalScreen &screen, const TerminalScreen::Frame &frame,
                           int viewHeight);
         void DrawAppScreen(DrawContext &dc, const TerminalScreen &screen, const TerminalScreen::Frame &frame,
@@ -105,6 +129,10 @@ namespace gedit {
 
         // The cell of the last press, view relative - read by OpenPlaceAtClick
         std::optional<Point> pressedCell;
+        // Under the pointer while the open-modifier is held; the paths looked up meanwhile (a file or not), so a move along a
+        // word doesn't ask the file system again
+        std::vector<UnderlineSpan> underlined;
+        std::unordered_map<std::string, bool> checkedPaths;
     };
 }
 

@@ -22,6 +22,9 @@ namespace gedit {
         std::string path;
         uint32_t line = 0;
         uint32_t column = 0;
+        // Where it is written: columns [start, end) of the text it was read from
+        size_t start = 0;
+        size_t end = 0;
 
     private:
         static std::optional<TextPlace> PythonFrameAt(const std::u32string &text, size_t column);

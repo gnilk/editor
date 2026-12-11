@@ -37,6 +37,8 @@ std::optional<TextPlace> TextPlace::PythonFrameAt(const std::u32string &text, si
     TextPlace place;
     place.path = match.str(1);
     place.line = (uint32_t)std::stoul(match.str(2));
+    place.start = start;
+    place.end = end;
     return place;
 }
 
@@ -54,6 +56,7 @@ std::optional<TextPlace> TextPlace::PathAt(const std::u32string &text, size_t co
     auto word = UnicodeHelper::utf32to8(text.substr(start, end - start));
     while (!word.empty() && ((word.back() == ':') || (word.back() == ',') || (word.back() == '.') || (word.back() == ';'))) {
         word.pop_back();
+        end--;
     }
     // 'a.cpp:3:16: error' was cut at the blank - what is left after the numbers is the tool's ('a.cpp:3:16:warning')
     static const std::regex withLine(R"(^(.+?):(\d{1,9})(?::(\d{1,9}))?(?::.*)?$)");
@@ -69,5 +72,7 @@ std::optional<TextPlace> TextPlace::PathAt(const std::u32string &text, size_t co
     if (place.path.empty()) {
         return std::nullopt;
     }
+    place.start = start;
+    place.end = end;
     return place;
 }

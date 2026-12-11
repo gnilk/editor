@@ -1331,6 +1331,13 @@ past the edge scrolls a row per pointer move (no repeat while the pointer rests)
 clicks for all views now. Known: a wide character in a scrollback row (`RowToLine` keeps it once) shifts the cells after
 it by one for the selection's columns.
 
+**The underline, built 2026-12-11 (hitlist #92):** with the open-modifier held (the keymap's `OpenPlaceAtClick`: `Cmd`
+on the Mac, `Ctrl` elsewhere), the URL under the pointer is underlined on every row it is wrapped over, else a
+`file:line` whose file is there - what the click would open, nothing else. The backends send a buttonless `Move` while a
+modifier is held (`MouseEvent::kButtonNone`; without one it stays a `Hover`), only when the cell or the modifiers
+change; `RootView` routes it like a press without focus or drag, and sends `Leave` to the view that had it when the
+pointer moves on or the modifier is let go. Only in the SDL window - the ANSI backend reports motion only with a button.
+
 Size: part 1 half a day (the URL scan with tests, `Platform::OpenURL` per platform, the wrapped-row join); part 2 a day
 or two (selection model in absolute rows, drawing, the keys, word / line clicks, edge scroll, tests in the terminal
 screen tests + a `checks.py` check on the ANSI backend where it reports the mouse).

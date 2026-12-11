@@ -99,6 +99,9 @@ namespace gedit {
         // (no row cost); a future cell/terminal backend may fall back to a glyph row or gutter mark.
         // The caller (TerminalView block markers) never depends on a perfect pixel line.
         virtual void DrawHRule(int y) const {}
+        // A line under 'width' cells from (x, y), where text's underline goes, in the foreground colour - the text and its
+        // background left as they are (what a Cmd/Ctrl+click would open, hitlist #92). A cell backend has none.
+        virtual void DrawUnderline(int x, int y, int width) const {}
 
         virtual void DrawStringAt(int x, int y, const char *str) const {}
         virtual void DrawStringWithAttributesAt(int x, int y, kTextAttributes attrib, const char *str) const {}

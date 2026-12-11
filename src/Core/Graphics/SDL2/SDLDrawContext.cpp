@@ -126,6 +126,20 @@ void SDLDrawContext::DrawHRule(int y) const {
     DrawLineWithPixelOffset(0, y + 1, (float)GetRect().Width(), y + 1);
 }
 
+// Where the underline attribute draws it (keep in step with SDL3/SDLDrawContext.cpp)
+void SDLDrawContext::DrawUnderline(int x, int y, int width) const {
+    if (!ClipX(x, width)) {
+        return;
+    }
+    auto font = SDLFontManager::Instance().GetActiveFont();
+    SDL_SetRenderTarget(renderer, renderTarget);
+    auto margin = Config::Instance()["sdl"].GetInt("text_underline_margin",2);
+    if (margin > Config::Instance()["sdl"].GetInt("line_margin",4)) {
+        margin = Config::Instance()["sdl"].GetInt("line_margin",4) - 1;
+    }
+    DrawLineWithPixelOffset((float)x, (float)y, (float)(x + width), (float)y, 0, font->Baseline() + margin);
+}
+
 void SDLDrawContext::DrawLineOverlay(int y, const Overlay &overlay) const {
 
     if (!overlay.isActive) return;

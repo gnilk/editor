@@ -524,14 +524,15 @@ void SDLScreen::PollEvents() {
                 break;
             }
 
-            // A drag (a splitter, docs/usability-round.md §2; the minimap, §7): only while a button is held. Every pixel
-            // goes on - RootView passes a move within the same cell only to a drag that draws finer than cells. Keep in
-            // step with SDL3/SDLScreen.cpp.
+            // A drag (a splitter, docs/usability-round.md §2; the minimap, §7): while a button is held. Every pixel
+            // goes on - RootView passes a move within the same cell only to a drag that draws finer than cells. No
+            // button: PostPointerMove. Keep in step with SDL3/SDLScreen.cpp.
             case SDL_MOUSEMOTION: {
                 if (event.motion.state == 0) {
-                    MouseEvent hover;
-                    SetMousePosition(hover, (float)event.motion.x, (float)event.motion.y);
-                    PostHover(hover);
+                    MouseEvent pointer;
+                    SetMousePosition(pointer, (float)event.motion.x, (float)event.motion.y);
+                    pointer.modifiers = keyDriver->TranslateModifiers(SDL_GetModState());
+                    PostPointerMove(pointer);
                     break;
                 }
                 MouseEvent me;
@@ -601,15 +602,17 @@ void SDLScreen::WakeUp() {
     SDL_PushEvent(&event);
 }
 
-void SDLScreen::PostHover(MouseEvent &hover) {
-    if ((hover.x == hoverCellX) && (hover.y == hoverCellY)) {
+void SDLScreen::PostPointerMove(MouseEvent &pointer) {
+    if ((pointer.x == hoverCellX) && (pointer.y == hoverCellY) && (pointer.modifiers == hoverModifiers)) {
         return;
     }
-    hoverCellX = hover.x;
-    hoverCellY = hover.y;
-    hover.kind = MouseEvent::kMouseEventKind_Hover;
-    Runloop::PostMessage(0, [hover](uint32_t) {
-        Runloop::ProcessMouseEvent(hover);
+    hoverCellX = pointer.x;
+    hoverCellY = pointer.y;
+    hoverModifiers = pointer.modifiers;
+    pointer.kind = (pointer.modifiers == 0) ? MouseEvent::kMouseEventKind_Hover : MouseEvent::kMouseEventKind_Move;
+    pointer.button = MouseEvent::kButtonNone;
+    Runloop::PostMessage(0, [pointer](uint32_t) {
+        Runloop::ProcessMouseEvent(pointer);
     });
 }
 

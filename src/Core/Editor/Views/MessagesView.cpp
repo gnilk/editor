@@ -155,13 +155,14 @@ bool MessagesView::OnAction(const EditorAction &action) {
 
 // A click selects a row, a double-click goes there; the wheel scrolls
 bool MessagesView::OnMouseEvent(const MouseEvent &mouseEvent) {
+    // Only what it acts on refreshes - a refresh copies and sorts every message, and moves come by the cell
+    if ((mouseEvent.kind != MouseEvent::kMouseEventKind_Wheel) && (mouseEvent.kind != MouseEvent::kMouseEventKind_Press)) {
+        return false;
+    }
     Refresh();
     if (mouseEvent.kind == MouseEvent::kMouseEventKind_Wheel) {
         MoveSelection(-mouseEvent.wheelDelta);
         return true;
-    }
-    if (mouseEvent.kind != MouseEvent::kMouseEventKind_Press) {
-        return false;
     }
     auto y = mouseEvent.y - GetContentRect().TopLeft().y - LIST_TOP_ROW;
     if (y < 0) {

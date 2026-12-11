@@ -1268,7 +1268,7 @@ default next to an agent that changes files all the time).
   changed - so a jump in the text has a cause.
 - The file is marked `[!]` in the workspace tree too (the open-files list already shows the header's markers).
 
-## 22. Note - close files from the open-files list (not scheduled)
+## 22. Note - close files from the open-files list (built 2026-12-11, hitlist #88)
 
 Filed 2026-12-07 (user, daily use on a larger project). A common way of working: open a lot of files to wade through
 them, then close a bunch. Today each one is `.cb` / `.cb!` - tiresome. The open-files list (`Cmd+E` / `Ctrl+E`,
@@ -1290,6 +1290,10 @@ in the list the focus is the row, so it closes the selected file. SDL doesn't tr
 keys named where they are used, so they can be found. Taken from the keymap, not a fixed string.
 
 Size: half a day - the question on top of an open modal, the row kept after a close, tests over the list.
+
+**Built 2026-12-11** as above, without marking several. The keymap: a modal names its own (`ModalView::KeymapName`,
+`modal_keymap` by default), told up through the modal hook whenever the top modal changes - the Save / Discard question
+shown over the list gets the plain modal keys, the list its own back after it.
 
 ## 23. Note - select and copy in the terminal with the mouse; open a URL (not scheduled)
 

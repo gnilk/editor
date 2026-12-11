@@ -52,6 +52,12 @@ namespace gedit {
             return isCancelled;
         }
 
+        // The keymap the app uses while this modal is on top - a name, the toolkit doesn't load keymaps. A modal with
+        // keys of its own names one that inherits modal_keymap (the open-files list: openfiles_keymap)
+        virtual std::string KeymapName() const {
+            return "modal_keymap";
+        }
+
         // Host only - called once, after the modal has been popped
         void NotifyClosed() {
             OnClosed(isCancelled);

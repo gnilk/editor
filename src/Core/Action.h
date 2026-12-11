@@ -79,6 +79,7 @@ namespace gedit {
         kActionSave,                    // default: Cmd/Ctrl+S - save the active buffer, as '.s' (asks when changed on disk)
         kActionNewTerminal,             // terminal: Cmd+T (Mac) / Ctrl+Shift+T (Linux) - a new terminal tab in the lower panel
         kActionCloseTerminal,           // terminal: Cmd+W (Mac) / Ctrl+Shift+W (Linux) - close the shown terminal tab
+        kActionCloseFile,               // open-files list: Cmd+W (Mac) / Ctrl+W (Linux) - close the selected file
 
         // Terminal actions
         kActionShellCompletion,
@@ -211,6 +212,16 @@ namespace gedit {
 
         const std::string &Name() {
             return name;
+        }
+        // The binding itself - for showing the key ('Cmd+W'), see KeyMapping::KeyText
+        int ModifierMask() const {
+            return modiferMask;
+        }
+        unsigned int AsciiKey() const {
+            return asciiKeyCode;
+        }
+        Keyboard::kKeyCode SpecialKey() const {
+            return keyCode;
         }
         const std::string &ToString() {
             return name;

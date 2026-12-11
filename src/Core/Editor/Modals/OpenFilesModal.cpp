@@ -9,6 +9,9 @@
 #include "Core/ActionHelper.h"
 #include "Core/Editor.h"
 #include "Core/Index/CodeIndex.h"
+#include "Core/RuntimeConfig.h"
+#include "Core/UI/Modals/ConfirmModal.h"
+#include "Core/UI/Views/RootView.h"
 #include "Core/UnicodeHelper.h"
 
 using namespace gedit;
@@ -105,4 +108,84 @@ void OpenFilesModal::OnCommit(int idxRow) {
     Editor::Instance().SetActiveDocument(document);
     // From the terminal or the tree too: you asked for the file, so you get its editor
     ActionHelper::SwitchToNamedView(glbEditorView);
+}
+
+std::vector<Document::Ref> OpenFilesModal::ListedDocuments() const {
+    std::vector<Document::Ref> documents;
+    for (auto idxEntry : rowEntries) {
+        documents.push_back(entries[idxEntry].document);
+    }
+    return documents;
+}
+
+bool OpenFilesModal::OnAction(const EditorAction &kpAction) {
+    if (kpAction.action == kAction::kActionCloseFile) {
+        CloseSelected();
+        return true;
+    }
+    return QueryListModal::OnAction(kpAction);
+}
+
+// 'Cmd+W : Close file' - the key as openfiles_keymap binds it, so a user's own binding shows
+std::u32string OpenFilesModal::OnStatusRow() {
+    auto keymap = Editor::Instance().GetKeyMapping(KeymapName());
+    if (keymap == nullptr) {
+        return {};
+    }
+    auto key = keymap->KeyText(kAction::kActionCloseFile);
+    if (!key.has_value()) {
+        return {};
+    }
+    return UnicodeHelper::utf8to32(*key) + U" : Close file";
+}
+
+void OpenFilesModal::CloseSelected() {
+    auto idxRow = GetSelectedRow();
+    if (idxRow < 0) {
+        return;
+    }
+    auto document = entries[rowEntries[(size_t)idxRow]].document;
+    if (!document->IsModified() || !RuntimeConfig::Instance().HasRootView()) {
+        CloseAndRelist(document, idxRow);
+        return;
+    }
+    AskThenClose(document);
+}
+
+// As '.cb' asks: Save (then close), Discard (close, the changes dropped) or Cancel - on top of the list, which is
+// still there when the answer comes (the question has the input until it closes)
+void OpenFilesModal::AskThenClose(Document::Ref document) {
+    auto idxRow = GetSelectedRow();
+    auto name = entries[rowEntries[(size_t)idxRow]].name;
+    auto question = ConfirmModal::Create("Confirm", U"'" + name + U"' has changes not yet saved", {U"Save", U"Discard", U"Cancel"});
+    question->SetOnChoice([this, document, idxRow, name](int idxChoice) {
+        if (idxChoice == 0) {
+            if (!document->Save()) {
+                Editor::Instance().ShowStatusMessage(U"Unable to save '" + name + U"' - not closed");
+                return;
+            }
+            CloseAndRelist(document, idxRow);
+        } else if (idxChoice == 1) {
+            CloseAndRelist(document, idxRow);
+        }
+    });
+    RuntimeConfig::Instance().GetRootViewAs<RootView>()->ShowModal(std::move(question));
+}
+
+// Closed, then the list again with the same filter: the row that took its place selected (the one before it at the
+// end). The last open file closed closes the list.
+void OpenFilesModal::CloseAndRelist(Document::Ref document, int idxRow) {
+    Editor::Instance().CloseDocument(document);
+    entries.erase(std::remove_if(entries.begin(), entries.end(), [&document](const Entry &entry) {
+        return entry.document == document;
+    }), entries.end());
+    activeDocument = Editor::Instance().GetActiveDocument();
+    if (entries.empty()) {
+        Cancel();
+        return;
+    }
+    Requery();
+    if (GetNumRows() > 0) {
+        SelectRow(std::min(idxRow, (int)GetNumRows() - 1));
+    }
 }

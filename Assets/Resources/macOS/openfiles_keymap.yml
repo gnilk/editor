@@ -1,0 +1,10 @@
+#
+# The open-files list (Cmd+E / Ctrl+E, OpenFilesModal) - the modal keys, and its own: close the selected file
+# (docs/usability-round.md §22). The status row at the bottom of the list names the key from here.
+#
+keymap: {
+  inherit: modal_keymap,
+  actions: {
+    CloseFile: KeyCode_Cmd + 'w',
+  }
+}

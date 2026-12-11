@@ -75,14 +75,15 @@ namespace gedit {
             }
         }
 
-        // Whether a modal is up (RootView's modal stack went empty <-> non-empty). The app swaps to the
-        // modal keymap behind this - the toolkit doesn't know about keymaps.
-        void SetOnModalActive(std::function<void(bool isModalActive)> hook) {
+        // Whether a modal is up, and the keymap its top one names (ModalView::KeymapName) - told whenever the top of
+        // RootView's modal stack changes, so a question shown over a list gets its own keys and the list its own back.
+        // The app swaps keymaps behind this - the toolkit doesn't load them.
+        void SetOnModalActive(std::function<void(bool isModalActive, const std::string &keymapName)> hook) {
             onModalActive = std::move(hook);
         }
-        void NotifyModalActive(bool isModalActive) const {
+        void NotifyModalActive(bool isModalActive, const std::string &keymapName) const {
             if (onModalActive) {
-                onModalActive(isModalActive);
+                onModalActive(isModalActive, keymapName);
             }
         }
 
@@ -111,7 +112,7 @@ namespace gedit {
         ViewBase *quickCmdView = nullptr;
         bool quickCommandActive = false;
         std::function<void()> onLeaveQuickCommand = nullptr;
-        std::function<void(bool isModalActive)> onModalActive = nullptr;
+        std::function<void(bool isModalActive, const std::string &keymapName)> onModalActive = nullptr;
         NamedColors uiColors;
         NamedColors globalColors;
     };

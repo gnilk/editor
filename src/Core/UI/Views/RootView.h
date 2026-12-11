@@ -72,9 +72,7 @@ namespace gedit {
             modal->SetActive(true);
             modals.push_back(std::move(modal));
             InvalidateAll();
-            if (!wasModalActive) {
-                UIHost::Instance().NotifyModalActive(true);
-            }
+            UIHost::Instance().NotifyModalActive(true, TopModal()->KeymapName());
         }
 
         bool HasModal() const {
@@ -446,8 +444,9 @@ namespace gedit {
                 closed->SetActive(false);
                 if (HasModal()) {
                     TopModal()->SetActive(true);
+                    UIHost::Instance().NotifyModalActive(true, TopModal()->KeymapName());
                 } else {
-                    UIHost::Instance().NotifyModalActive(false);
+                    UIHost::Instance().NotifyModalActive(false, {});
                 }
                 InvalidateAll();
                 closed->NotifyClosed();

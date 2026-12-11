@@ -62,12 +62,20 @@ namespace gedit {
         virtual void OnCommit(int idxRow) {}
         // Esc
         virtual void OnCancel() {}
+        // A row at the bottom naming the list's own keys ('Cmd+W : Close file') - none when empty
+        virtual std::u32string OnStatusRow() {
+            return {};
+        }
 
         // Insert at the edit cursor (e.g. a paste) and run the query again - only up to the first line break
         void InsertText(const std::u32string &text);
         // The query again, as it is typed - for a subclass whose rows changed under it (a list that arrived later)
         void Requery() {
             RunQuery();
+        }
+        // Select a row after the rows changed under the selection (clamped; the list scrolls to it)
+        void SelectRow(int idxRow) {
+            Select(idxRow);
         }
 
         void OnClosed(bool wasCancelled) override;

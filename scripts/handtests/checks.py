@@ -2406,6 +2406,50 @@ def desktop_window(n):
         p.wait()
 
 
+@check('#88 Close files from the open-files list: Ctrl+W on a row, the list stays; unsaved asks')
+def openfiles_close(n):
+    sb, work = sandbox('openfiles_close')
+    for name in ('alpha.txt', 'beta.txt', 'gamma.txt'):
+        write(os.path.join(work, name), name + '\n')
+    # Autosave off: it would save the edit before the question could be asked
+    user_config(sb, 'main:\n  autosave_timeout_ms: 0\n')
+    g = Goat(sb, ['alpha.txt', 'beta.txt', 'gamma.txt'], cwd=work, skip_user_config=False)
+
+    def header():
+        return next((t for t in g.screen.lines() if '[Files]' in t), '')
+
+    try:
+        g.ready()
+        g.send(alt('e'), 0.4)
+        n(all(name in header() for name in ('alpha', 'beta', 'gamma')), f'three files open ({header().strip()[:80]})')
+        g.send(ctrl('e'), 0.6)
+        n(g.wait_text('Ctrl+W : Close file', 3), 'the list names its key on the status row')
+        g.type('beta', wait=0.3)
+        g.send(ctrl('w'), 0.6)
+        n(g.wait_text('no hits', 3), 'beta closed - the list stays, the filter kept ("no hits")')
+        g.send(ESC, 0.5)
+        n('beta' not in header() and 'alpha' in header() and 'gamma' in header(), f'the header without it ({header().strip()[:80]})')
+
+        # Unsaved: the question on top of the list, Discard closes it
+        g.type('x', wait=0.3)
+        edited = next((name for name in ('alpha', 'gamma') if f'* {name}' in header() or f'*{name}' in header()), None)
+        n(edited is not None, f'an edit in the shown file ({header().strip()[:80]})')
+        g.send(ctrl('e'), 0.6)
+        g.type(edited or 'gamma', wait=0.3)
+        g.send(ctrl('w'), 0.6)
+        n(g.wait_text('has changes not yet saved', 3), 'unsaved: asks')
+        g.type('d', wait=0.6)
+        n(g.wait_for(lambda g: g.screen.find('has changes not yet saved') is None, 3), 'Discard: the question goes')
+        n(g.screen.find('Ctrl+W : Close file') is not None, 'the list is back under it')
+        g.send(ESC, 0.5)
+        n(edited not in header(), f'{edited} closed, the edit dropped ({header().strip()[:80]})')
+        with open(os.path.join(work, (edited or 'gamma') + '.txt')) as f:
+            n(f.read() == (edited or 'gamma') + '.txt\n', 'the file on disk as it was')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#91 .solve / .= - an expression in decimal, hex and binary (a JS plugin over a require()d module)')
 def solve(n):
     sb, work = sandbox('solve')

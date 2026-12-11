@@ -8,6 +8,22 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## Close files from the open-files list (2026-12-11) ✅
+
+**Hitlist #88** (usability §22). `Cmd+W` / `Ctrl+W` in the open-files list closes the selected file; the list stays with
+its filter, the row that took its place selected; unsaved changes ask as `.cb` does, over the list; a status row names
+the key. **Load-bearing decisions:** the key lives in the list's own keymap (`openfiles_keymap`, inherits
+`modal_keymap`) - so a modal names its keymap (`ModalView::KeymapName`) and RootView tells it up (plain data, the toolkit
+loads no keymaps) whenever the top of the modal stack changes, not only when the first opens / the last closes; a
+question over the list gets the plain modal keys. The status row's text comes from the keymap (`KeyMapping::KeyText`, the
+order `gen-keys.py` uses). **Found on the way:** `Editor::CloseDocument` picked the next file from the *edited* file's
+place even when another one closed - the edited one jumped to its neighbour (also for a file gone from disk); now only
+closing the edited file moves it. And on the Mac the app bundle's assets were a `POST_BUILD` copy, run only when the
+binary relinked: an asset-only change (a plugin's `.js`, a keymap, `config.yml`) never reached `goatedit.app` - now
+mirrored into the bundle on every build (`goatedit_bundle_assets`, `MirrorAssets.cmake`).
+
+---
+
 ## `.solve` - an expression solver as a JS plugin (2026-12-11) ✅
 
 **Hitlist #91.** The user's old `solve` tool (github.com/gnilk/solver, C++) in the editor: `.= 0x10 + 5` ->

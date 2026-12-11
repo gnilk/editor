@@ -131,9 +131,10 @@ void QueryListModal::Select(int idxRow) {
     InvalidateView();
 }
 
-// Rows that fit: the rect minus the caption row and the rows above the list
+// Rows that fit: the rect minus the caption row, the rows above the list and the status row when there is one
 int QueryListModal::ListHeight() {
-    return (viewRect.Height() - 1 - kListTopRow) / std::max(1, LinesPerRow());
+    auto statusRows = OnStatusRow().empty() ? 0 : 1;
+    return (viewRect.Height() - 1 - kListTopRow - statusRows) / std::max(1, LinesPerRow());
 }
 
 void QueryListModal::OnClosed(bool wasCancelled) {
@@ -179,6 +180,14 @@ void QueryListModal::DrawViewContents() {
 
     // Between the two colours - readable, but it steps back from the row
     auto dimmed = ColorRGBA::FromRGB((fg.RedAsInt() + bg.RedAsInt()) / 2, (fg.GreenAsInt() + bg.GreenAsInt()) / 2, (fg.BlueAsInt() + bg.BlueAsInt()) / 2);
+
+    // The list's own keys, dimmed, on the last row
+    auto status = OnStatusRow();
+    if (!status.empty()) {
+        dc.SetColor(dimmed, bg);
+        dc.DrawStringWithAttributesAt(kMarginX, rect.Height() - 1, kTextAttributes::kNormal, status.substr(0, (size_t)std::max(0, width)));
+        dc.SetColor(fg, bg);
+    }
 
     // The list - the selected row inverted across the whole width
     for (int i = 0; i < ListHeight(); i++) {

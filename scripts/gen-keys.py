@@ -26,6 +26,7 @@ KEYMAPS = [
     ('terminal_keymap', 'Terminal'),
     ('quickmode_keymap', 'Quick mode (after Esc)'),
     ('modal_keymap', 'Dialogs (find, open, go to symbol, ...)'),
+    ('openfiles_keymap', 'Open files list (Cmd+E / Ctrl+E)'),
     ('hexview_keymap', 'Hex view'),
 ]
 PLATFORMS = [('macos', 'macOS'), ('linux', 'Linux')]

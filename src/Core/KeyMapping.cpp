@@ -83,6 +83,7 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"Save",                    kAction::kActionSave},
         {"NewTerminal",             kAction::kActionNewTerminal},
         {"CloseTerminal",           kAction::kActionCloseTerminal},
+        {"CloseFile",               kAction::kActionCloseFile},
         {"ShellCompletion",         kAction::kActionShellCompletion},
         {"UISwitchToTerminal",      kAction::kActionSwitchToTerminal},
         {"UISwitchToEditor",        kAction::kActionSwitchToEditor},
@@ -254,6 +255,43 @@ const std::string &KeyMapping::ActionName(const kAction action) {
     return empty;
 }
 
+
+// The first key bound to the action, as the docs write it ('Cmd+W', 'Ctrl+Shift+T', 'Opt+Up' on a Mac) - for a hint
+// that names a key where it is used (the open-files list's status row). Same order as scripts/gen-keys.py.
+std::optional<std::string> KeyMapping::KeyText(kAction action) const {
+    for (auto &actionItem : actionItems) {
+        if (actionItem->GetAction() != action) {
+            continue;
+        }
+        std::string text;
+        auto mask = actionItem->ModifierMask();
+        if ((mask & (Keyboard::kMod_LeftCtrl | Keyboard::kMod_RightCtrl)) != 0) {
+            text += "Ctrl+";
+        }
+        if ((mask & (Keyboard::kMod_LeftCommand | Keyboard::kMod_RightCommand)) != 0) {
+            text += "Cmd+";
+        }
+        if ((mask & (Keyboard::kMod_LeftAlt | Keyboard::kMod_RightAlt)) != 0) {
+#ifdef GEDIT_MACOS
+            text += "Opt+";
+#else
+            text += "Alt+";
+#endif
+        }
+        if ((mask & (Keyboard::kMod_LeftShift | Keyboard::kMod_RightShift)) != 0) {
+            text += "Shift+";
+        }
+        if (actionItem->AsciiKey() != 0) {
+            text += (char)std::toupper((int)actionItem->AsciiKey());
+        } else {
+            auto name = Keyboard::KeyCodeName(actionItem->SpecialKey());
+            static const std::string prefix = "kKeyCode_";
+            text += (name.rfind(prefix, 0) == 0) ? name.substr(prefix.length()) : name;
+        }
+        return text;
+    }
+    return {};
+}
 
 kAction KeyMapping::ActionFromName(const std::string &strAction) {
     return strToActionMap[strAction];

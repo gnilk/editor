@@ -140,8 +140,9 @@ namespace gedit {
             cbKeymapUpdate = newKeymapDelegate;
         }
         void RestoreViewStateKeymapping();
-        // A modal is up: 'modal_keymap' wins over the state's keymap until it closes
-        void SetModalActive(bool newIsModalActive);
+        // A modal is up: the keymap its top one names (modal_keymap unless it has keys of its own) wins over the
+        // state's keymap until it closes
+        void SetModalActive(bool newIsModalActive, const std::string &keymapName);
 
 
         void LeaveCommandMode();
@@ -458,6 +459,7 @@ namespace gedit {
         std::string viewStateKeymapName = "default_keymap";  // This is the default key-map for any 'view' related activity
         KeymapUpdateDelegate cbKeymapUpdate = nullptr;
         bool isModalActive = false;
+        std::string modalKeymapName = "modal_keymap";
 
 //        KeyMapping::Ref mappingsForEditState = nullptr;
 //        KeyMapping::Ref mappingsForCmdState = nullptr;

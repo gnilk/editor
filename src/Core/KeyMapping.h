@@ -59,6 +59,7 @@ namespace gedit {
 
         const std::string &ActionName(const kAction action);
         kAction ActionFromName(const std::string &strAction);
+        std::optional<std::string> KeyText(kAction action) const;
         std::optional<EditorAction> ActionFromKeyPress(const KeyPress &keyPress);
         // A press, after the view under it has handled it: the action its 'mouse:' binding stands for. The clicks match
         // exactly (a triple-click is no double-click), and so do the modifiers, by kind (either Ctrl is Ctrl). Not

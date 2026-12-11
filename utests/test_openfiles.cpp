@@ -12,6 +12,8 @@
 #include "Core/Editor.h"
 #include "Core/Graphics/Headless/HLScreen.h"
 #include "Core/UI/Views/RootView.h"
+#include "Core/RuntimeConfig.h"
+#include "Core/KeyMapping.h"
 
 #include "Core/Editor/Modals/OpenFilesModal.h"
 #include "Core/Editor/Views/EditorHeaderView.h"
@@ -28,6 +30,9 @@ extern "C" {
     DLL_EXPORT int test_openfiles_drawn(ITesting *t);
     DLL_EXPORT int test_openfiles_filter(ITesting *t);
     DLL_EXPORT int test_openfiles_folder(ITesting *t);
+    DLL_EXPORT int test_openfiles_closeother(ITesting *t);
+    DLL_EXPORT int test_openfiles_closefromlist(ITesting *t);
+    DLL_EXPORT int test_openfiles_closeunsaved(ITesting *t);
 }
 
 namespace {
@@ -224,5 +229,178 @@ DLL_EXPORT int test_openfiles_folder(ITesting *t) {
     // Outside every root: the folder as it is
     auto outside = fs::canonical(fs::temp_directory_path()) / "elsewhere" / "a.cpp";
     TR_ASSERT(t, OpenFilesModal::FolderOf(outside, roots) == UnicodeHelper::utf8to32(outside.parent_path().string()));
+    return kTR_Pass;
+}
+
+// Closing a file that isn't the one being edited (from the open-files list, hitlist #88; a file gone from disk) leaves
+// the edited one where it is - it used to step to the edited file's neighbour, as if the edited one had been closed
+DLL_EXPORT int test_openfiles_closeother(ITesting *t) {
+    auto &editor = Editor::Instance();
+    OpenFiles files(t, {"one.cpp", "two.cpp", "three.cpp"});
+    editor.SetActiveDocument(files.documents[0]);
+
+    // Not the edited one's neighbour: the step went to 'two'
+    TR_ASSERT(t, editor.CloseDocument(files.documents[2]));
+    TR_ASSERT(t, editor.GetActiveDocument() == files.documents[0]);
+    TR_ASSERT(t, !editor.IsDocumentOpen(files.documents[2]));
+
+    // Its neighbour: the step named the closed one, which the workspace then refused - right by luck
+    TR_ASSERT(t, editor.CloseDocument(files.documents[1]));
+    TR_ASSERT(t, editor.GetActiveDocument() == files.documents[0]);
+
+    // The edited one closed: the editor goes to a neighbour, as before
+    editor.SetActiveDocument(files.documents[0]);
+    auto before = editor.GetDocuments().size();
+    TR_ASSERT(t, editor.CloseDocument(files.documents[0]));
+    TR_ASSERT(t, editor.GetDocuments().size() == before - 1);
+    TR_ASSERT(t, editor.GetActiveDocument() != files.documents[0]);
+    return kTR_Pass;
+}
+
+namespace {
+    // A root of our own as the runtime's (a question is shown on it), the list on it over these files only, the first
+    // file active; the runtime's root back when it goes out of scope
+    struct ListFixture {
+        RootView rootView;
+        ViewBase underneath;
+        ViewBase *previousRoot = nullptr;
+        OpenFilesModal *list = nullptr;
+
+        ListFixture(OpenFiles &files, const std::u32string &query) {
+            Editor::Instance().SetActiveDocument(files.documents[0]);
+            rootView.AddView(&underneath);
+            rootView.AddTopView(&underneath, "underneath");
+            rootView.Initialize();
+            previousRoot = RuntimeConfig::Instance().HasRootView() ? &RuntimeConfig::Instance().GetRootView() : nullptr;
+            RuntimeConfig::Instance().SetRootView(&rootView);
+
+            std::vector<OpenFilesModal::Entry> entries;
+            for (size_t i = 0; i < files.documents.size(); i++) {
+                OpenFilesModal::Entry entry;
+                entry.document = files.documents[i];
+                entry.name = UnicodeHelper::utf8to32(files.names[i]);
+                entries.push_back(entry);
+            }
+            auto modal = std::make_unique<OpenFilesModal>(std::move(entries), files.documents[0]);
+            list = modal.get();
+            rootView.ShowModal(std::move(modal));
+            list->SetQuery(query);
+        }
+        ~ListFixture() {
+            RuntimeConfig::Instance().SetRootView(previousRoot);
+        }
+        void Do(kAction action) {
+            EditorAction editorAction;
+            editorAction.action = action;
+            rootView.OnAction(editorAction);
+        }
+        void Do(kUIAction uiAction) {
+            EditorAction editorAction;
+            editorAction.uiAction = uiAction;
+            rootView.OnAction(editorAction);
+        }
+        std::vector<Document::Ref> Listed() {
+            return list->ListedDocuments();
+        }
+    };
+}
+
+// Cmd+W / Ctrl+W in the open-files list (hitlist #88, usability §22): the selected file closes, the list stays with its
+// filter, the row that took its place selected (the one before at the end); the edited file stays the edited one;
+// the last file closed closes the list. The list's keymap names the key on its status row.
+DLL_EXPORT int test_openfiles_closefromlist(ITesting *t) {
+    auto &editor = Editor::Instance();
+    OpenFiles files(t, {"fa.cpp", "fb.cpp", "fc.cpp", "fd.cpp", "other.h"});
+    auto &docs = files.documents;
+    ListFixture fixture(files, U"f");
+    TR_ASSERT(t, (fixture.Listed() == std::vector<Document::Ref>{docs[0], docs[1], docs[2], docs[3]}));
+
+    // Its own keymap while it is on top, and the key on the status row
+    TR_ASSERT(t, editor.GetActiveKeyMap() == editor.GetKeyMapping("openfiles_keymap"));
+    auto key = editor.GetKeyMapping("openfiles_keymap")->KeyText(kAction::kActionCloseFile);
+    TR_ASSERT(t, key.has_value());
+#ifdef GEDIT_MACOS
+    TR_ASSERT(t, *key == "Cmd+W");
+#else
+    TR_ASSERT(t, *key == "Ctrl+W");
+#endif
+    auto screen = HLScreen::FromRuntime();
+    screen->ClearGrid();
+    fixture.list->Draw();
+    auto rect = fixture.list->GetViewRect();
+    TR_ASSERT(t, screen->Dump(rect).find(*key + " : Close file") != std::string::npos);
+
+    // fb: the row after it (fc) selected, the edited file (fa) still the edited one
+    fixture.Do(kUIAction::kUIActionLineDown);
+    TR_ASSERT(t, fixture.list->GetSelectedRow() == 1);
+    fixture.Do(kAction::kActionCloseFile);
+    TR_ASSERT(t, !editor.IsDocumentOpen(docs[1]));
+    TR_ASSERT(t, fixture.rootView.HasModal());
+    TR_ASSERT(t, fixture.list->GetQuery() == U"f");
+    TR_ASSERT(t, (fixture.Listed() == std::vector<Document::Ref>{docs[0], docs[2], docs[3]}));
+    TR_ASSERT(t, fixture.list->GetSelectedRow() == 1);
+    TR_ASSERT(t, editor.GetActiveDocument() == docs[0]);
+
+    // The last row (fd): the one before it selected
+    fixture.Do(kUIAction::kUIActionLineDown);
+    fixture.Do(kAction::kActionCloseFile);
+    TR_ASSERT(t, (fixture.Listed() == std::vector<Document::Ref>{docs[0], docs[2]}));
+    TR_ASSERT(t, fixture.list->GetSelectedRow() == 1);
+
+    // The edited one (fa): the editor goes to another file, the list stays
+    fixture.Do(kUIAction::kUIActionLineUp);
+    fixture.Do(kAction::kActionCloseFile);
+    TR_ASSERT(t, !editor.IsDocumentOpen(docs[0]));
+    TR_ASSERT(t, editor.GetActiveDocument() != nullptr);
+    TR_ASSERT(t, (fixture.Listed() == std::vector<Document::Ref>{docs[2]}));
+
+    // Only filtered-out files left: the list stays ('no hits'); then the last one closed closes it
+    fixture.Do(kAction::kActionCloseFile);
+    TR_ASSERT(t, fixture.rootView.HasModal());
+    TR_ASSERT(t, fixture.Listed().empty());
+    fixture.Do(kAction::kActionCloseFile);      // nothing selected: nothing happens
+    TR_ASSERT(t, editor.IsDocumentOpen(docs[4]));
+    fixture.list->SetQuery(U"");
+    fixture.Do(kAction::kActionCloseFile);
+    TR_ASSERT(t, !editor.IsDocumentOpen(docs[4]));
+    TR_ASSERT(t, !fixture.rootView.HasModal());     // closed inside the action's dispatch: reaped after it
+    TR_ASSERT(t, editor.GetActiveKeyMap() != editor.GetKeyMapping("openfiles_keymap"));
+    return kTR_Pass;
+}
+
+// A file with unsaved changes asks first, as '.cb' does - on top of the list, with the question's keys; Cancel keeps it,
+// Discard closes it and the list is back with its own keys
+DLL_EXPORT int test_openfiles_closeunsaved(ITesting *t) {
+    auto &editor = Editor::Instance();
+    OpenFiles files(t, {"ua.cpp", "ub.cpp"});
+    auto &docs = files.documents;
+    ListFixture fixture(files, U"");
+    docs[1]->GetTextBuffer()->AddLineUTF8("not saved");
+    TR_ASSERT(t, docs[1]->IsModified());
+
+    fixture.Do(kUIAction::kUIActionLineDown);
+    fixture.Do(kAction::kActionCloseFile);
+    TR_ASSERT(t, editor.IsDocumentOpen(docs[1]));
+    TR_ASSERT(t, fixture.rootView.TopModal() != fixture.list);
+    TR_ASSERT(t, editor.GetActiveKeyMap() == editor.GetKeyMapping("modal_keymap"));
+
+    KeyPress cancel;
+    cancel.isKeyValid = true;
+    cancel.key = 'c';
+    fixture.rootView.HandleKeyPress(cancel);
+    TR_ASSERT(t, fixture.rootView.TopModal() == fixture.list);
+    TR_ASSERT(t, editor.IsDocumentOpen(docs[1]));
+    TR_ASSERT(t, editor.GetActiveKeyMap() == editor.GetKeyMapping("openfiles_keymap"));
+
+    fixture.Do(kAction::kActionCloseFile);
+    KeyPress discard = cancel;
+    discard.key = 'd';
+    fixture.rootView.HandleKeyPress(discard);
+    TR_ASSERT(t, !editor.IsDocumentOpen(docs[1]));
+    TR_ASSERT(t, fixture.rootView.TopModal() == fixture.list);
+    TR_ASSERT(t, (fixture.Listed() == std::vector<Document::Ref>{docs[0]}));
+    TR_ASSERT(t, fixture.list->GetSelectedRow() == 0);
+    TR_ASSERT(t, editor.GetActiveDocument() == docs[0]);
+
     return kTR_Pass;
 }

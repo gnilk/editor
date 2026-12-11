@@ -299,9 +299,9 @@ bool Editor::Initialize(int argc, const char **argv) {
         }
     });
 
-    // Glue for the modal host: RootView only says a modal is up or gone, the keymap swap is ours
-    UIHost::Instance().SetOnModalActive([](bool hasModal) {
-        Editor::Instance().SetModalActive(hasModal);
+    // Glue for the modal host: RootView says a modal is up or gone and which keymap its top one names, the swap is ours
+    UIHost::Instance().SetOnModalActive([](bool hasModal, const std::string &keymapName) {
+        Editor::Instance().SetModalActive(hasModal, keymapName);
     });
 
     // Wire the debounced autosave: meaningful events call SessionManager::NotifyChanged(), which (once
@@ -1874,7 +1874,11 @@ Workspace::Node::Ref Editor::GetWorkspaceNodeForDocument(Document::Ref document)
 
 KeyMapping::Ref Editor::GetActiveKeyMap() {
     if (isModalActive) {
-        auto modalKeyMap = GetKeyMapping("modal_keymap");
+        auto modalKeyMap = GetKeyMapping(modalKeymapName);
+        if (modalKeyMap == nullptr) {
+            logger->Error("keymap '%s' not found - using 'modal_keymap'", modalKeymapName.c_str());
+            modalKeyMap = GetKeyMapping("modal_keymap");
+        }
         if (modalKeyMap != nullptr) {
             return modalKeyMap;
         }
@@ -1944,8 +1948,9 @@ void Editor::SetActiveKeyMapping(const std::string &name) {
     }
 }
 
-void Editor::SetModalActive(bool newIsModalActive) {
+void Editor::SetModalActive(bool newIsModalActive, const std::string &keymapName) {
     isModalActive = newIsModalActive;
+    modalKeymapName = keymapName.empty() ? std::string("modal_keymap") : keymapName;
     if (cbKeymapUpdate != nullptr) {
         cbKeymapUpdate(GetActiveKeyMap());
     }
@@ -2119,19 +2124,20 @@ bool Editor::CloseDocument(Document::Ref document) {
     }
     logger->Debug("Ok, removing document '%s' from open documents", node->GetDisplayName().c_str());
 
-    // Figure out which one will be the next document... (computed against the pre-removal list)
-    // The document list is a strict list which is visualized exactly as it is stored, thus - right most won't have a next and left-most won't have a left...
-    // Priority to step 'right' from current when closing...
-    // In case there are just 1 open - we set everything to null (this is the default when there are no open documents)
+    // The edited one closed: its neighbour in the row takes over - right first, else left, none when it was the
+    // last (computed against the pre-removal list). Another one closed (from the open-files list, a file gone from
+    // disk): the edited one stays.
+    bool isActive = (document == GetActiveDocument());
     Document::Ref nextActive = nullptr;
-
-    auto idxCurrent = GetActiveDocumentIndex();
-    auto idxNext = NextDocumentIndex(idxCurrent);
-    // Do we even have a 'next'??
-    if (idxNext > idxCurrent) {
-        nextActive = GetDocumentFromIndex(idxNext);
-    } else if (PreviousDocumentIndex(idxCurrent) != idxCurrent) {
-        nextActive = GetDocumentFromIndex(PreviousDocumentIndex(idxCurrent));
+    if (isActive) {
+        auto &documents = GetDocuments();
+        auto idxClosed = (size_t)(std::find(documents.begin(), documents.end(), document) - documents.begin());
+        auto idxNext = NextDocumentIndex(idxClosed);
+        if (idxNext > idxClosed) {
+            nextActive = GetDocumentFromIndex(idxNext);
+        } else if (PreviousDocumentIndex(idxClosed) != idxClosed) {
+            nextActive = GetDocumentFromIndex(PreviousDocumentIndex(idxClosed));
+        }
     }
 
     workspace->RemoveOpenDocument(document);
@@ -2140,7 +2146,12 @@ bool Editor::CloseDocument(Document::Ref document) {
     // A buffer that never reached disk ('.nb' never saved) has nothing left to show in the tree
     workspace->RemoveNodeIfNotOnDisk(node);
 
-    if (nextActive != nullptr) {
+    if (!isActive) {
+        // The header still lists it
+        if (RuntimeConfig::Instance().HasRootView()) {
+            RuntimeConfig::Instance().GetRootView().InvalidateAll();
+        }
+    } else if (nextActive != nullptr) {
         // Re-initializes the view tree itself
         SetActiveDocument(nextActive);
     } else if (RuntimeConfig::Instance().HasRootView()) {

@@ -144,6 +144,7 @@ macos:
   modal_keymap: macOS/modal_keymap.yml
   hexview_keymap: macOS/hexview_keymap.yml
   messages_keymap: macOS/messages_keymap.yml
+  openfiles_keymap: macOS/openfiles_keymap.yml
 
 linux:
   default_keymap: Linux/default_keymap.yml
@@ -153,6 +154,7 @@ linux:
   modal_keymap: Linux/modal_keymap.yml
   hexview_keymap: Linux/hexview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
+  openfiles_keymap: Linux/openfiles_keymap.yml
 
 # Windows follows the Linux convention (Ctrl = functionality, Alt = UI control) - the Linux keymap files, until something
 # differs (docs/windows-port.md §3.1)
@@ -164,6 +166,7 @@ windows:
   modal_keymap: Linux/modal_keymap.yml
   hexview_keymap: Linux/hexview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
+  openfiles_keymap: Linux/openfiles_keymap.yml
   # Folders that may hold projects, besides your home folder (a project is a real sub-folder of one). Read from your
   # user config only - a project's config can't widen it. Single quotes keep the '\' as it is.
   # project_folders: [ 'C:\src', 'D:\src' ]

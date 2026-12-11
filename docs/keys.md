@@ -156,6 +156,16 @@ Files: `Assets/Resources/macOS/quickmode_keymap.yml`, `Assets/Resources/Linux/qu
 
 Files: `Assets/Resources/macOS/modal_keymap.yml`, `Assets/Resources/Linux/modal_keymap.yml`
 
+## Open files list (Cmd+E / Ctrl+E)
+
+| Action | macOS | Linux / terminal |
+|---|---|---|
+| Close file (`CloseFile`) | `Cmd+W` | `Ctrl+W` |
+
+Inherits `modal_keymap`.
+
+Files: `Assets/Resources/macOS/openfiles_keymap.yml`, `Assets/Resources/Linux/openfiles_keymap.yml`
+
 ## Hex view
 
 No bindings of its own.

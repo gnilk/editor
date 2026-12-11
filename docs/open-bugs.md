@@ -4,18 +4,22 @@ Durable list of known defects we've chosen NOT to fix in-place yet, with enough 
 up cold. Referenced from CLAUDE.md ("Documentation") so it surfaces each session.
 
 Numbers are stable (commits, docs and notes refer to them) - a fixed bug is removed, never renumbered.
-**Next bug is #43.**
+**Next bug is #44.**
 
 ---
 
-## 38. macOS: an asset-only change (a plugin script, config.yml) doesn't reach the app bundle until the binary relinks
+## 43. A `//` comment after a preprocessor line isn't coloured as a comment (C/C++)
 
-Found 2026-11-26 (line endings, `savebuffer.js`). The bundle's `SharedSupport` is filled by a `POST_BUILD` command on
-the `goatedit` target (`CMakeLists.txt`, "copies the 'goatedit' (shared resource folder) in to the application bundle").
-`POST_BUILD` runs only when the target is relinked - a change to a `.js` or `.yml` alone updates `cmake-build-debug/resources`
-(the `resources` target) but not the bundle, so the app (and `checks.py --exe .../goatedit.app/...`) runs the old script.
-Linux is not affected (it reads `<exedir>/resources`). Workaround: `touch main.cpp` and build. Fix: a custom target
-(or a command with the asset files as `DEPENDS`) that the bundle copy hangs off, instead of `POST_BUILD`.
+Found 2026-12-11 in daily use (`screenshots/pragma_comment.png`): `#pragma GCC unroll 1       // size: an unrolled ...` -
+the comment after the directive is drawn as plain text, not in the comment colour. A comment on its own line, or after
+code, is fine. Cause (not yet fixed): `CPPLanguage`'s `in_preprocessor` state (and its sub-states `in_pp_macro`,
+`in_include`) has no comment tokens - after `#` every word is read greedily up to white space and is `regular` until the
+end of the line, so `//` and the words after it are too. It has no postfix set on purpose (a `"` or `(` in one stopped
+`#pragma GCC diagnostic ignored "..."` mid-line, see the comment there). Likely fix: `//` (and `/*`) as non-whole-word
+tokens in those states, pushing `in_line_comment` / `in_block_comment` - non-whole-word lists are tried before the
+greedy word, so a spaced `//` is found; a `//` glued to the operand (`1//x`) would still be missed. Test: the line from the
+screenshot, plus `#define X 1 /* c */`, `#include <a.h> // c`, `#ifdef X // c` - the comment's tokens are comment classes
+and the next line starts clean.
 
 ## 34. Intermittent: a full trun run hangs (0% CPU), once at `modal_confirmhotkey`
 

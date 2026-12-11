@@ -17,6 +17,10 @@ int LanguageBase::GetTabSize() {
     return tabSize;
 }
 
+bool LanguageBase::IsIndentWithTabs() {
+    return !GetBool("insert_spaces", true);
+}
+
 void LanguageBase::ConfigFromNodeName(const std::string nodeName) {
     configNodeName = nodeName;
     if (!Config::Instance().HasKey("languages")) return;

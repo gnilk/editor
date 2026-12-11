@@ -110,6 +110,8 @@ namespace gedit {
 
         // Visual tab width for the active language (falls back to 4 if no language is set)
         int GetTabSize();
+        // The whitespace that indents 'columns' columns in this document's language - spaces, or tabs (Go)
+        std::u32string IndentText(int columns);
         // wantedColumn is a *visual* column (tab-expanded), so vertical navigation preserves the
         // on-screen column across lines with differing tab/space layouts. Capture stores the visual
         // column of the cursor; Apply maps a stored visual column back to a character index.

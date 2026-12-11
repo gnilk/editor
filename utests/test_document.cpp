@@ -57,6 +57,8 @@ DLL_EXPORT int test_document_indent_expand(ITesting *t);
 DLL_EXPORT int test_document_indent_electric(ITesting *t);
 DLL_EXPORT int test_document_indent_electric_midline(ITesting *t);
 DLL_EXPORT int test_document_indent_electric_emptyline(ITesting *t);
+DLL_EXPORT int test_document_indent_tabs(ITesting *t);
+DLL_EXPORT int test_document_indent_tabs_reformat(ITesting *t);
 
 // 'reformat' - ReindentLineRange + the ReformatLine/ReformatBlock actions (RF.2)
 DLL_EXPORT int test_document_reformat_line(ITesting *t);
@@ -1096,6 +1098,91 @@ DLL_EXPORT int test_document_indent_expand(ITesting *t) {
     TR_ASSERT(t, document->ActiveLine()->Buffer() == U"    "); // middle empty line, indented
     TR_ASSERT(t, lc.cursor.position.x == 4);
     TR_ASSERT(t, document->LineAt(idxOpen + 2)->Buffer() == U"}");
+    IndentCache::Instance().Clear();
+    return kTR_Pass;
+}
+
+// A language that indents with tabs ('insert_spaces: no' - Go): Enter, '{|}', a typed closer, Tab / Shift+Tab and
+// indenting a line write tabs; the cursor counts a tab as one character
+static Document::Ref CreateGoIndentDoc(ITesting *t, std::initializer_list<const char *> lines) {
+    auto document = CreateEmptyDocument(t);
+    gedit::Rect rect(40, 40);
+    document->OnViewInit(rect);
+    auto go = Editor::Instance().GetLanguageForFile("main.go");
+    TR_ASSERT(t, go != nullptr);
+    TR_ASSERT(t, go->IsIndentWithTabs());
+    document->GetTextBuffer()->SetLanguage(go);
+    // Hermetic: the tests before clear the cache, so the table is loaded here under the language's name
+    TR_ASSERT(t, IndentCache::Instance().LoadFromString("indent:\n  go:\n    indent_after: [\"{\", \"[\", \"(\"]\n"
+                                                       "    dedent_on: [\"}\", \"]\", \")\"]\n"));
+    auto tb = document->GetTextBuffer();
+    if (lines.size() > 0) {
+        tb->DeleteLineAt(0);
+        for (auto l : lines) {
+            tb->AddLineUTF8(l);
+        }
+    }
+    tb->Reparse();
+    return document;
+}
+
+DLL_EXPORT int test_document_indent_tabs(ITesting *t) {
+    auto document = CreateGoIndentDoc(t, {});
+    auto controller = EditController::Create(document);
+    auto &lc = document->GetLineCursor();
+
+    // Enter after '{' at level 1 (a tab): two tabs
+    document->ActiveLine()->Append(std::u32string(U"\tif x {"));
+    lc.cursor.position.x = 7;
+    lc.idxActiveLine = document->NewLine(lc.idxActiveLine, lc.cursor);
+    TR_ASSERT(t, document->ActiveLine()->Buffer() == U"\t\t");
+    TR_ASSERT(t, lc.cursor.position.x == 2);
+
+    // A typed '}' dedents to one tab
+    auto kp = KP(U'}');
+    controller->HandleKeyPress(lc.cursor, lc.idxActiveLine, kp);
+    TR_ASSERT(t, document->ActiveLine()->Buffer() == U"\t}");
+    TR_ASSERT(t, lc.cursor.position.x == 2);
+
+    // '{|}' expands: the middle line a tab deeper than the closer
+    auto idxOpen = lc.idxActiveLine + 1;
+    lc.idxActiveLine = document->NewLine(lc.idxActiveLine, lc.cursor);
+    document->ActiveLine()->Append(std::u32string(U"{}"));
+    lc.idxActiveLine = idxOpen;
+    lc.cursor.position.x = (int)document->ActiveLine()->Length() - 1;
+    lc.idxActiveLine = document->NewLine(lc.idxActiveLine, lc.cursor);
+    auto middle = document->ActiveLine()->Buffer();
+    auto closer = document->LineAt(lc.idxActiveLine + 1)->Buffer();
+    TR_ASSERT(t, !middle.empty() && (middle.find_first_not_of(U'\t') == std::u32string::npos));
+    TR_ASSERT(t, middle.size() == (closer.find(U'}') + 1));
+    TR_ASSERT(t, closer.find(U' ') == std::u32string::npos);
+
+    // Tab adds one tab, Shift+Tab takes it away again
+    auto before = document->ActiveLine()->Buffer();
+    document->OnAction({gedit::kAction::kActionIndent});
+    TR_ASSERT(t, document->ActiveLine()->Buffer() == before + U"\t");
+    document->OnAction({gedit::kAction::kActionUnindent});
+    TR_ASSERT(t, document->ActiveLine()->Buffer() == before);
+
+    // Unindenting a line takes one tab, not tabSize of them
+    auto line = document->LineAt(0);
+    line->Clear();
+    line->Append(std::u32string(U"\t\t\tx"));
+    line->Unindent(4);
+    TR_ASSERT(t, line->Buffer() == U"\t\tx");
+    IndentCache::Instance().Clear();
+    return kTR_Pass;
+}
+
+// Reformat in a tab language: the levels as tabs, a space-indented line converted
+DLL_EXPORT int test_document_indent_tabs_reformat(ITesting *t) {
+    auto document = CreateGoIndentDoc(t, {"func f() {", "    a()", "if x {", "\t\t\tb()", "}", "}"});
+    document->ReindentLineRange(1, 5);
+    TR_ASSERT(t, document->LineAt(1)->Buffer() == U"\ta()");
+    TR_ASSERT(t, document->LineAt(2)->Buffer() == U"\tif x {");
+    TR_ASSERT(t, document->LineAt(3)->Buffer() == U"\t\tb()");
+    TR_ASSERT(t, document->LineAt(4)->Buffer() == U"\t}");
+    TR_ASSERT(t, document->LineAt(5)->Buffer() == U"}");
     IndentCache::Instance().Clear();
     return kTR_Pass;
 }

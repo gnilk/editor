@@ -197,13 +197,16 @@ int Line::Unindent(size_t tabSize) {
         if (buffer.size() == 0) {
             return 0;
         }
-        static const std::u32string &chars = U"\t\n\v\f\r ";
-        maxLen = buffer.find_first_not_of(chars);
-        if (maxLen == std::string::npos) {
-            return 0;
+        // A leading tab is one level by itself; otherwise up to tabSize spaces (not into a tab after them)
+        if (buffer[0] == U'\t') {
+            maxLen = 1;
+        } else {
+            while ((maxLen < buffer.size()) && (maxLen < tabSize) && (buffer[maxLen] == U' ')) {
+                maxLen++;
+            }
         }
-        if (maxLen > tabSize) {
-            maxLen = tabSize;
+        if (maxLen == 0) {
+            return 0;
         }
         buffer.erase(0, maxLen);
     }

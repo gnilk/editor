@@ -52,7 +52,8 @@ static const std::unordered_map<std::string, kLanguageTokenClass> tokenClassName
 
 static const std::set<std::string> tokenRuleKeys = {"class", "words", "prefix", "whole_word", "case_sensitive", "push",
                                                     "pop", "push_at_eol"};
-static const std::set<std::string> stateKeys = {"regular", "postfix", "tokens", "eol", "indent_scoped", "numbers"};
+static const std::set<std::string> stateKeys = {"regular", "postfix", "tokens", "eol", "indent_scoped", "numbers",
+                                               "after_name"};
 
 namespace {
     // Collects problems and keeps the line lookups in one place
@@ -283,6 +284,20 @@ static void ReadState(Reader &reader, const std::string &name, const YAML::Node 
         }
     }
 
+    // 'after_name: pop' or 'after_name: <state>'
+    auto afterName = node["after_name"];
+    if (afterName.IsDefined()) {
+        auto target = reader.Str(afterName);
+        if (target.empty()) {
+            reader.AddProblem(afterName, "'after_name' is 'pop' or a state");
+        } else if (target == "pop") {
+            state.afterNameAction = LanguageDefinition::kStateAction::kPop;
+        } else {
+            state.afterNameAction = LanguageDefinition::kStateAction::kPush;
+            state.afterNameStateName = target;
+        }
+    }
+
     auto tokens = node["tokens"];
     if (tokens.IsDefined() && !tokens.IsNull()) {
         if (!tokens.IsSequence()) {
@@ -343,6 +358,9 @@ static void CheckStateNames(Reader &reader, const YAML::Node &tokenizer, Languag
         }
         if (state.eolAction == LanguageDefinition::kStateAction::kPush) {
             check(state.eolStateName, state.name);
+        }
+        if (state.afterNameAction == LanguageDefinition::kStateAction::kPush) {
+            check(state.afterNameStateName, state.name);
         }
     }
 }

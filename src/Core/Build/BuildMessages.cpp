@@ -30,8 +30,12 @@ bool BuildMessages::IsBuildCommand(std::string_view cmdLine) {
                                              "cargo", "rustc", "python", "python3", "py", "pytest"};
     static const std::string_view versioned[] = {"gcc-", "g++-", "clang-", "clang++-", "python3."};
     static const std::string_view prefixes[] = {"time", "env", "nice", "command"};
+    // 'go' only for what builds or runs - 'go mod tidy' / 'go get' leave the last build's messages alone
+    static const std::string_view goCommands[] = {"build", "run", "test", "vet", "install", "generate"};
 
-    for (auto &word : SplitWords(cmdLine)) {
+    auto words = SplitWords(cmdLine);
+    for (size_t idx = 0; idx < words.size(); idx++) {
+        auto &word = words[idx];
         // 'CC=clang make', 'time make -j8'
         if (word.find('=') != std::string::npos) {
             continue;
@@ -40,6 +44,10 @@ bool BuildMessages::IsBuildCommand(std::string_view cmdLine) {
             continue;
         }
         auto name = fs::path(word).filename().string();
+        if (name == "go") {
+            return ((idx + 1) < words.size()) &&
+                   (std::find(std::begin(goCommands), std::end(goCommands), words[idx + 1]) != std::end(goCommands));
+        }
         if (std::find(std::begin(tools), std::end(tools), name) != std::end(tools)) {
             return true;
         }
@@ -321,6 +329,28 @@ std::string BuildMessages::ResolvePathLocked(const BuildMessage &message) const 
     std::vector<fs::path> bases;
     if (!message.directory.empty()) {
         bases.push_back(underShell(message.directory));
+    }
+    // A relative directory may start with parts that aren't folders here: 'go test ./...' names a package by its
+    // import path ('example.com/app/store') - its folder is 'store' under the module's root. Its tails, longest first.
+    std::vector<fs::path> tails;
+    if (!message.directory.empty() && fs::path(message.directory).is_relative()) {
+        fs::path directoryPath(message.directory);
+        std::vector<fs::path> parts(directoryPath.begin(), directoryPath.end());
+        for (size_t idxFirst = 1; idxFirst < parts.size(); idxFirst++) {
+            fs::path tail;
+            for (size_t idx = idxFirst; idx < parts.size(); idx++) {
+                tail /= parts[idx];
+            }
+            tails.push_back(tail);
+        }
+    }
+    // Before the shell's own folder: a 'main_test.go' at the root isn't the package's
+    for (auto &tail : tails) {
+        for (auto &root : {directory, projectRoot}) {
+            if (!root.empty()) {
+                bases.push_back(fs::path(root) / tail);
+            }
+        }
     }
     if (!buildDirectory.empty()) {
         bases.push_back(underShell(buildDirectory));

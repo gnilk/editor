@@ -202,6 +202,10 @@ namespace gedit {
             // Actions that should happen on specific tokens in this state
             std::unordered_map<std::u32string, Action> actions;
             Action eolAction = {.action = kAction::kNone, .stateName = ""};
+            // What the first regular word in this state does - a name, not on any list ('func (r *T) Name(': the
+            // word after the receiver). kPopState pops; kPushState switches to the named state (pop, then push).
+            // The word takes this state's regular class. kNone: regular words don't move the state.
+            Action afterNameAction = {.action = kAction::kNone, .stateName = ""};
 
             // An indent-scoped state ends at the start of the first non-blank line indented no deeper than
             // the line that pushed it (YAML block scalars). Blank lines never end it.
@@ -250,6 +254,12 @@ namespace gedit {
                 if (nextState != nullptr) {
                     eolAction.stateName = nextState;
                 }
+            }
+
+            // See 'afterNameAction'
+            void SetAfterNameAction(kAction action, const char *nextState = nullptr) {
+                afterNameAction.action = action;
+                afterNameAction.stateName = (nextState == nullptr) ? "" : nextState;
             }
 
             //
@@ -353,6 +363,7 @@ namespace gedit {
         void ParseLineWithCurrentState(std::vector<LangToken> &tokens, const std::u32string &input);
 
         kLanguageTokenClass CheckExecuteActionForToken(State *currentState, const std::u32string &token, kLanguageTokenClass tokenClass);
+        void ExecuteAfterNameAction(State *currentState);
         std::pair<bool, kLanguageTokenClass> GetNextToken(std::u32string &dst, const std::u32string &strInput, std::u32string::const_iterator &it, const std::u32string::const_iterator &last);
 
 

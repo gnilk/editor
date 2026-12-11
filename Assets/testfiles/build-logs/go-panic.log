@@ -1,0 +1,24 @@
+panic: runtime error: index out of range [5] with length 3
+
+goroutine 1 [running]:
+main.index(...)
+	/work/go/pan/main.go:4
+main.main()
+	/work/go/pan/main.go:9 +0x20
+exit status 2
+panic: regexp: Compile(`(`): error parsing regexp: missing closing ): `(`
+
+goroutine 1 [running]:
+regexp.MustCompile({0x102cbdd00, 0x1})
+	/opt/homebrew/Cellar/go/1.27.5/libexec/src/regexp/regexp.go:312 +0xb0
+main.compile(...)
+	/work/go/lib/main.go:6
+main.main()
+	/work/go/lib/main.go:10 +0x2c
+exit status 2
+fatal error: all goroutines are asleep - deadlock!
+
+goroutine 1 [chan receive]:
+main.main()
+	/work/go/dl/main.go:5 +0x30
+exit status 2

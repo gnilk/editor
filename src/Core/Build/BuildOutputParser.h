@@ -6,8 +6,8 @@
 // command's output after the fact (Feed it all, then Finish()). No terminal, no editor: text in, messages out.
 //
 // The tools it knows are built in (§9.2): gcc / clang, MSVC / clang-cl (also through make, ninja, cmake --build), CMake's own
-// messages, trun's test failures, rustc / cargo, GNU ld / lld, Python's tracebacks and warnings, and make's / ninja's
-// 'Entering directory' (what relative paths are relative to).
+// messages, trun's test failures, rustc / cargo, GNU ld / lld, Python's tracebacks and warnings, Go's compiler / vet
+// lines, test failures and panics, and make's / ninja's 'Entering directory' (what relative paths are relative to).
 //
 
 #ifndef GEDIT_BUILDOUTPUTPARSER_H
@@ -85,6 +85,10 @@ namespace gedit {
         bool ParsePython(const std::string &line);
         bool ParsePythonWarning(const std::string &line);
         bool ParseRust(const std::string &line);
+        bool ParseGo(const std::string &line);
+        bool ParseGoTest(const std::string &line);
+        bool ParseGoPanic(const std::string &line);
+        void EndGoPanic();
         bool ParseLinker(const std::string &line);
         void ParseLinkerReference(const std::string &line);
         bool ParseCompiler(const std::string &line);
@@ -123,6 +127,18 @@ namespace gedit {
         bool isMessageWrapOpen = false;
         // trun: the case running ('=== RUN'), named in its failure's message
         std::string trunCase;
+        // Go: the test messages read before their case's '--- FAIL' / '--- PASS' ('go test -v' prints them first), and
+        // inside a '--- FAIL' block (they follow it)
+        std::vector<BuildMessage> goTestPending;
+        bool isInGoTestFail = false;
+        // The first message of the package 'go test' is in - its 'FAIL\t<import path>' line comes after them
+        size_t goTestPackageStart = 0;
+        // Go: a 'panic: ' / 'fatal error: ' and its goroutine trace - listed when the trace ends
+        bool isInGoPanic = false;
+        bool isGoPanicTraceSeen = false;    // the first 'goroutine N [...]:' read
+        bool isGoPanicFirstGoroutine = false;   // reading the first goroutine's frames (the one that panicked)
+        BuildMessage goPanic;
+        std::vector<std::pair<std::string, uint32_t>> goPanicFrames;   // the first goroutine's 'path:line', top first
         // Python: inside a traceback ('Traceback (most recent call last):' or a SyntaxError's 'File' line), its frames
         bool isInPythonTraceback = false;
         std::vector<PythonFrame> pythonFrames;

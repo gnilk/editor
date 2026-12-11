@@ -1,0 +1,14 @@
+--- FAIL: TestAdd (0.00s)
+    x_test.go:6: a log line
+    x_test.go:8: expected 3, got 2
+--- FAIL: TestSub (0.00s)
+    --- FAIL: TestSub/inner (0.00s)
+        x_test.go:18: inner failed
+            second line
+FAIL
+FAIL	example.com/cap/tst	0.493s
+--- FAIL: TestY (0.00s)
+    y_test.go:6: in sub
+FAIL
+FAIL	example.com/cap/tst/sub	0.744s
+FAIL

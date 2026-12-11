@@ -56,6 +56,8 @@ namespace gedit {
 
         // Common Language Settings
         int GetTabSize();
+        // 'insert_spaces: no' - indent with tabs (Go's gofmt); the default is spaces
+        bool IsIndentWithTabs();
 
         // A class the code index gives C++ (function, enum_value, ...) that this language's own tokenizer produces -
         // CMake's commands are functions by syntax. The semantic names leave those alone (TextBuffer::ApplySemanticNames).

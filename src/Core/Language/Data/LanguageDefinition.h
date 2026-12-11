@@ -59,6 +59,10 @@ namespace gedit {
             std::vector<TokenRule> tokens;
             kStateAction eolAction = kStateAction::kNone;
             std::string eolStateName;
+            // 'after_name: pop | <state>' - the first regular word (a name) takes 'regular', then the state pops or
+            // switches to <state> (kPush here: pop, then push)
+            kStateAction afterNameAction = kStateAction::kNone;
+            std::string afterNameStateName;
             bool isIndentScoped = false;
         };
 

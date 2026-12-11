@@ -269,20 +269,34 @@ size_t IndentEngine::FindRangeEnd(const std::vector<Line::Ref> &lines, size_t en
     return extended;
 }
 
-// Leading whitespace measured in tab units: a space advances one column, a tab to the next tab stop; the
-// column count divided by tabSize is the indent level.
+// Leading whitespace measured in tab units: the column count divided by tabSize is the indent level.
 int IndentEngine::LeadingIndentLevel(std::u32string_view text, int tabSize) {
+    return LeadingColumns(text, tabSize) / tabSize;
+}
+
+// A space advances one column, a tab to the next tab stop
+int IndentEngine::LeadingColumns(std::u32string_view text, int tabSize) {
     int cols = 0;
     for (char32_t ch : text) {
         if (ch == U' ') {
             cols++;
         } else if (ch == U'\t') {
-            cols += tabSize - (cols % tabSize);
+            cols += (tabSize > 0) ? (tabSize - (cols % tabSize)) : 1;
         } else {
             break;
         }
     }
-    return cols / tabSize;
+    return cols;
+}
+
+std::u32string IndentEngine::IndentText(int columns, int tabSize, bool isUsingTabs) {
+    if (columns <= 0) {
+        return {};
+    }
+    if (!isUsingTabs || (tabSize <= 0)) {
+        return std::u32string((size_t)columns, U' ');
+    }
+    return std::u32string((size_t)(columns / tabSize), U'\t') + std::u32string((size_t)(columns % tabSize), U' ');
 }
 
 char32_t IndentEngine::LastNonSpace(std::u32string_view text) {

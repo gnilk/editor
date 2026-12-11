@@ -162,6 +162,18 @@ Found while building it:
     there - else the last frame; the message is the exception line, the frames are its detail. A SyntaxError has no
     `Traceback` line, its `File` line starts it. A warning (`main.py:5: DeprecationWarning: x`) is a warning.
     `python`, `python3`, `python3.N`, `py`, `pytest` are build commands - running a script fills the list.
+  - **Go (2026-12-11, hitlist #89)** (`go-build.log`, `go-test.log`, `go-test-v.log`, `go-panic.log` - real captures, go
+    1.27): `go build` / `go vet` print `path.go:12:5: msg` with no `error:` word - a `.go` place at the start of the line
+    (vet may put `vet: ` first) is an error, the indented `have` / `want` lines under it its detail; `# package` lines are
+    nothing. `go test`: the `file_test.go:N: msg` lines under `--- FAIL: TestX` (a sub-test's too) are errors named
+    `TestX: msg`; with `-v` they come before the `--- FAIL` (and a passing case's `t.Log` lines too - dropped at its
+    `--- PASS`). The path is the file's name only: the `FAIL\t<import path>` line after a package sets the messages'
+    `directory` to the import path, and `ResolvePath` tries a relative directory's tails (`store/sql`, `sql`) under the
+    shell's directory and the root - so `go test ./...` at the module root finds `store/sql/x_test.go`. A `panic: ` /
+    `fatal error: ` with its goroutine trace is one error at the panicking goroutine's first frame that is the program's
+    own (not the Go installation's - `/go/src/`, `/libexec/src/` - nor the module cache), the trace its detail; a line
+    that only starts like a panic gives up after 8 lines. `go build|run|test|vet|install|generate` are build commands,
+    not `go mod tidy` / `go get`. Known: a `t.Log` line of a failing test is listed too (it can't be told from an error).
   - **rustc / cargo** (`cargo.log` - real captures): `error[E0308]: msg` takes its place from the ` --> ` line under
     it; the code goes to the end (`msg [E0308]`, as gcc's `[-Wfoo]`). Cargo's summaries (`could not compile`,
     `generated 1 warning`, `aborting due to`) are not messages.

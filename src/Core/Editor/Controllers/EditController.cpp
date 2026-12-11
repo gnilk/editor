@@ -262,20 +262,22 @@ void EditController::ApplyElectricDedent(Cursor &cursor, const Line::Ref &line, 
     int tabSize = document->GetTabSize();
     int newLeading = action.indentLevel * tabSize;
 
-    // Replace the line's leading whitespace run with exactly newLeading spaces, then park the cursor there.
+    // Replace the line's leading whitespace run with exactly newLeading columns' worth (spaces, or Go's tabs), then
+    // park the cursor there. Compared in columns - a tab is up to tabSize of them.
     auto &buf = line->Buffer();
     int runLen = 0;
     while ((runLen < (int)buf.size()) && ((buf[runLen] == U' ') || (buf[runLen] == U'\t'))) {
         runLen++;
     }
-    if (runLen <= newLeading) {
+    if (IndentEngine::LeadingColumns(buf, tabSize) <= newLeading) {
         return;   // a closer never grows the indent; nothing to dedent
     }
+    auto indent = document->IndentText(newLeading);
     line->Delete(0, runLen);
-    if (newLeading > 0) {
-        line->Insert(0, std::u32string(newLeading, U' '));
+    if (!indent.empty()) {
+        line->Insert(0, indent);
     }
-    cursor.position.x = newLeading;
+    cursor.position.x = (int)indent.size();
     cursor.wantedColumn = line->CharToVisualColumn(cursor.position.x, tabSize);
 }
 

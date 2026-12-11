@@ -1,0 +1,41 @@
+# go.mod / go.work (hitlist #89): the directives, '=>' of a replace, comments, the quoted paths.
+# A version (v1.2.3) and a module path stay plain.
+language:
+  name: gomod
+  display: Go module
+  inherit: default
+  filenames: ["go.mod", "go.work"]
+  author: gnilk
+  date: 2026-12-11
+  version: 1
+  line_comment: "//"
+  insert_spaces: no
+
+tokenizer:
+  start: main
+  states:
+    main:
+      postfix: "( ) \" ` =>"
+      tokens:
+        - { class: operator, words: "=> ( )" }
+        - { class: line_comment, words: "//", push: in_line_comment }
+        - { class: string, words: "\"", push: in_string }
+        - { class: string, words: "`", push: in_raw_string }
+        - class: keyword
+          whole_word: yes
+          words: "module go toolchain godebug require replace exclude retract use tool ignore"
+    in_line_comment:
+      regular: commented_text
+      eol: pop
+    in_string:
+      regular: string
+      postfix: "\" \\"
+      eol: pop
+      tokens:
+        - { class: string, words: "\\\\ \\\" \\" }
+        - { class: string, words: "\"", pop: yes }
+    in_raw_string:
+      regular: string
+      postfix: "`"
+      tokens:
+        - { class: string, words: "`", pop: yes }

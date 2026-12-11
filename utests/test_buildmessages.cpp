@@ -47,6 +47,10 @@ extern "C" {
     DLL_EXPORT int test_buildmessages_jobend(ITesting *t);
     DLL_EXPORT int test_buildmessages_commanddone(ITesting *t);
     DLL_EXPORT int test_buildmessages_quiet(ITesting *t);
+    DLL_EXPORT int test_buildmessages_go(ITesting *t);
+    DLL_EXPORT int test_buildmessages_gotest(ITesting *t);
+    DLL_EXPORT int test_buildmessages_gopanic(ITesting *t);
+    DLL_EXPORT int test_buildmessages_goresolve(ITesting *t);
     DLL_EXPORT int test_buildmessages_resolve(ITesting *t);
     DLL_EXPORT int test_buildmessages_linemarks(ITesting *t);
     DLL_EXPORT int test_buildmessages_textplace(ITesting *t);
@@ -594,10 +598,12 @@ DLL_EXPORT int test_buildmessages_commands(ITesting *t) {
     for (auto cmd : {"make", "make -j8", "cmake --build cmake-build-debug", "ninja -C build", "/usr/bin/make all",
                      "CC=clang make", "time make", "env CXX=g++ ninja", "clang++ -c a.cpp", "g++-13 a.cpp", "  gcc x.c",
                      "trun --sequential ./libutests.dylib", "/usr/local/bin/trun -m x lib.so", "cargo build",
-                     "python3 main.py", "python3.12 -m pytest", "python game.py", "pytest -x", "rustc a.rs"}) {
+                     "python3 main.py", "python3.12 -m pytest", "python game.py", "pytest -x", "rustc a.rs",
+                     "go build ./...", "go test -v ./store", "go run .", "/usr/local/go/bin/go vet ./..."}) {
         TR_ASSERT(t, BuildMessages::IsBuildCommand(cmd));
     }
-    for (auto cmd : {"", "ls", "ls make", "git commit -m make", "./build.sh", "makeself", "cat Makefile", "time", "python3-config", "pythonista"}) {
+    for (auto cmd : {"", "ls", "ls make", "git commit -m make", "./build.sh", "makeself", "cat Makefile", "time", "python3-config", "pythonista",
+                     "go", "go mod tidy", "go get example.com/x", "gofmt -w ."}) {
         TR_ASSERT(t, !BuildMessages::IsBuildCommand(cmd));
     }
     return kTR_Pass;
@@ -717,6 +723,127 @@ DLL_EXPORT int test_buildmessages_quiet(ITesting *t) {
 }
 
 // Relative paths: make's directory first, then the build directory the command named, the shell's, the project root
+// go build / go vet (real captures, go 1.27): 'path.go:line:col: message', no 'error:' word; the '# package' lines are
+// no messages; vet's 'vet: ' prefix; the type checker's 'have' / 'want' lines are the detail
+DLL_EXPORT int test_buildmessages_go(ITesting *t) {
+    auto text = ReadLog("go-build.log");
+    TR_ASSERT(t, !text.empty());
+    for (size_t chunk : {(size_t)0, (size_t)6}) {
+        auto parser = ParseAll(text, chunk);
+        auto &messages = parser.Messages();
+        // vet's 7:17 is the build's again - a repeat
+        TR_ASSERT(t, messages.size() == 6);
+        TR_ASSERT(t, parser.NumErrors() == 6);
+        TR_ASSERT(t, messages[0].path == "bad/main.go");
+        TR_ASSERT(t, messages[0].line == 6);
+        TR_ASSERT(t, messages[0].column == 2);
+        TR_ASSERT(t, messages[0].message == "declared and not used: x");
+        TR_ASSERT(t, messages[4].line == 8);
+        TR_ASSERT(t, messages[4].message == "too many arguments in call to takes");
+        TR_ASSERT(t, HasDetail(messages[4], "have (string, number)"));
+        TR_ASSERT(t, HasDetail(messages[4], "want (int)"));
+        TR_ASSERT(t, messages[5].path == "vet/main.go");
+        TR_ASSERT(t, messages[5].message.find("fmt.Printf format %d") == 0);
+    }
+    // 'path.go:line' without a column (older vet, gopls); not a sentence that mentions a file
+    auto parser = ParseAll("main.go:12: unreachable code\nsee main.go:3: for why\n");
+    TR_ASSERT(t, parser.Messages().size() == 1);
+    TR_ASSERT(t, parser.Messages()[0].line == 12);
+    TR_ASSERT(t, parser.Messages()[0].column == 0);
+    return kTR_Pass;
+}
+
+// go test (real captures): the lines under '--- FAIL' (and under a sub-test's), the case named; '-v' prints them before
+// the '--- FAIL' and a passing case's t.Log lines too - those are dropped. 'FAIL\t<import path>' gives the package.
+DLL_EXPORT int test_buildmessages_gotest(ITesting *t) {
+    auto text = ReadLog("go-test.log");
+    TR_ASSERT(t, !text.empty());
+    for (size_t chunk : {(size_t)0, (size_t)5}) {
+        auto parser = ParseAll(text, chunk);
+        auto &messages = parser.Messages();
+        TR_ASSERT(t, messages.size() == 4);
+        TR_ASSERT(t, messages[1].path == "x_test.go");
+        TR_ASSERT(t, messages[1].line == 8);
+        TR_ASSERT(t, messages[1].message == "TestAdd: expected 3, got 2");
+        TR_ASSERT(t, messages[1].directory == "example.com/cap/tst");
+        TR_ASSERT(t, messages[2].message == "TestSub/inner: inner failed");
+        TR_ASSERT(t, HasDetail(messages[2], "second line"));
+        TR_ASSERT(t, messages[3].path == "y_test.go");
+        TR_ASSERT(t, messages[3].message == "TestY: in sub");
+        TR_ASSERT(t, messages[3].directory == "example.com/cap/tst/sub");
+    }
+
+    auto parser = ParseAll(ReadLog("go-test-v.log"));
+    auto &messages = parser.Messages();
+    TR_ASSERT(t, messages.size() == 3);
+    TR_ASSERT(t, messages[1].message == "TestAdd: expected 3, got 2");
+    // The sub-test's line comes before both '--- FAIL's - the outer one takes it
+    TR_ASSERT(t, messages[2].line == 18);
+    TR_ASSERT(t, HasDetail(messages[2], "second line"));
+    for (auto &message : messages) {
+        TR_ASSERT(t, message.message.find("fine") == std::string::npos);
+    }
+    return kTR_Pass;
+}
+
+// A panic and the runtime's fatal error (real captures): the place is the first frame that is the program's own - not
+// the Go installation's ('.../libexec/src/regexp/') - and the trace is the detail
+DLL_EXPORT int test_buildmessages_gopanic(ITesting *t) {
+    auto text = ReadLog("go-panic.log");
+    TR_ASSERT(t, !text.empty());
+    for (size_t chunk : {(size_t)0, (size_t)7}) {
+        auto parser = ParseAll(text, chunk);
+        auto &messages = parser.Messages();
+        TR_ASSERT(t, messages.size() == 3);
+        TR_ASSERT(t, messages[0].IsError());
+        TR_ASSERT(t, messages[0].path == "/work/go/pan/main.go");
+        TR_ASSERT(t, messages[0].line == 4);
+        TR_ASSERT(t, messages[0].message == "panic: runtime error: index out of range [5] with length 3");
+        TR_ASSERT(t, HasDetail(messages[0], "goroutine 1 [running]:"));
+        TR_ASSERT(t, HasDetail(messages[0], "main.main()"));
+        TR_ASSERT(t, messages[1].path == "/work/go/lib/main.go");
+        TR_ASSERT(t, messages[1].line == 6);
+        TR_ASSERT(t, HasDetail(messages[1], "regexp.go:312"));
+        TR_ASSERT(t, messages[2].path == "/work/go/dl/main.go");
+        TR_ASSERT(t, messages[2].message == "fatal error: all goroutines are asleep - deadlock!");
+    }
+    // The other goroutines' frames are not the place; a path with a blank; a trace that ends with the output
+    auto parser = ParseAll("panic: boom\n\ngoroutine 7 [running]:\nmain.work()\n\t/w/my app/work.go:3 +0x1\n"
+                           "created by main.main in goroutine 1\n\t/w/my app/main.go:9 +0x2\n\n"
+                           "goroutine 1 [sleep]:\nmain.main()\n\t/w/my app/main.go:10 +0x3\n");
+    TR_ASSERT(t, parser.Messages().size() == 1);
+    TR_ASSERT(t, parser.Messages()[0].path == "/w/my app/work.go");
+    TR_ASSERT(t, parser.Messages()[0].line == 3);
+    TR_ASSERT(t, !HasDetail(parser.Messages()[0], "main.go:10"));
+    // A line that only starts like a panic gives up, and the output after it is read as before
+    parser = ParseAll("panic: not go\n1\n2\n3\n4\n5\n6\n7\n8\n9\na.c:1:1: error: y\n");
+    TR_ASSERT(t, parser.Messages().size() == 1);
+    TR_ASSERT(t, parser.Messages()[0].path == "a.c");
+    return kTR_Pass;
+}
+
+// 'go test ./...' at the module's root: a case's file is in its package's folder, named by the import path - its tail
+// is the folder; a file of the same name at the root is not the one
+DLL_EXPORT int test_buildmessages_goresolve(ITesting *t) {
+    auto root = fs::canonical(fs::temp_directory_path()) / "goatedit_buildmessages_goresolve";
+    fs::remove_all(root);
+    fs::create_directories(root / "store" / "sql");
+    std::ofstream(root / "x_test.go") << "x\n";
+    std::ofstream(root / "store" / "sql" / "x_test.go") << "x\n";
+
+    BuildMessages build;
+    TR_ASSERT(t, build.OnCommand("go test ./...", root.string(), root.string()));
+    BuildMessage message;
+    message.path = "x_test.go";
+    message.directory = "example.com/app/store/sql";
+    TR_ASSERT(t, build.ResolvePath(message) == (root / "store" / "sql" / "x_test.go").string());
+    // The root package's: the import path has no folder here
+    message.directory = "example.com/app";
+    TR_ASSERT(t, build.ResolvePath(message) == (root / "x_test.go").string());
+    fs::remove_all(root);
+    return kTR_Pass;
+}
+
 DLL_EXPORT int test_buildmessages_resolve(ITesting *t) {
     auto root = fs::canonical(fs::temp_directory_path()) / "goatedit_buildmessages_resolve";
     fs::remove_all(root);
@@ -899,6 +1026,10 @@ DLL_EXPORT int test_buildmessages_textplace(ITesting *t) {
     TR_ASSERT(t, is(TextPlace::At(frame, 15), "/work/my game/main.py", 12, 0));
     TR_ASSERT(t, is(TextPlace::At(frame, 38), "/work/my game/main.py", 12, 0));
     TR_ASSERT(t, !is(TextPlace::At(frame, 44), "/work/my game/main.py", 12, 0));   // 'in <module>'
+
+    // Go: a panic's frame, a test's line
+    TR_ASSERT(t, is(TextPlace::At(U"\t/work/go/pan/main.go:9 +0x20", 5), "/work/go/pan/main.go", 9, 0));
+    TR_ASSERT(t, is(TextPlace::At(U"    x_test.go:8: expected 3, got 2", 6), "x_test.go", 8, 0));
 
     // Where it is written (hitlist #92 underlines it): the numbers in, the tool's ':' after them out
     auto written = TextPlace::At(gcc, 4);

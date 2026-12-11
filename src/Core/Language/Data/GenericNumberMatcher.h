@@ -1,6 +1,7 @@
 //
 // The number matcher a language file asks for with 'numbers: generic' (docs/support-languages.md §5): decimal with
-// '_' separators, 0x / 0o / 0b, a fraction, an exponent, and one suffix character from the file ('j' for Python).
+// '_' separators, 0x / 0o / 0b, a fraction, an exponent, hex floats ('0x1.8p3'), and one suffix character from the
+// file ('j' for Python, 'i' for Go).
 // A number glued to a word is no number ('64bit', '2nd') - the whole word stays regular. CPPNumberMatcher stays C++'s.
 //
 
@@ -27,6 +28,8 @@ namespace gedit {
 
         int Match(const std::u32string_view &input) override;
 
+    private:
+        static size_t MatchHexFloat(const std::u32string_view &input, size_t pos);
     private:
         std::u32string suffixes;
     };

@@ -1,0 +1,16 @@
+=== RUN   TestAdd
+    x_test.go:6: a log line
+    x_test.go:8: expected 3, got 2
+--- FAIL: TestAdd (0.00s)
+=== RUN   TestOk
+    x_test.go:13: fine
+--- PASS: TestOk (0.00s)
+=== RUN   TestSub
+=== RUN   TestSub/inner
+    x_test.go:18: inner failed
+        second line
+--- FAIL: TestSub (0.00s)
+    --- FAIL: TestSub/inner (0.00s)
+FAIL
+FAIL	example.com/cap/tst	0.154s
+FAIL

@@ -1,0 +1,145 @@
+# Go (docs/support-languages.md §6, hitlist #89): .go - go.mod / go.work are gomod.yml.
+#
+#   keyword          the keywords: func, go, defer, chan, select, range, map, interface, struct, type, ...
+#   known_type       the predeclared types: int .. uint64, rune, byte, error, any, comparable, ...
+#   function         the builtins (make, new, len, append, panic, recover, ...) and the name a 'func' declares -
+#                    'func Name(', 'func (r *Recv) Name(', 'func Map[T any](' (the state's 'after_name')
+#   user_type        the name a 'type' declares: 'type Name struct', 'type Name[T any] ...', 'type Name = Other'
+#   enum_value       true, false, nil, iota
+#   string           "interpreted" (with escapes, ends with its line) and `raw` (no escapes, across lines)
+#   char             a rune: 'x', '\n', '\'', 'é'
+#   number           the generic matcher: 0x / 0o / 0b, '_' separators, hex floats (0x1.8p3), the 'i' suffix
+#
+# Known wrong spots - the tokenizer reads one token at a time, it can't look ahead:
+#   - a func literal returning a named type colours the type as the name: 'func() *Node {', 'func() pkg.T {'
+#     (a predeclared type - 'func() error {' - is right)
+#   - the names inside a grouped 'type ( ... )' are not coloured
+language:
+  name: go
+  display: Go
+  inherit: default
+  extensions: [".go"]
+  author: gnilk
+  date: 2026-12-11
+  version: 1
+  line_comment: "//"
+  tabsize: 4
+  insert_spaces: no             # gofmt indents with tabs
+
+tokenizer:
+  start: main
+  states:
+    main:
+      postfix: "( ) [ ] { } , ; . : = + - * / % & | ^ < > ! ~ \" ' `"
+      numbers: { matcher: generic, suffixes: "i" }
+      tokens:
+        - class: operator
+          words: "<<= >>= &^= ... := <- && || ++ -- == != <= >= += -= *= /= %= &= |= ^= << >> &^ ( ) [ ] , ; . : = +
+                  - * / % & | ^ < > ! ~"
+        - { class: code_block_start, words: "{" }
+        - { class: code_block_end, words: "}" }
+        - { class: line_comment, words: "//", push: in_line_comment }
+        # '*/' here too: the closer is classified by this state when in_block_comment pops
+        - { class: block_comment, words: "/*", push: in_block_comment }
+        - { class: block_comment, words: "*/" }
+        - { class: string, words: "\"", push: in_string }
+        - { class: string, words: "`", push: in_raw_string }
+        - { class: char, words: "'", push: in_rune }
+        - { class: keyword, whole_word: yes, words: "func", push: in_func }
+        - { class: keyword, whole_word: yes, words: "type", push: in_type }
+        - class: keyword
+          whole_word: yes
+          words: "break case chan const continue default defer else fallthrough for go goto if import interface map
+                  package range return select struct switch var"
+        - class: known_type
+          whole_word: yes
+          words: "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8
+                  uint16 uint32 uint64 uintptr any comparable"
+        - class: function
+          whole_word: yes
+          words: "append cap clear close complex copy delete imag len make max min new panic print println real recover"
+        - { class: enum_value, whole_word: yes, words: "true false nil iota" }
+
+    # After 'func': a name ('func Name(' / 'func Map[T any](') is the function's and ends the state; a '(' first is a
+    # receiver ('func (r *Recv) Name(') or a func literal's parameters ('func(a int) {'), after which a name may still
+    # come. '{' ends a literal; ',' ')' ';' ']' '=' end a func type ('Do(f func(int), n int)', 'var f func() = nil').
+    in_func:
+      regular: function
+      after_name: pop
+      eol: pop
+      postfix: "( ) [ ] { } , ; . = *"
+      tokens:
+        - { class: operator, words: "(", push: in_params }
+        - { class: operator, words: ") , ; ] = }", pop: yes }
+        - { class: code_block_start, words: "{", pop: yes }
+        - { class: operator, words: "[ . *" }
+        - { class: keyword, whole_word: yes, words: "func chan map interface struct" }
+        - class: known_type
+          whole_word: yes
+          words: "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8
+                  uint16 uint32 uint64 uintptr any comparable"
+
+    # A receiver or a parameter list, across lines too; nested parentheses (a func-typed parameter) nest the state
+    in_params:
+      postfix: "( ) [ ] { } , ; . * < - / \" `"
+      numbers: generic
+      tokens:
+        - { class: operator, words: "(", push: in_params }
+        - { class: operator, words: ")", pop: yes }
+        - { class: operator, words: "... <- [ ] { } , ; . * < - /" }
+        - { class: line_comment, words: "//", push: in_line_comment }
+        - { class: string, words: "\"", push: in_string }
+        - { class: string, words: "`", push: in_raw_string }
+        - { class: keyword, whole_word: yes, words: "func chan map interface struct" }
+        - class: known_type
+          whole_word: yes
+          words: "bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8
+                  uint16 uint32 uint64 uintptr any comparable"
+        - { class: enum_value, whole_word: yes, words: "true false nil iota" }
+
+    # After 'type': the name is a type and ends the state ('type Name struct', 'type List[T any] ...'); 'type (' is a
+    # group, whose names stay plain
+    in_type:
+      regular: user_type
+      after_name: pop
+      eol: pop
+      postfix: "( [ ="
+      tokens:
+        - { class: operator, words: "(", pop: yes }
+        - { class: operator, words: "[ =" }
+
+    in_line_comment:
+      regular: commented_text
+      eol: pop
+    in_block_comment:
+      regular: commented_text
+      postfix: "*/"
+      tokens:
+        - { class: block_comment, words: "*/", pop: yes }
+    # An escape is a token of its own, so a quote after it doesn't close; a lone '\' is one too - '\' ends a word, and
+    # a word-ender that is no token would stop the line. "..." can't span lines: it ends with its line, closed or not.
+    in_string:
+      regular: string
+      postfix: "\" \\"
+      eol: pop
+      tokens:
+        - { class: string, words: "\\\\ \\\" \\" }
+        - { class: string, words: "\"", pop: yes }
+    # `...` - no escapes at all, across lines (struct tags, SQL, templates)
+    in_raw_string:
+      regular: string
+      postfix: "`"
+      tokens:
+        - { class: string, words: "`", pop: yes }
+    in_rune:
+      regular: char
+      postfix: "' \\"
+      eol: pop
+      tokens:
+        - { class: char, words: "\\\\ \\' \\" }
+        - { class: char, words: "'", pop: yes }
+
+# gofmt's tabs; the braces indent as C's
+autopairs:
+  pairs+:
+    - { open: "`", close: "`", quote: yes }

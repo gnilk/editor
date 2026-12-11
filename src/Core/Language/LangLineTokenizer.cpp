@@ -288,7 +288,14 @@ void LangLineTokenizer::ParseLineWithCurrentState(std::vector<LangToken> &tokens
             auto action = currentState->GetAction(nextToken);
             isHeader = (action != nullptr) && (action->action == kAction::kPushStateAtEOL);
         }
+        auto isName = (classification == kLanguageTokenClass::kRegular) && (currentState->afterNameAction.action != kAction::kNone);
         classification = CheckExecuteActionForToken(currentState, nextToken, classification);
+        // A name in a state waiting for one: it takes the state's class, then the state moves on - unless the word
+        // had an action of its own, which moved the state already
+        if (isName && (stateStack.top().get() == currentState)) {
+            classification = currentState->regularTokenClass;
+            ExecuteAfterNameAction(currentState);
+        }
         if (isFollowingHeader && !isHeader && (classification != kLanguageTokenClass::kLineComment)) {
             pendingEOLPush.clear();
         }
@@ -416,6 +423,18 @@ kLanguageTokenClass LangLineTokenizer::CheckExecuteActionForToken(State *current
     }
 
     return tokenClass;
+}
+
+// The state saw its name: pop, or switch to the next state (pop, then push)
+void LangLineTokenizer::ExecuteAfterNameAction(State *currentState) {
+    auto &action = currentState->afterNameAction;
+    if (stateStack.size() <= 1) {
+        return;     // never the start state
+    }
+    PopState();
+    if ((action.action == kAction::kPushState) && HasState(action.stateName.c_str())) {
+        PushState(states[action.stateName]);
+    }
 }
 
 //

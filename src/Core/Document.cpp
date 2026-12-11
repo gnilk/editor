@@ -21,7 +21,7 @@ using namespace gedit;
 static IndentEngine::Action ComputeNewLineIndent(LanguageBase &language, const std::u32string &referenceText,
                                                  int splitX, int tabSize);
 // Prepend nSpaces leading spaces to a line; returns the resulting cursor column (== nSpaces).
-static int ApplyLeadingIndent(const Line::Ref &line, int nSpaces);
+static int ApplyLeadingIndent(const Line::Ref &line, const std::u32string &indent);
 
 // This is the global section in the config.yml for this view
 static const std::string cfgSectionName = "editorview";
@@ -909,6 +909,11 @@ int Document::GetTabSize() {
     return textBuffer->GetLanguage().GetTabSize();
 }
 
+std::u32string Document::IndentText(int columns) {
+    auto isUsingTabs = textBuffer->HaveLanguage() && textBuffer->GetLanguage().IsIndentWithTabs();
+    return IndentEngine::IndentText(columns, GetTabSize(), isUsingTabs);
+}
+
 void Document::CaptureWantedColumn(Cursor &cursor, const Line::Ref &line) {
     if (line == nullptr) {
         cursor.wantedColumn = cursor.position.x;
@@ -1086,10 +1091,10 @@ size_t Document::NewLine(size_t idxActiveLine, Cursor &cursor) {
 
             // Apply the engine indent. In the expansion case the cursor lands on the middle empty line.
             if (indent.insertBlankLine) {
-                ApplyLeadingIndent(newLine, indent.indentLevel * tabSize);
-                cursorXPos = ApplyLeadingIndent(emptyLine, indent.blankLineLevel * tabSize);
+                ApplyLeadingIndent(newLine, IndentText(indent.indentLevel * tabSize));
+                cursorXPos = ApplyLeadingIndent(emptyLine, IndentText(indent.blankLineLevel * tabSize));
             } else {
-                cursorXPos = ApplyLeadingIndent(newLine, indent.indentLevel * tabSize);
+                cursorXPos = ApplyLeadingIndent(newLine, IndentText(indent.indentLevel * tabSize));
             }
 
             idxActiveLine++;
@@ -1117,17 +1122,18 @@ static IndentEngine::Action ComputeNewLineIndent(LanguageBase &language, const s
     return IndentEngine::OnNewLine(ctx);
 }
 
-static int ApplyLeadingIndent(const Line::Ref &line, int nSpaces) {
-    if (nSpaces > 0) {
-        line->Insert(0, std::u32string(nSpaces, U' '));
+// Where the cursor goes: after the indent (its characters - a tab is one)
+static int ApplyLeadingIndent(const Line::Ref &line, const std::u32string &indent) {
+    if (!indent.empty()) {
+        line->Insert(0, indent);
     }
-    return nSpaces;
+    return (int)indent.size();
 }
 
-// Replace a line's existing leading-whitespace run with exactly nSpaces spaces (reformat both grows and
-// shrinks, unlike the newline path which only inserts). A wholly-blank line is left empty - reformat does
-// not leave trailing whitespace on blank lines.
-static void SetLineLeadingIndent(const Line::Ref &line, int nSpaces) {
+// Replace a line's existing leading-whitespace run with exactly 'indent' (reformat both grows and shrinks,
+// unlike the newline path which only inserts). A wholly-blank line is left empty - reformat does not leave
+// trailing whitespace on blank lines.
+static void SetLineLeadingIndent(const Line::Ref &line, const std::u32string &indent) {
     const auto &buf = line->Buffer();
     int runLen = 0;
     while ((runLen < (int)buf.size()) && ((buf[runLen] == U' ') || (buf[runLen] == U'\t'))) {
@@ -1137,8 +1143,8 @@ static void SetLineLeadingIndent(const Line::Ref &line, int nSpaces) {
     if (runLen > 0) {
         line->Delete(0, runLen);
     }
-    if (!allWhitespace && (nSpaces > 0)) {
-        line->Insert(0, std::u32string(nSpaces, U' '));
+    if (!allWhitespace && !indent.empty()) {
+        line->Insert(0, indent);
     }
 }
 
@@ -1215,15 +1221,15 @@ static IndentEngine::RangeLineSyntax ComputeLineSyntax(const Line::Ref &line, co
 }
 
 // String form of SetLineLeadingIndent - used when building replacement line content before it is committed.
-static void SetStringLeadingIndent(std::u32string &str, int nSpaces) {
+static void SetStringLeadingIndent(std::u32string &str, const std::u32string &indent) {
     size_t runLen = 0;
     while ((runLen < str.size()) && ((str[runLen] == U' ') || (str[runLen] == U'\t'))) {
         runLen++;
     }
     bool allWhitespace = (runLen == str.size());
     str.erase(0, runLen);
-    if (!allWhitespace && (nSpaces > 0)) {
-        str.insert(0, std::u32string(nSpaces, U' '));
+    if (!allWhitespace && !indent.empty()) {
+        str.insert(0, indent);
     }
 }
 
@@ -1433,11 +1439,7 @@ void Document::IndentLines(size_t idxLineStart, size_t idxLineEnd) {
     undoItem->SetRestoreAction(UndoHistory::kRestoreAction::kClearAndAppend);
     EndUndoItem(undoItem);
 
-    auto tabSize = GetTextBuffer()->GetLanguage().GetTabSize();
-    std::u32string strIndent;
-    for(int i=0;i<tabSize;i++) {
-        strIndent += U" ";
-    }
+    auto strIndent = IndentText(GetTabSize());
 
     for (size_t idxLine = idxLineStart; idxLine < idxLineEnd; idxLine += 1) {
         auto line = LineAt(idxLine);
@@ -1516,13 +1518,14 @@ void Document::ReindentLineRange(size_t startY, size_t endY) {
     int constructDelta = 0;
     for (size_t i = 0; i < levels.size(); i++) {
         const auto &ln = lines[startY + i];
-        int oldLead = LeadingWhitespaceCharCount(ln->Buffer());
+        // In columns - a tab is up to tabSize of them
+        int oldLead = IndentEngine::LeadingColumns(ln->Buffer(), tabSize);
         if (levels[i] >= 0) {
-            SetLineLeadingIndent(ln, levels[i] * tabSize);
+            SetLineLeadingIndent(ln, IndentText(levels[i] * tabSize));
             constructDelta = (levels[i] * tabSize) - oldLead;
         } else if (IsCommentInterior(ln)) {
             int newLead = oldLead + constructDelta;
-            SetLineLeadingIndent(ln, (newLead < 0) ? 0 : newLead);
+            SetLineLeadingIndent(ln, IndentText((newLead < 0) ? 0 : newLead));
         }
         // else: string interior - leave its bytes untouched.
     }
@@ -1620,7 +1623,7 @@ void Document::SurroundLineRangeWithBlock(size_t startY, size_t endY, char32_t o
     }
     auto levels = IndentEngine::ReindentRange(ctx);
     for (size_t i = 0; i < block.size(); i++) {
-        SetStringLeadingIndent(block[i], levels[i] * tabSize);
+        SetStringLeadingIndent(block[i], IndentText(levels[i] * tabSize));
     }
 
     ReplaceLineRange(startY, endY, block);
@@ -1642,10 +1645,8 @@ void Document::AddTab() {
     auto line = textBuffer->LineAt(documentViewState->lineCursor.idxActiveLine);
     auto undoItem = BeginUndoItem();
 
-    auto tabSize = textBuffer->GetLanguage().GetTabSize();
-
-    for (int i = 0; i < tabSize; i++) {
-        AddCharToLineNoUndo(documentViewState->lineCursor.cursor, line, ' ');
+    for (auto ch : IndentText(GetTabSize())) {
+        AddCharToLineNoUndo(documentViewState->lineCursor.cursor, line, ch);
     }
     EndUndoItem(undoItem);
 }
@@ -1655,6 +1656,11 @@ void Document::DelTab() {
     auto nDel = textBuffer->GetLanguage().GetTabSize();
     if(documentViewState->lineCursor.cursor.position.x < nDel) {
         nDel = documentViewState->lineCursor.cursor.position.x;
+    }
+    // A tab before the cursor is one level by itself
+    auto x = documentViewState->lineCursor.cursor.position.x;
+    if ((line != nullptr) && (x > 0) && (x <= (int)line->Length()) && (line->Buffer()[x - 1] == U'\t')) {
+        nDel = 1;
     }
     auto undoItem = BeginUndoItem();
     for (int i = 0; i < nDel; i++) {

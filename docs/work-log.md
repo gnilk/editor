@@ -8,6 +8,22 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## Go: highlighting, tab indentation, build messages (2026-12-11) ✅
+
+**Hitlist #89** (`support-languages.md` §7 step 3, `build-messages.md` step 4). The user's everyday backend language, and the
+generic engine's first language it wasn't built from. **Load-bearing decisions:** no Go parser - two engine settings any
+language file can use: `after_name:` on a state (the first regular word takes the state's class, then the state pops or
+switches - `func (r *T) Name(` needs "the name has been seen", which a listed token can't say) and hex floats in the generic
+number matcher; the rest is `go.yml`. **Found:** `insert_spaces` was read by nothing - the editor always indented with
+spaces; now one chokepoint (`Document::IndentText`, columns in, tabs + spaces out) for every path that writes
+indentation, and the dedent on a typed closer compares columns (with tabs it never fired). Build messages: Go's compiler
+lines have no `error:` word (their own matcher, `.go` places only); `go test` prints the file's name alone, so the
+package's import path (from its `FAIL` line) goes in the message's `directory` and `ResolvePath` tries its tails; a panic
+is placed at the panicking goroutine's first frame outside the Go installation. Tried on Go's own source tree (8097 files):
+no line stuck, braces balance except in the compiler's syntax-error tests.
+
+---
+
 ## The terminal and the mouse: open a URL, select and copy (2026-12-11) ✅
 
 **Hitlist #90** (usability §23). The scenario: an agent says to look at a log, the log line holds a URL - there was no way

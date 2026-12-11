@@ -101,6 +101,12 @@ namespace gedit {
         static BlockRange FindEnclosingBlock(const std::vector<Line::Ref> &lines, size_t cursorY, int cursorX,
                                              const IndentTable *table);
 
+        // The whitespace that indents 'columns' columns: spaces, or (a language that says 'insert_spaces: no' - Go)
+        // tabs, then spaces for what is left of a tab
+        static std::u32string IndentText(int columns, int tabSize, bool isUsingTabs);
+        // The columns a line's leading whitespace takes - a tab to the next tab stop
+        static int LeadingColumns(std::u32string_view text, int tabSize);
+
     private:
         static int LeadingIndentLevel(std::u32string_view text, int tabSize);
         static char32_t LastNonSpace(std::u32string_view text);

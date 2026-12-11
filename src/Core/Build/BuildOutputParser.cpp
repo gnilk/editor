@@ -11,6 +11,9 @@
 using namespace gedit;
 namespace fs = std::filesystem;
 
+// A panic's message lines before its 'goroutine N [running]:'
+static const size_t MAX_GO_PANIC_LINES_BEFORE_TRACE = 8;
+
 static bool StartsWith(std::string_view text, std::string_view prefix) {
     return text.substr(0, prefix.size()) == prefix;
 }
@@ -119,6 +122,11 @@ void BuildOutputParser::Finish() {
     if (!current.empty()) {
         EndLine();
     }
+    if (isInGoPanic) {
+        EndGoPanic();
+    }
+    goTestPending.clear();
+    isInGoTestFail = false;
     escState = kEscState::kText;
     isPendingCR = false;
     continuation = kContinuation::kNone;
@@ -141,6 +149,11 @@ void BuildOutputParser::Reset() {
     isCMakeAwaitingText = false;
     isMessageWrapOpen = false;
     trunCase.clear();
+    goTestPending.clear();
+    isInGoTestFail = false;
+    goTestPackageStart = 0;
+    isInGoPanic = false;
+    goPanicFrames.clear();
     isInPythonTraceback = false;
     pythonFrames.clear();
 }
@@ -223,7 +236,12 @@ void BuildOutputParser::ParseLine(const std::string &line) {
         return;
     }
     // A traceback's lines are its own - also right after a message whose continuation would take indented lines
-    if (ParsePython(line)) {
+    if (ParsePython(line) || ParseGoPanic(line)) {
+        continuation = kContinuation::kNone;
+        return;
+    }
+    // A test's message is indented - before a message's continuation would take it as detail
+    if (ParseGoTest(line)) {
         continuation = kContinuation::kNone;
         return;
     }
@@ -232,8 +250,8 @@ void BuildOutputParser::ParseLine(const std::string &line) {
     }
     continuation = kContinuation::kNone;
     isSkippingRepeat = false;
-    if (ParseTrun(line) || ParseCMake(line) || ParseRust(line) || ParsePythonWarning(line) || ParseLinker(line) ||
-        ParseCompiler(line) || ParseIncludeContext(line)) {
+    if (ParseTrun(line) || ParseCMake(line) || ParseRust(line) || ParsePythonWarning(line) || ParseGo(line) ||
+        ParseLinker(line) || ParseCompiler(line) || ParseIncludeContext(line)) {
         return;
     }
     pendingContext.clear();
@@ -502,6 +520,225 @@ bool BuildOutputParser::ParsePythonWarning(const std::string &line) {
         return true;
     }
     return false;
+}
+
+// 'path.go:line:col' at the start of 'text' (also 'path.go:line') - where it ends, npos when it isn't one. A blank in
+// the path only where the whole line is the place (a panic's frame)
+static size_t GoLocationEnd(std::string_view text, bool isBlankAllowed = false) {
+    auto dotGo = isBlankAllowed ? text.rfind(".go:") : text.find(".go:");
+    if ((dotGo == std::string_view::npos) || (dotGo == 0) ||
+        (!isBlankAllowed && (text.substr(0, dotGo).find(' ') != std::string_view::npos))) {
+        return std::string_view::npos;
+    }
+    auto pos = dotGo + 3;
+    for (int count = 0; count < 2; count++) {
+        if ((pos >= text.size()) || (text[pos] != ':') || (pos + 1 >= text.size()) || !std::isdigit((unsigned char)text[pos + 1])) {
+            break;
+        }
+        pos++;
+        while ((pos < text.size()) && std::isdigit((unsigned char)text[pos])) {
+            pos++;
+        }
+    }
+    return (pos > dotGo + 3) ? pos : std::string_view::npos;
+}
+
+// go build / go vet (and gopls, staticcheck): 'path.go:12:5: message' - no 'error:' word; vet may say 'vet: ' first.
+// The '# example.com/pkg' line above names the package, not a place. Indented lines under it ('\thave (string)') are
+// its detail.
+bool BuildOutputParser::ParseGo(const std::string &line) {
+    if (IsIndented(line)) {
+        return false;
+    }
+    auto text = std::string_view(line);
+    if (StartsWith(text, "vet: ")) {
+        text.remove_prefix(5);
+    }
+    auto end = GoLocationEnd(text);
+    if ((end == std::string_view::npos) || (text.substr(end, 2) != ": ")) {
+        return false;
+    }
+    BuildMessage message;
+    SplitLocation(text.substr(0, end), message.path, message.line, message.column);
+    message.message = Trim(text.substr(end + 2));
+    Add(std::move(message), kContinuation::kCompiler, true);
+    return true;
+}
+
+// go test: the case's lines are indented under '--- FAIL: TestX (0.00s)' ('go test'), or come before it, interleaved
+// with '=== RUN' ('go test -v' - and then a passing case's t.Log lines are there too: dropped at its '--- PASS'):
+//   --- FAIL: TestSub (0.00s)
+//       --- FAIL: TestSub/inner (0.00s)
+//           x_test.go:18: inner failed
+//               second line
+// The path is the file's name only, relative to the package's folder.
+bool BuildOutputParser::ParseGoTest(const std::string &line) {
+    auto text = std::string_view(line);
+    while (!text.empty() && ((text[0] == ' ') || (text[0] == '\t'))) {
+        text.remove_prefix(1);
+    }
+    auto indent = line.size() - text.size();
+    auto caseName = [](std::string_view rest) {
+        return std::string(rest.substr(0, rest.find(" (")));
+    };
+    if (StartsWith(text, "--- FAIL: ")) {
+        auto name = caseName(text.substr(10));
+        for (auto &message : goTestPending) {
+            message.message = name + ": " + message.message;
+            Add(std::move(message), kContinuation::kNone, true);
+        }
+        goTestPending.clear();
+        isInGoTestFail = true;
+        trunCase = name;
+        return true;
+    }
+    if (StartsWith(text, "--- PASS: ") || StartsWith(text, "--- SKIP: ")) {
+        goTestPending.clear();
+        isInGoTestFail = false;
+        return true;
+    }
+    if (indent == 0) {
+        // 'FAIL', 'ok  \tpkg', '=== RUN' (trun's too): the block is over
+        isInGoTestFail = false;
+        // 'FAIL\texample.com/app/store\t0.01s': the package's messages are in its folder (BuildMessages finds the
+        // folder from the import path's tail)
+        if (StartsWith(text, "FAIL\t") || StartsWith(text, "ok  \t")) {
+            auto package = text.substr(text.find('\t') + 1);
+            package = package.substr(0, package.find('\t'));
+            auto isFailed = StartsWith(text, "FAIL");
+            for (auto idx = goTestPackageStart; isFailed && (idx < messages.size()); idx++) {
+                auto &message = messages[idx];
+                if (message.directory.empty() && (message.path.find('/') == std::string::npos) &&
+                    message.path.ends_with("_test.go")) {
+                    message.directory = std::string(package);
+                }
+            }
+            goTestPackageStart = messages.size();
+            return true;
+        }
+        return false;
+    }
+    auto end = GoLocationEnd(text);
+    if ((end == std::string_view::npos) || (text.substr(end, 2) != ": ") ||
+        (text.substr(0, end).find("_test.go:") == std::string_view::npos)) {
+        // A message's second line, indented deeper: its detail
+        if (!isInGoTestFail && goTestPending.empty()) {
+            return false;
+        }
+        if (!goTestPending.empty()) {
+            goTestPending.back().detail.push_back(Trim(text));
+        } else if (!messages.empty() && !isSkippingRepeat) {
+            messages.back().detail.push_back(Trim(text));
+        }
+        return true;
+    }
+    BuildMessage message;
+    SplitLocation(text.substr(0, end), message.path, message.line, message.column);
+    message.message = Trim(text.substr(end + 2));
+    if (isInGoTestFail) {
+        message.message = trunCase + ": " + message.message;
+        Add(std::move(message), kContinuation::kNone, true);
+    } else {
+        goTestPending.push_back(std::move(message));
+    }
+    return true;
+}
+
+// A Go panic (or the runtime's 'fatal error: all goroutines are asleep'), then the goroutines - the one that panicked
+// first, its frames top first; listed at the first frame that is the program's own (not the Go installation's, not
+// the module cache), the trace as its detail:
+//   panic: runtime error: index out of range [5] with length 3
+//   <blank>
+//   goroutine 1 [running]:
+//   main.index(...)
+//   <tab>/work/pan/main.go:4
+//   main.main()
+//   <tab>/work/pan/main.go:9 +0x20
+//   exit status 2
+bool BuildOutputParser::ParseGoPanic(const std::string &line) {
+    if (!isInGoPanic) {
+        if (!StartsWith(line, "panic: ") && !StartsWith(line, "fatal error: ")) {
+            return false;
+        }
+        isInGoPanic = true;
+        isGoPanicTraceSeen = false;
+        isGoPanicFirstGoroutine = false;
+        goPanic = BuildMessage();
+        goPanic.message = line;
+        goPanicFrames.clear();
+        return true;
+    }
+    auto isGoroutine = StartsWith(line, "goroutine ") && !line.empty() && (line.back() == ':');
+    if (isGoroutine) {
+        isGoPanicFirstGoroutine = !isGoPanicTraceSeen;
+        isGoPanicTraceSeen = true;
+        goPanic.detail.push_back(line);
+        return true;
+    }
+    if (line.empty()) {
+        return true;
+    }
+    if (!isGoPanicTraceSeen) {
+        // '[signal SIGSEGV: ...]', a 'panic: ... [recovered]' before it, the message's own lines - a few; then it was
+        // no Go panic, only a line that started like one
+        if (goPanic.detail.size() >= MAX_GO_PANIC_LINES_BEFORE_TRACE) {
+            isInGoPanic = false;
+            return false;
+        }
+        goPanic.detail.push_back(line);
+        return true;
+    }
+    // '\t/work/main.go:9 +0x20'
+    if (line[0] == '\t') {
+        auto text = std::string_view(line).substr(1);
+        auto end = GoLocationEnd(text.substr(0, text.rfind(" +0x")), true);
+        if (isGoPanicFirstGoroutine && (end != std::string_view::npos)) {
+            std::string path;
+            uint32_t lineNumber = 0;
+            uint32_t column = 0;
+            SplitLocation(text.substr(0, end), path, lineNumber, column);
+            goPanicFrames.emplace_back(path, lineNumber);
+        }
+        if (isGoPanicFirstGoroutine) {
+            goPanic.detail.push_back(line);
+        }
+        return true;
+    }
+    // 'main.main()', 'regexp.MustCompile({0x102cbdd00, 0x1})', 'created by main.main in goroutine 1', '...'
+    if ((line.back() == ')') || StartsWith(line, "created by ") || StartsWith(line, "...")) {
+        if (isGoPanicFirstGoroutine) {
+            goPanic.detail.push_back(line);
+        }
+        return true;
+    }
+    // 'exit status 2', 'FAIL\tpkg' - the trace is over; the line is read as any other
+    EndGoPanic();
+    return false;
+}
+
+void BuildOutputParser::EndGoPanic() {
+    isInGoPanic = false;
+    if (goPanicFrames.empty()) {
+        return;
+    }
+    // The Go installation ('/usr/local/go/src/', Homebrew's '.../libexec/src/', 'C:/Program Files/Go/src/') and the
+    // module cache are not the program's
+    auto isLibrary = [](const std::string &path) {
+        auto lower = path;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) { return (char)std::tolower(ch); });
+        std::replace(lower.begin(), lower.end(), '\\', '/');
+        return (lower.find("/go/src/") != std::string::npos) || (lower.find("/libexec/src/") != std::string::npos) ||
+               (lower.find("/pkg/mod/") != std::string::npos) || (lower.find("/src/runtime/") != std::string::npos);
+    };
+    auto it = std::find_if(goPanicFrames.begin(), goPanicFrames.end(), [&isLibrary](const auto &frame) {
+        return !isLibrary(frame.first);
+    });
+    auto &frame = (it != goPanicFrames.end()) ? *it : goPanicFrames.front();
+    goPanic.path = frame.first;
+    goPanic.line = frame.second;
+    goPanicFrames.clear();
+    pendingContext.clear();
+    Add(std::move(goPanic), kContinuation::kNone, true);
 }
 
 // rustc / cargo: 'error[E0308]: mismatched types' / 'warning: unused variable: `x`', the place on the ' --> ' line

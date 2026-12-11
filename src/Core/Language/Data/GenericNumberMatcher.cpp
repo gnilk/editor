@@ -29,6 +29,33 @@ namespace {
     }
 }
 
+// After a hex number's digits at 'pos': its fraction and 'p' exponent, where the number ends then. Without the exponent
+// it's no hex float - 'pos' back (with no digits before it, nothing at all: 2, the prefix)
+size_t GenericNumberMatcher::MatchHexFloat(const std::u32string_view &input, size_t pos) {
+    auto at = [&input](size_t idx) -> char32_t {
+        return (idx < input.size()) ? input[idx] : U'\0';
+    };
+    auto end = pos;
+    if (at(end) == U'.') {
+        end += 1 + SkipDigits(input, end + 1, IsHexDigit);
+    }
+    // At least one hex digit, before the dot or after it
+    if ((end == 2) || ((at(2) == U'.') && (end == 3))) {
+        return pos;
+    }
+    if ((at(end) != U'p') && (at(end) != U'P')) {
+        return pos;
+    }
+    auto expPos = end + 1;
+    if ((at(expPos) == U'+') || (at(expPos) == U'-')) {
+        expPos++;
+    }
+    if (!IsDigit(at(expPos))) {
+        return pos;
+    }
+    return expPos + SkipDigits(input, expPos, IsDigit);
+}
+
 int GenericNumberMatcher::Match(const std::u32string_view &input) {
     if (input.empty()) {
         return 0;
@@ -48,10 +75,14 @@ int GenericNumberMatcher::Match(const std::u32string_view &input) {
             isDigit = [](char32_t ch) { return (ch == U'0') || (ch == U'1'); };
         }
         auto numDigits = SkipDigits(input, 2, isDigit);
-        if (numDigits == 0) {
+        pos = 2 + numDigits;
+        // A hex float (C, Java, Go): '0x1.8p3', '0x1p-2', '0x.8p1' - the 'p' exponent makes it one
+        if ((prefix == U'x') || (prefix == U'X')) {
+            pos = MatchHexFloat(input, pos);
+        }
+        if (pos == 2) {
             return 0;
         }
-        pos = 2 + numDigits;
     } else {
         // Integer part - or none, for '.5'
         pos = SkipDigits(input, 0, IsDigit);

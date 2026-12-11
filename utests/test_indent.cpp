@@ -39,6 +39,7 @@ DLL_EXPORT int test_indent_config_asset(ITesting *t);
 DLL_EXPORT int test_indent_reindent_disabled(ITesting *t);
 DLL_EXPORT int test_indent_newline_referencecolumn(ITesting *t);
 DLL_EXPORT int test_indent_config_reindent(ITesting *t);
+DLL_EXPORT int test_indent_text(ITesting *t);
 }
 
 using kIA = IndentEngine::kIndentAction;
@@ -385,5 +386,19 @@ DLL_EXPORT int test_indent_config_reindent(ITesting *t) {
     TR_ASSERT(t, cache.GetTableForLanguage("generic")->isReindentable);
     TR_ASSERT(t, !cache.GetTableForLanguage("yaml")->isReindentable);
     cache.Clear();
+    return kTR_Pass;
+}
+
+// The whitespace for a number of columns: spaces, or tabs and then spaces for the rest; a line's leading columns
+DLL_EXPORT int test_indent_text(ITesting *t) {
+    TR_ASSERT(t, IndentEngine::IndentText(8, 4, false) == U"        ");
+    TR_ASSERT(t, IndentEngine::IndentText(8, 4, true) == U"\t\t");
+    TR_ASSERT(t, IndentEngine::IndentText(6, 4, true) == U"\t  ");
+    TR_ASSERT(t, IndentEngine::IndentText(0, 4, true).empty());
+    TR_ASSERT(t, IndentEngine::IndentText(-3, 4, false).empty());
+    TR_ASSERT(t, IndentEngine::LeadingColumns(U"\t\tx", 4) == 8);
+    TR_ASSERT(t, IndentEngine::LeadingColumns(U"  \tx", 4) == 4);       // a tab to the next stop
+    TR_ASSERT(t, IndentEngine::LeadingColumns(U"   x", 4) == 3);
+    TR_ASSERT(t, IndentEngine::LeadingColumns(U"x\t", 4) == 0);
     return kTR_Pass;
 }

@@ -2,7 +2,8 @@
 
 Status: phase 1 built and merged (2026-11-13: `DataLanguage`, `LanguageFileSet`, `json.yml`); phase 2 step 1 - CMake - built
 2026-11-17 (`cmake.yml`, case folding, generic numbers, `filenames:`); step 2 - Python - built 2026-11-20 (`python.yml`, the
-prefix rule); phases 3-4 planned (hitlist #12, #14).
+prefix rule); step 3 - Go - built 2026-12-11 (`go.yml`, `gomod.yml`, `after_name:`, hex floats, tab indentation); phases
+3-4 planned (hitlist #12, #14).
 
 More languages - CMake and Python first - and a way to add one **without recompiling**. A language is one file
 (`python.yml`): its name, the extensions it claims, who wrote it and when, and the definitions the tokenizer needs. The
@@ -115,6 +116,7 @@ Switches for the whole language, under `language:` beside the metadata:
 | `identifier_chars` | letters, digits, `_` | adds characters a word may contain: `$` (PHP/JS variables), `-` (CSS, Lisp), `?`/`!` (Ruby) |
 | `escape_char` | `\` | the escape character inside strings: an escaped quote doesn't close the string |
 | `nested_comments` | `no` | `yes`: Rust, Swift - `/* /* */ */` counts its depth (a tokenizer addition) |
+| `insert_spaces` | `yes` | `no`: indent with tabs - Enter, `{|}`, a typed closer, Tab / Shift+Tab, reformat (Go's gofmt; read since 2026-12-11, `LanguageBase::IsIndentWithTabs`) |
 
 More are added when a language needs them, not ahead of time.
 
@@ -212,6 +214,7 @@ Small additions, each with a C++ language that already benefits or a data langua
 | A **generic number matcher** | Python, CMake, most languages | decimal, `0x`/`0o`/`0b`, float/exponent, `_` separators, a suffix set from the file. `CPPNumberMatcher` stays C++'s |
 | A **prefix rule:** a token that takes the word glued to it | Python decorators `@name`, shell `$VAR`, CMake `${...}` is a push instead | `{ class: macro_identifier, prefix: "@" }` |
 | `push_at_eol`, indent-scoped states | already there (YAML) | exposed as `push_at_eol:` and `indent_scoped: yes` (plain indent rule) |
+| **`after_name: pop \| <state>`** on a state (2026-12-11) | Go's `func (r *T) Name(`, `type Name` | the first regular word (on no list) takes the state's `regular` class, then the state pops or switches to `<state>`; a word with an action of its own moves the state itself |
 
 **Out of scope for data, on purpose:**
 - regular expressions - the tokenizer's speed and its line-at-a-time model;
@@ -272,6 +275,8 @@ Then `go.yml`. Build output: `file.go:12:5:` most likely already matches the gcc
 matcher in `BuildOutputParser` like Python's traceback - matchers in language files would be its own, larger change, not
 worth it at two.
 
+*Built 2026-12-11 (hitlist #89)* - see §7 step 3.
+
 **And JSON, ported to a data file as the proof:** `json.yml` must tokenize every fixture exactly as `JSONLanguage` does.
 Once it does, `JSONLanguage.cpp` can go - the first C++ language replaced by data (done 2026-11-13). `MakeBuildLang` is next, but its
 post-pass prints build errors, which is a hook, not data; keep it until that's decided.
@@ -326,6 +331,26 @@ Step 2, Python, done 2026-11-20 (`feature/python-language`):
   In a string state `\` ends a word for the escapes, so `r'\d'` or CMake's `"a\nb"` left the line unparsed after the
   `\`. The fix is in the data - a lone `\` is a token too (`python.yml`, `cmake.yml`); the rule for a file: every
   `postfix` character a state can meet alone needs a token.
+
+Step 3, Go, done 2026-12-11 (hitlist #89):
+- **`after_name:`** (§5) in the tokenizer: `State::afterNameAction`, run in `ParseLineWithCurrentState` - so the index fast
+  path (`TokenizeText`) and the highlighter agree.
+- **Hex floats** in `GenericNumberMatcher`: `0x1.8p3`, `0x1p-2`, `0x.8p1` - the `p` exponent makes one; without it the `.`
+  isn't the number's.
+- `go.yml`: `func` pushes `in_func` (`regular: function`, `after_name: pop`) - a name ends it; a `(` first pushes
+  `in_params` (a receiver, or a literal's parameters; nested for a func-typed parameter, across lines), `{` ends a literal,
+  `,` `)` `;` `]` `=` end a func type. `type` pushes `in_type` (`user_type`). Strings: `"..."` ends with its line, `` `raw` ``
+  has no escapes and spans lines, runes are `char`. `insert_spaces: no`, the backtick pair added (`pairs+:`).
+  `gomod.yml`: `go.mod` / `go.work`.
+- **Tab indentation (`insert_spaces: no`)** - read by nothing before: the editor always indented with spaces. Now one
+  chokepoint, `Document::IndentText(columns)` (`IndentEngine::IndentText`): the math stays in columns, the whitespace is
+  tabs then spaces. Enter, `{|}`, the electric dedent (now compared in columns - with tabs it returned early),
+  reformat (its comment shift too), block wrap, Tab / Shift+Tab (a tab before the cursor is one level), indenting a
+  selection; `Line::Unindent` takes one leading tab, not `tabSize` of them.
+- Tried on Go's own tree (8097 files, 2.7M lines): no line where the tokenizer stops early, braces balance in all but two
+  files - both the compiler's syntax-error tests.
+- Known wrong spots (in the file's header): a func literal returning a named type colours the type as the name
+  (`func() *Node {`) - no look-ahead; the names in a grouped `type ( ... )` stay plain.
 
 **Phase 3 - extensible without recompiling.**
 - The user directory (the project directory later).

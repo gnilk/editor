@@ -1,0 +1,13 @@
+# example.com/cap/bad
+bad/main.go:6:2: declared and not used: x
+bad/main.go:7:17: cannot use 5 (untyped int constant) as string value in variable declaration
+bad/main.go:8:14: undefined: y
+bad/main.go:9:8: cannot use s (variable of type string) as int value in argument to takes
+# example.com/cap/bad
+bad/main.go:8:11: too many arguments in call to takes
+	have (string, number)
+	want (int)
+# example.com/cap/bad
+# [example.com/cap/bad]
+vet: bad/main.go:7:17: cannot use 5 (untyped int constant) as string value in variable declaration
+vet/main.go:6:14: fmt.Printf format %d has arg "str" of wrong type string

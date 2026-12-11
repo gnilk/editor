@@ -2259,6 +2259,68 @@ def python(n):
         g.kill()
 
 
+@check('#89 Go: highlighted (method names, raw strings, hex floats), tabs, go.mod; a panic in go run -> F8 to its line')
+def go(n):
+    sb, work = sandbox('go')
+    write(os.path.join(work, 'go.mod'), 'module example.com/hello\n\ngo 1.22\n')
+    write(os.path.join(work, 'main.go'), 'package main\n\nimport "fmt"\n\n// Server says hi\ntype Server struct {\n'
+                                        '\tname string `json:"name"`\n}\n\nfunc (s *Server) Hello(n int) string {\n'
+                                        '\treturn fmt.Sprintf("hi %v", 0x1p3)\n}\n')
+    write(os.path.join(work, 'crash', 'main.go'), 'package main\n\nfunc index(a []int, i int) int {\n\treturn a[i]\n}\n\n'
+                                                 'func main() {\n\tprintln(index([]int{1, 2, 3}, 5))\n}\n')
+    g = Goat(sb, ['main.go'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('e'), 0.5)
+        r = g.screen.find('func (s')
+        if n(r is not None, 'main.go shown'):
+            row = r[0]
+            colours = {w: g.screen.colour_of(row, w) for w in ('func', 'Hello', 'string')}
+            row = g.screen.find('Sprintf')[0]
+            colours.update({w: g.screen.colour_of(row, w) for w in ('"hi', '0x1p3')})
+            colours['// Server'] = g.screen.colour_of(g.screen.find('// Server')[0], '// Server')
+            server = g.screen.colour_of(g.screen.find('type Server')[0], 'Server')
+            tag = g.screen.colour_of(g.screen.find('`json')[0], '`json')
+            n.info(f'colours: {colours}, type name {server}, tag {tag}')
+            n(None not in colours.values() and len(set(colours.values())) >= 5,
+              'keyword / method name / type / string / number / comment - at least 5 colours')
+            n(colours['Hello'] != g.screen.colour_of(row, 'fmt'), 'the method name (after the receiver) is coloured')
+            n(tag is not None and tag == colours['"hi'], 'a raw string (the struct tag) is a string')
+        # A new block indents with a tab (gofmt), not spaces
+        g.send(PGDN, 0.2)
+        g.send(END, 0.2)
+        g.send(ENTER, 0.2)
+        g.type('func f() {', wait=0.2)
+        g.send(ENTER, 0.2)
+        g.type('x', wait=0.3)
+        g.quick('.s', 0.8)
+        with open(os.path.join(work, 'main.go')) as f:
+            text = f.read()
+        n('func f() {\n\tx' in text, f'after "{{" + Enter the new line starts with a tab: {text[-24:]!r}')
+        # go.mod is its own small language
+        g.quick('.ll', 1.0)
+        n(g.screen.find('gomod') is not None, '.ll lists gomod')
+        g.send(alt('e'), 0.4)
+        # A panic: the trace is a build message, F8 goes to the frame that is the program's own
+        if shutil.which('go') is None:
+            n.skip('no go on the PATH - the panic part needs it')
+        g.send(alt('t'), 0.5)
+        g.type('go run ./crash', wait=0.2)
+        g.send(ENTER, 0.3)
+        # A fresh GOCACHE (the sandbox HOME) builds the runtime first
+        if not n(g.wait_text('index out of range', 90), 'go run panicked in the terminal'):
+            n.info('screen: ' + ' / '.join(t.strip() for t in g.screen.lines() if t.strip())[-600:])
+        n(g.wait_text('build: 1 error', 6), 'when it ends: "build: 1 error" on the status line')
+        g.send(F8, 0.8)
+        g.wait_for(lambda g: 'l: ' in g.status_line(), 6)
+        n('main.go' in g.status_line() or 'crash' in ''.join(g.screen.lines()), 'F8 opened crash/main.go')
+        n(g.cursor_line() == 4, f'F8: at line 4, "return a[i]" (cursor line {g.cursor_line()})')
+        g.send(ESC, 0.3)
+        g.quick('.q!', 0.5)
+    finally:
+        g.kill()
+
+
 @check('#35 Short-file scroll window')
 def short_scroll(n):
     sb, work = sandbox('short_scroll')

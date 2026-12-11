@@ -12,6 +12,7 @@
 #include "Core/Language/Data/GenericNumberMatcher.h"
 #include "Core/UnicodeHelper.h"
 #include "Core/Language/IndentCache.h"
+#include "Core/Language/AutoPairCache.h"
 
 using namespace gedit;
 
@@ -38,6 +39,11 @@ DLL_EXPORT int test_datalanguage_prefix(ITesting *t);
 DLL_EXPORT int test_datalanguage_python_registered(ITesting *t);
 DLL_EXPORT int test_datalanguage_python_tokens(ITesting *t);
 DLL_EXPORT int test_datalanguage_python_strings(ITesting *t);
+DLL_EXPORT int test_datalanguage_aftername(ITesting *t);
+DLL_EXPORT int test_datalanguage_go_registered(ITesting *t);
+DLL_EXPORT int test_datalanguage_go_funcs(ITesting *t);
+DLL_EXPORT int test_datalanguage_go_tokens(ITesting *t);
+DLL_EXPORT int test_datalanguage_go_strings(ITesting *t);
 }
 
 DLL_EXPORT int test_datalanguage(ITesting *t) {
@@ -356,6 +362,15 @@ DLL_EXPORT int test_datalanguage_numbers(ITesting *t) {
     TR_ASSERT(t, match(U"abc") == 0);
     TR_ASSERT(t, match(U".x") == 0);
     TR_ASSERT(t, match(U"") == 0);
+    // Hex floats (C, Java, Go): the 'p' exponent makes one; without it the '.' isn't the number's
+    TR_ASSERT(t, match(U"0x1.8p3") == 7);
+    TR_ASSERT(t, match(U"0x1p-2)") == 6);
+    TR_ASSERT(t, match(U"0X_1FFFP-16") == 11);
+    TR_ASSERT(t, match(U"0x.8p1") == 6);
+    TR_ASSERT(t, match(U"0x1.8") == 3);
+    TR_ASSERT(t, match(U"0x1p") == 0);         // 'p' without digits: glued to a word
+    TR_ASSERT(t, match(U"0x.p1") == 0);
+    TR_ASSERT(t, match(U"0b1p1") == 0);        // only hex has them
     // Without suffixes, '3j' is a word
     TR_ASSERT(t, GenericNumberMatcher::Create()->Match(std::u32string_view(U"3j")) == 0);
     return kTR_Pass;
@@ -641,5 +656,217 @@ DLL_EXPORT int test_datalanguage_python_strings(ITesting *t) {
     lineTokens = TokenizeLines(*language, U"q = rb'''a\nif\n'''\nif");
     TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kString));
     TR_ASSERT(t, IsAllOnLine(lineTokens, 3, kLanguageTokenClass::kKeyword));
+    return kTR_Pass;
+}
+
+// 'after_name': the first regular word in the state takes its class, then the state pops or switches; a listed word
+// doesn't count, and a word with an action of its own moves the state itself
+DLL_EXPORT int test_datalanguage_aftername(ITesting *t) {
+    auto language = MakeLanguage(t, R"yml(
+language: { name: an, extensions: [".an"] }
+tokenizer:
+  states:
+    main:
+      postfix: "( )"
+      tokens:
+        - { class: operator, words: "( )" }
+        - { class: keyword, whole_word: yes, words: "fn", push: in_fn }
+        - { class: keyword, whole_word: yes, words: "ty", push: in_ty }
+    in_fn:
+      regular: function
+      after_name: pop
+      postfix: "( )"
+      tokens:
+        - { class: operator, words: "(", push: in_args }
+        - { class: known_type, whole_word: yes, words: "int" }
+    in_args:
+      postfix: ")"
+      tokens:
+        - { class: operator, words: ")", pop: yes }
+    in_ty:
+      regular: user_type
+      after_name: in_after
+    in_after:
+      regular: string
+)yml");
+    TR_ASSERT(t, language != nullptr);
+    //                                 0         1         2
+    //                                 0123456789012345678901234
+    auto tokens = Tokenize(*language, "fn (r int) Name(x) after");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 4) == kLanguageTokenClass::kRegular);     // in_args: not the name
+    TR_ASSERT(t, ClassAt(tokens, 6) == kLanguageTokenClass::kRegular);     // in_args lists no types
+    TR_ASSERT(t, ClassAt(tokens, 11) == kLanguageTokenClass::kFunction);
+    TR_ASSERT(t, ClassAt(tokens, 16) == kLanguageTokenClass::kRegular);    // popped: main
+    TR_ASSERT(t, ClassAt(tokens, 19) == kLanguageTokenClass::kRegular);
+
+    // 'int' is listed - not the name; the next word is
+    tokens = Tokenize(*language, "fn int Run");
+    TR_ASSERT(t, ClassAt(tokens, 3) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 7) == kLanguageTokenClass::kFunction);
+
+    // A switch: the name, then the next state's words
+    tokens = Tokenize(*language, "ty Point rest more");
+    TR_ASSERT(t, ClassAt(tokens, 3) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 9) == kLanguageTokenClass::kString);
+    TR_ASSERT(t, ClassAt(tokens, 14) == kLanguageTokenClass::kString);
+
+    // An unknown state is a problem with its line
+    auto problems = ParseProblems("language: { name: x, extensions: [\".x\"] }\ntokenizer:\n  states:\n    main:\n      after_name: nowhere\n");
+    bool isNamed = false;
+    for (auto &problem : problems) {
+        isNamed = isNamed || ((problem.line > 0) && (problem.reason.find("nowhere") != std::string::npos));
+    }
+    TR_ASSERT(t, isNamed);
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_datalanguage_go_registered(ITesting *t) {
+    auto &editor = Editor::Instance();
+    auto language = editor.GetLanguageForFile("cmd/server/main.go");
+    TR_ASSERT(t, language != nullptr);
+    TR_ASSERT(t, language->Identifier() == U"go");
+    TR_ASSERT(t, language->GetLineComment() == U"//");
+    TR_ASSERT(t, !language->GetBool("insert_spaces", true));     // gofmt's tabs
+    // The raw string's quote pairs, added to the default's pairs
+    auto pairs = AutoPairCache::Instance().GetTableForLanguage("go");
+    TR_ASSERT(t, pairs->FindByOpen(U'`') != nullptr);
+    TR_ASSERT(t, pairs->FindByOpen(U'(') != nullptr);
+    auto goMod = editor.GetLanguageForFile("svc/go.mod");
+    TR_ASSERT(t, goMod != nullptr);
+    TR_ASSERT(t, goMod->Identifier() == U"gomod");
+    TR_ASSERT(t, editor.GetLanguageForFile("go.work") == goMod);
+    auto tokens = Tokenize(*goMod, "require example.com/x v1.2.3 // indirect");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 8) == kLanguageTokenClass::kRegular);
+    TR_ASSERT(t, ClassAt(tokens, 29) == kLanguageTokenClass::kLineComment);
+    return kTR_Pass;
+}
+
+// The names a 'func' / 'type' declares (docs/support-languages.md §6): a function, a method after its receiver, a
+// generic one; a func literal and a func type are no declaration
+DLL_EXPORT int test_datalanguage_go_funcs(ITesting *t) {
+    auto language = Editor::Instance().GetLanguageForFile("main.go");
+    TR_ASSERT(t, language != nullptr);
+    //                                 0         1         2         3
+    //                                 0123456789012345678901234567890123456
+    auto tokens = Tokenize(*language, "func main() {");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 5) == kLanguageTokenClass::kFunction);
+    TR_ASSERT(t, ClassAt(tokens, 9) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 12) == kLanguageTokenClass::kCodeBlockStart);
+
+    tokens = Tokenize(*language, "func (s *Server) Handle(w io.Writer) error {");
+    TR_ASSERT(t, ClassAt(tokens, 6) == kLanguageTokenClass::kRegular);      // the receiver's name
+    TR_ASSERT(t, ClassAt(tokens, 8) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 9) == kLanguageTokenClass::kRegular);      // its type
+    TR_ASSERT(t, ClassAt(tokens, 17) == kLanguageTokenClass::kFunction);
+    TR_ASSERT(t, ClassAt(tokens, 24) == kLanguageTokenClass::kRegular);     // a parameter
+    TR_ASSERT(t, ClassAt(tokens, 37) == kLanguageTokenClass::kKnownType);
+
+    tokens = Tokenize(*language, "func Map[K comparable, V any](m map[K]V) {");
+    TR_ASSERT(t, ClassAt(tokens, 5) == kLanguageTokenClass::kFunction);
+    TR_ASSERT(t, ClassAt(tokens, 8) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 9) == kLanguageTokenClass::kRegular);      // not a name
+    TR_ASSERT(t, ClassAt(tokens, 11) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 25) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 32) == kLanguageTokenClass::kKeyword);
+
+    // A literal: its parameters, then the body - nothing is a name
+    tokens = Tokenize(*language, "go func(ch chan int) { x := 1 }()");
+    TR_ASSERT(t, ClassAt(tokens, 3) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 8) == kLanguageTokenClass::kRegular);
+    TR_ASSERT(t, ClassAt(tokens, 11) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 21) == kLanguageTokenClass::kCodeBlockStart);
+    TR_ASSERT(t, ClassAt(tokens, 23) == kLanguageTokenClass::kRegular);
+    TR_ASSERT(t, ClassAt(tokens, 28) == kLanguageTokenClass::kNumber);
+
+    // A func type in a parameter list ends at ',' / ')': the next parameter is plain
+    //                            0         1         2         3
+    //                            0123456789012345678901234567890123456
+    tokens = Tokenize(*language, "func Do(f func(int) error, n int) {");
+    TR_ASSERT(t, ClassAt(tokens, 5) == kLanguageTokenClass::kFunction);
+    TR_ASSERT(t, ClassAt(tokens, 20) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 27) == kLanguageTokenClass::kRegular);
+    TR_ASSERT(t, ClassAt(tokens, 29) == kLanguageTokenClass::kKnownType);
+
+    // A literal's parameters across lines, then its body
+    auto lineTokens = TokenizeLines(*language, U"f := func(\n\ta int,\n) {\n\treturn a\n}");
+    bool isReturnKeyword = false;
+    for (auto &[idx, each] : lineTokens) {
+        if ((idx == 3) && (each == kLanguageTokenClass::kKeyword)) {
+            isReturnKeyword = true;
+        }
+    }
+    TR_ASSERT(t, isReturnKeyword);
+
+    //                            0         1         2
+    //                            0123456789012345678901234
+    tokens = Tokenize(*language, "type List[T any] struct {");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 5) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 10) == kLanguageTokenClass::kRegular);
+    TR_ASSERT(t, ClassAt(tokens, 12) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 17) == kLanguageTokenClass::kKeyword);
+    tokens = Tokenize(*language, "type ID = string");
+    TR_ASSERT(t, ClassAt(tokens, 5) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 10) == kLanguageTokenClass::kKnownType);
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_datalanguage_go_tokens(ITesting *t) {
+    auto language = Editor::Instance().GetLanguageForFile("main.go");
+    TR_ASSERT(t, language != nullptr);
+    //                                 0         1         2         3         4
+    //                                 01234567890123456789012345678901234567890123
+    auto tokens = Tokenize(*language, "x := []int{0x1p-2, 1_000, 3i, 0o17} // note");
+    TR_ASSERT(t, ClassAt(tokens, 2) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 7) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 11) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 19) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 26) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 30) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 36) == kLanguageTokenClass::kLineComment);
+
+    tokens = Tokenize(*language, "v, ok := <-ch; if err != nil { panic(err) }");
+    TR_ASSERT(t, ClassAt(tokens, 9) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 15) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 25) == kLanguageTokenClass::kEnumValue);
+    TR_ASSERT(t, ClassAt(tokens, 31) == kLanguageTokenClass::kFunction);
+
+    // A block comment across lines
+    auto lineTokens = TokenizeLines(*language, U"/* one\nfunc two\n*/ func");
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kCommentedText));
+    TR_ASSERT(t, lineTokens.back().second == kLanguageTokenClass::kKeyword);
+    return kTR_Pass;
+}
+
+// "..." with escapes, ending with its line; `raw` with none, across lines; runes
+DLL_EXPORT int test_datalanguage_go_strings(ITesting *t) {
+    auto language = Editor::Instance().GetLanguageForFile("main.go");
+    TR_ASSERT(t, language != nullptr);
+    // s := "a\"b" + string('\'') + `c\` - columns as Go has it, without the C++ escapes
+    auto tokens = Tokenize(*language, "s := \"a\\\"b\" + string('\\'') + `c\\`");
+    TR_ASSERT(t, ClassAt(tokens, 5) == kLanguageTokenClass::kString);
+    TR_ASSERT(t, ClassAt(tokens, 7) == kLanguageTokenClass::kString);      // the escape
+    TR_ASSERT(t, ClassAt(tokens, 10) == kLanguageTokenClass::kString);     // the closer
+    TR_ASSERT(t, ClassAt(tokens, 12) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 14) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 21) == kLanguageTokenClass::kChar);
+    TR_ASSERT(t, ClassAt(tokens, 22) == kLanguageTokenClass::kChar);
+    TR_ASSERT(t, ClassAt(tokens, 24) == kLanguageTokenClass::kChar);
+    TR_ASSERT(t, ClassAt(tokens, 25) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 29) == kLanguageTokenClass::kString);
+    TR_ASSERT(t, ClassAt(tokens, 30) == kLanguageTokenClass::kString);     // 'c\' - no escape in a raw string
+    TR_ASSERT(t, ClassAt(tokens, 32) == kLanguageTokenClass::kString);
+
+    // A struct tag; a raw string across lines - a '"' and a '\' in it are text, not a string's
+    auto lineTokens = TokenizeLines(*language, U"q := `select \"x\"\nfunc \\ if\n` + y\nif");
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kString));
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 3, kLanguageTokenClass::kKeyword));
+
+    // An unclosed "..." ends with its line
+    lineTokens = TokenizeLines(*language, U"x := \"open\nif");
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kKeyword));
     return kTR_Pass;
 }

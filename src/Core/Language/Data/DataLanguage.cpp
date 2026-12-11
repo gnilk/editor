@@ -111,6 +111,10 @@ void DataLanguage::BuildState(const LanguageDefinition::State &stateDefinition) 
         auto eolState = stateDefinition.eolStateName.empty() ? nullptr : stateDefinition.eolStateName.c_str();
         state->SetEOLAction(ToTokenizerAction(stateDefinition.eolAction), eolState);
     }
+    if (stateDefinition.afterNameAction != LanguageDefinition::kStateAction::kNone) {
+        auto nextState = stateDefinition.afterNameStateName.empty() ? nullptr : stateDefinition.afterNameStateName.c_str();
+        state->SetAfterNameAction(ToTokenizerAction(stateDefinition.afterNameAction), nextState);
+    }
 }
 
 // The file's settings with config.yml 'languages.<name>' over them - a fresh tree, so neither the file's nodes

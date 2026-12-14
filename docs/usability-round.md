@@ -1341,3 +1341,100 @@ pointer moves on or the modifier is let go. Only in the SDL window - the ANSI ba
 Size: part 1 half a day (the URL scan with tests, `Platform::OpenURL` per platform, the wrapped-row join); part 2 a day
 or two (selection model in absolute rows, drawing, the keys, word / line clicks, edge scroll, tests in the terminal
 screen tests + a `checks.py` check on the ANSI backend where it reports the mouse).
+
+## 24. Note - a terminal tab can keep the mouse from the app (not scheduled, hitlist #95)
+
+Filed 2026-12-14 (user, daily use with Claude Code in the right panel). A drag in a plain terminal tab selects (§23), in
+the `ai_agent` tab it doesn't: Claude Code turns mouse reporting on (`?1000h` / `?1002h` / `?1003h` / `?1006h`), so
+`TerminalView::OnMouseEvent` sends the press to the app (`ForwardMouseToApp`) and no selection starts. `Shift`+drag
+works today (the xterm override), but selecting the agent's text is the common case in that tab, not the exception.
+
+**A per-tab setting in the terminal section, e.g. `mouse_to_app: yes | no`** (default `yes` - today's behaviour). With
+`no` the view never forwards presses / motion / the wheel to the app: drag, double and triple click select, the wheel
+scrolls the scrollback, as with no app running. `Shift` then has nothing to override (or flips it: `Shift`+click goes to
+the app - decide when building). The shipped `ai_agent:` section sets `no`, so `config: ai_agent` tabs select out of the
+box. Read from `controller.Settings()` (the tab's resolved section), as `keymap` is - never by section name.
+
+Cost: the app's own mouse use is gone in that tab (clicking in its UI, its own wheel scrolling). Alt-screen apps (vim,
+less) in such a tab lose the mouse too - acceptable for an agent tab; a plain terminal keeps the default.
+
+**Checked 2026-12-14** (Claude Code 2.1.347 started in a pty, startup bytes recorded, nothing typed):
+- Claude Code picks its renderer from `TERM_PROGRAM`. With `TERM_PROGRAM=ghostty` it goes full screen: alt screen
+  (`?1049h`) and mouse reporting (`?1000h` `?1002h` `?1003h` `?1006h`). Without it (`TERM=xterm-256color`, no
+  `TERM_PROGRAM`) it asks for no mouse at all, and a drag in our tab would select as in any shell.
+- The editor's tab gets `TERM_PROGRAM=ghostty` when the editor itself was started from Ghostty: `UnixPty` sets only `TERM`
+  and the rest of the environment is inherited. So the tab claims to be Ghostty, which it isn't.
+- In Ghostty the highlight is **Claude Code's own** selection, drawn by the app from the mouse reports. In our tab the
+  same thing fails because of a routing bug from #90: a plain left press forwarded to the app still makes
+  `TerminalView::KeepsDragAfterPress` true, so `RootView` gives the drag to `TerminalView::OnMouseDrag`, which
+  treats it as our selection and never forwards it. The app gets the press and never sees the motion or the
+  release. That breaks every app that reports the mouse (vim's drag in visual mode too), not just Claude Code.
+
+What follows from it:
+1. Fix the routing (a bug, needed whatever else is done): a press that went to the app makes its drag go to the app,
+   motion and release, even outside the view.
+2. The tab's environment: set `TERM_PROGRAM` to our own name (and drop the host terminal's `GHOSTTY_*`, `TERMINFO`,
+   `TERM_PROGRAM_VERSION`) so an app never thinks it is in the terminal that started the editor. Claude Code then uses
+   its plain renderer, and our selection works with no setting.
+3. `mouse_to_app: no` still makes sense for a tab whose app does ask for the mouse, but it is less urgent after 1 and 2.
+
+Size: an hour or two - the setting, the guard in `OnMouseEvent`, the shipped default, a `checks.py` check with a fake
+app that turns mouse reporting on.
+
+## 25. Note - `.cfg enable`: turn features on from ready-made snippets; `.restart` (not scheduled, hitlist #96, #97)
+
+Filed 2026-12-14 (user: starting up on Linux, the Claude panel wasn't on, and turning it on meant finding the
+commented-out block in the shipped `config.yml` and copying it over by hand).
+
+**The command:** `.cfg [--user | --project] enable [<name>]`, `.cfg [--user | --project] disable <name>`.
+- `.cfg enable` with no name lists: each snippet's name (file name without `.yml`), its description (the first line
+  `# desc: <text>`), the levels it is allowed at, and where it is already enabled (user / project - from the fences,
+  below).
+- `--user` or `--project` is required to write, as for `set`; there is no write to the system config.
+
+**Snippets:** one `.yml` file per feature, in `Assets/Resources/ConfigSnippets/` and the user's `snippets/` (a user's
+own wins by name). Never a project's - they are written into config. Each one sets what the feature needs and lists
+its other options commented out at their defaults (`# promote_target: yes`), so the file is the feature's
+documentation. Header lines:
+- `# desc: <one line>` - what `enable` lists.
+- `# level: user` (or `user, project`, the default) - where it may be written. A snippet with keys that
+  `ProjectConfigPolicy` strips (`bootstrap`, `main.ai_integration`, ...) is `user` only; `enable --project` refuses it
+  up front and says why, rather than writing what the policy then drops without a word.
+
+The first snippet: `agent-panel` (user): `main.layout`, `panel_right.tabs` with a `Claude` tab (`config: ai_agent`),
+`ai_agent.bootstrap: [ "claude" ]`, the rest of `ai_agent` commented out. The commented-out block in the shipped
+`config.yml` becomes one line: `# .cfg --user enable agent-panel`.
+
+**Writing (text, never through yaml-cpp - comments are kept):** a snippet is whole top-level sections, each placed on
+its own:
+- The section isn't in the target file: the snippet's text for it is appended as is, comments included, fenced:
+  `# >>> enable: agent-panel` ... `# <<< enable: agent-panel`.
+- The section is there (a user's own `ai_agent:`): only the keys it lacks are inserted at the end of that section (the
+  insert `ConfigFilePatcher` already does for `set`); keys already set are left as they are and named in the reply.
+- As for `set`: the result is parsed again and must equal the file plus what was meant, or nothing is written.
+
+**Disable:** shows what it will take out and asks, then removes the fenced text and the keys it inserted into
+existing sections (`ConfigFilePatcher::RemoveScalar`). A hand edit inside a fence goes with it - accepted (user): the
+user who edited it knows.
+
+**Depends on open-bugs #28** (a user / project list overwrites the default list by position): a snippet that adds a
+tab to `panel.tabs` would overwrite the default's first one. #28 is fixed first.
+
+**A test keeps the snippets honest:** every commented `# key: value` in a shipped snippet parses and equals the shipped
+default in `config.yml`.
+
+**Takes effect:** panel tabs and the layout are read at startup, so `enable` says "restart" as `set` does - and
+offers `.restart` (below). Applying it live (through `PanelHost`) can come later.
+
+### `.restart` (hitlist #97)
+
+Quit as `.q` does - unsaved buffers asked about, the session saved - then start the same executable again with the
+same arguments, so the session brings the files, tabs and layout back under the new config. Through the platform layer
+(`Platform::RelaunchSelf`): on Unix start the new process and exit (not `execv` in place - the SDL window, the ptys and
+the other descriptors would have to be closed first); Windows `CreateProcess`. On macOS start the bundle's own binary,
+so it stays the same app. A terminal tab running a command (`IsForegroundJobRunning`) is named in a question first -
+the shells end, the tabs come back with new shells. `--unit-test` / the checks: a `checks.py` check that `.restart`
+brings the same files back.
+
+Size: `enable` / `disable` / the listing a day or two (the per-section placement, fences, the policy check, tests
+over the text); the snippet test an hour; `.restart` half a day.

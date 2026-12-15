@@ -1373,10 +1373,15 @@ less) in such a tab lose the mouse too - acceptable for an agent tab; a plain te
 What follows from it:
 1. Fix the routing (a bug, needed whatever else is done): a press that went to the app makes its drag go to the app,
    motion and release, even outside the view.
-2. The tab's environment: set `TERM_PROGRAM` to our own name (and drop the host terminal's `GHOSTTY_*`, `TERMINFO`,
-   `TERM_PROGRAM_VERSION`) so an app never thinks it is in the terminal that started the editor. Claude Code then uses
-   its plain renderer, and our selection works with no setting.
-3. `mouse_to_app: no` still makes sense for a tab whose app does ask for the mouse, but it is less urgent after 1 and 2.
+2. The tab's environment: the host terminal's variables (`TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `GHOSTTY_*`,
+   `TERMINFO`) are dropped, so a tab behaves the same however the editor was started.
+3. `mouse_to_app: no` for a tab whose app asks for the mouse when the tab should keep it.
+
+**Revised 2026-12-14 (after §26):** don't push Claude Code into its plain mode - there it lays its text out with real
+line breaks, so a long path always copies broken (a terminal can't join what the app broke). Its full-screen mode
+copies the logical text itself (OSC 52), as in Ghostty. Which mode an app runs in is the tab's choice, not a Claude Code
+rule in the editor: the tab's section gets `env:` (variables for its shell) and `mouse_to_app`, both explained in the
+shipped `config.yml`'s comments, so each terminal tab picks what its app needs. See §26.
 
 Size: an hour or two - the setting, the guard in `OnMouseEvent`, the shipped default, a `checks.py` check with a fake
 app that turns mouse reporting on.
@@ -1438,3 +1443,42 @@ brings the same files back.
 
 Size: `enable` / `disable` / the listing a day or two (the per-section placement, fences, the policy check, tests
 over the text); the snippet test an hour; `.restart` half a day.
+
+## 26. Note - a terminal app's own copy; the line being typed wraps (not scheduled, hitlist #98, #99)
+
+Filed 2026-12-14 (user, daily use: copying a long path from the Claude tab gave two lines, broken where Claude Code
+had wrapped it; the same copy in Ghostty gives one).
+
+**Why it breaks:** our selection joins rows only where the terminal wrapped them itself (gvt's soft-wrap flag, #90).
+Claude Code doesn't let the terminal wrap: in its plain mode it lays text out for the width and sends real line breaks;
+in full screen it places every row with cursor moves. To any terminal those are separate lines. In full screen Claude
+Code selects with the mouse itself and puts the logical text on the clipboard with OSC 52 - that is how Ghostty gets it
+right. In our tab that path is cut twice: the drag never reaches the app (open-bugs #44), and **OSC 52 is dropped** -
+gvt parses it, `TerminalScreen::OnClipboardWrite` passes it to its host, but `TerminalController` doesn't implement it.
+Checked 2026-12-14: copying a soft-wrapped line from a plain shell tab, and from the editor with `editorview.wrap` on,
+both come out whole - the gap is only an app that wraps for itself.
+
+**What is needed (#98):**
+- OSC 52 set -> the OS pasteboard, through `ClipBoard` as every copy (E.18); the `c` / `p` / empty selection param
+  all mean the clipboard; a size cap; queries stay unanswered (clipboard reads are not offered). Test over the
+  external round-trip, as E.18 says.
+- open-bugs #44 fixed (the drag reaches the app).
+- The tab's section: `env:` - variables set for its shell (e.g. what puts an app in full screen); with `mouse_to_app`
+  (§24) explained in the shipped `config.yml`'s comments on the terminal section: when an app does its own selection
+  and copy, leave the mouse to it; when the tab should select, keep it. Per tab and per app - nothing Claude-specific
+  in the code. The host terminal's variables are dropped (§24 point 2), then `env:` applies.
+- Whether Claude Code has its own switch for full screen (the binary names `CLAUDE_CODE_DISABLE_MOUSE_CLICKS` and a
+  `"fullscreen"` setting) - check, and name it in the `ai_agent` comments if there is one.
+
+Full screen's cost in our tab, for those comments: the conversation is on the alternate screen, so our scrollback
+never has it (`.co` / `.ob` read nothing), our selection covers only what is shown, the wheel goes to the app.
+
+**The line being typed doesn't wrap (#99).** At a plain prompt the editor edits the line itself and sends it on Enter,
+so the grid has nothing to wrap: `TerminalView` draws prompt + input on the bottom row with one `DrawStringAt`
+(`TerminalView.cpp`, the shell-mode bottom row), and what is wider than the panel runs off the right edge, caret too.
+After Enter the shell's echo lands in the grid and wraps. Fix: draw prompt + input over as many bottom rows as it needs
+(the history moves up), the caret on its row and column, the rows recorded as wrapped (`drawnWrapped`) so a selection
+over them joins. Up / Down in a wrapped input line keep their history meaning. Tests on the row / column arithmetic,
+a `checks.py` check pasting a long line into a narrow panel.
+
+Size: #98 half a day + the setting; #99 half a day.

@@ -1510,7 +1510,30 @@ visual (tab-expanded) column of the text line. The wrap knowledge is only in `Wr
 - Tests on the row arithmetic (pure: lines + width -> the caret's position after Up / Down), the screenshot's case
   among them; a `checks.py` check with a narrow window.
 
-Open (user's call, later): Page Up / Down by drawn rows too, and Home / End to the row's start / end first (VS Code)
-or the line's.
+**The navigation model (checked 2026-12-18).** The two styles are still wired: `editorview.pgupdown_content_first`
+(shipped `yes`) makes `Document::Begin` pick `VerticalNavigationCLion`, else `VerticalNavigationVSCode`. Every vertical
+move in `Document` goes through the model (`OnActionLineUp` / `Down`, `PageUp` / `Down`, `MoveCursorByLines` for the
+wheel, the selection steps). But:
+- They differ only in Page Up / Down: both send a one-line step to the base class, and `VerticalNavigationVSCode` is a
+  pure pass-through - the *base* class is the VS Code style (cursor first; its comment says so), `CLion` overrides the
+  page steps (content first). The header's TODO still reads as if the split were to come.
+- Only the CLion style is tested (`test_vnav`); the VS Code style isn't.
+- Home / End, top / bottom of the view and the rest live in `Document`, not the model - so a style can't change them
+  today.
+- The model knows nothing of wrap: it moves `idxActiveLine` / `viewTopLine` in lines and
+  `DocumentViewState::ScrollActiveRowIntoView` corrects the scroll afterwards.
+- `EditorView` reads `pgupdown_content_first` into its own `bUseCLionPageNav` and never uses it (dead).
+- `TreeView`, `ListSelectionModal` (and `TreeSelectionModal`) use `VerticalNavigationCLion` too - the model is shared
+  with the UI toolkit, so whatever it learns about rows must stay generic.
 
-Size: half a day to a day.
+**So the fix belongs in the model, as the user intended:** the model steps *rows*, from a row source it is given (plain
+data / a callback: how many rows item *i* has, and a row's start / length - one row per item when nothing wraps, which
+is all the tree and the lists ever give it); `Document` builds that source from `WrapProjection`. The step, the wanted
+column within the row and the scrolling by rows are then the model's, once, and a style differs only where it should:
+Page Up / Down (content first or cursor first, in rows), and - moved into the model - Home / End (row first, then the
+line - VS Code; or the line). `pgupdown_content_first` becomes a style name (`navigation: clion | vscode`, the old key
+still read). Tests for both styles, wrap on and off.
+
+Open (user's call): what the CLion style does with Home / End on a wrapped line (CLion: row first, as VS Code).
+
+Size: a day (the step + the model's row source); Home / End into the model half a day more.

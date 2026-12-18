@@ -1542,3 +1542,20 @@ still read). Tests for both styles, wrap on and off.
 - Both set the wanted column (Home at column 0 clears it, as today). Shift+Home / End select over the same stops.
 
 Size: a day (the step + the model's row source); Home / End into the model half a day more.
+
+## 28. Note - Left / Right cross the line break (not scheduled, hitlist #101)
+
+Filed 2026-12-18 (user). Left at column 0 should go to the end of the line above; Right at a line's end to the start of
+the line below - as every editor does. Today both stop: `Document::OnActionStepLeft` / `StepRight` clamp `position.x`
+to `[0, Length()]`.
+
+The word steps already cross (`OnActionWordLeft` at column 0 steps up through `verticalNavigationViewModel` and goes
+to the line's end) - the char steps do the same: up / down through the navigation model (so the view scrolls as for
+Up / Down, and #100's row work comes with it), then column = the line's end / 0, the wanted column captured. Nothing
+at the first line's start / the last line's end. Shift+Left / Right select across the break (the selection takes the
+line break, as a drag over it does). With wrap on nothing extra: a step inside a wrapped line is already a char step.
+
+Tests: both edges, the buffer's first / last line, a step that scrolls the view, Shift selecting over the break and
+copying it.
+
+Size: an hour or two.

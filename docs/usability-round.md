@@ -1534,6 +1534,11 @@ Page Up / Down (content first or cursor first, in rows), and - moved into the mo
 line - VS Code; or the line). `pgupdown_content_first` becomes a style name (`navigation: clion | vscode`, the old key
 still read). Tests for both styles, wrap on and off.
 
-Open (user's call): what the CLion style does with Home / End on a wrapped line (CLion: row first, as VS Code).
+**Home / End (decided 2026-12-18, user - a long-standing wish, part of #100).** Today Home always goes to column 0
+(`Document::OnActionLineHome`) and End to the line's end. Into the model, the same in both styles:
+- Home: to the first non-blank character; pressed again there, to column 0 (and back - it toggles). With wrap on, on a
+  continuation row: the row's start first, then the line rule.
+- End: with wrap on, the row's end first, then the line's end; without wrap, the line's end as today.
+- Both set the wanted column (Home at column 0 clears it, as today). Shift+Home / End select over the same stops.
 
 Size: a day (the step + the model's row source); Home / End into the model half a day more.

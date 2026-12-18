@@ -1482,3 +1482,35 @@ over them joins. Up / Down in a wrapped input line keep their history meaning. T
 a `checks.py` check pasting a long line into a narrow panel.
 
 Size: #98 half a day + the setting; #99 half a day.
+
+## 27. Note - Up / Down move one drawn row when lines wrap (not scheduled, hitlist #100)
+
+Filed 2026-12-18 (user, `screenshots/Cursor_Movement_WrappedLine.png` - the green marker is where the caret lands).
+
+With `editorview.wrap` on, Up / Down still move one *text* line and keep the wanted column as a column in that text
+line. Standing at column 5 of a short line below a line wrapped over three rows, Up lands on column 5 of the long
+line - its first row, three rows up. Expected (as VS Code, and every editor with soft wrap): one *drawn* row up, the
+caret at the same on-screen column, at the row's end when that row is shorter.
+
+**Where it is today:** `VerticalNavigationViewModel::OnNavigateUp` / `Down` step `idxActiveLine` by text lines (with
+the view's top / bottom line); `Document::CaptureWantedColumn` / `ApplyWantedColumn` keep `cursor.wantedColumn` as a
+visual (tab-expanded) column of the text line. The wrap knowledge is only in `WrapProjection` (`WrapLine`, the
+`WrapSegment`s per line, `TextToScreen` / `ScreenToText`), used by `EditorView` to draw and for clicks.
+
+**What is needed:**
+- With wrap on, a step moves from the caret's row (its `WrapSegment`) to the row above / below - inside the same text
+  line, or into the last / first row of the line before / after.
+- The wanted column is the on-screen column *within the row* (offset from the segment's start, a continuation row's
+  indent counted as drawn); landing on a shorter row snaps to its end; keeps across several steps (a short row in
+  between doesn't lose it), as `wantedColumn` does today.
+- From `WrapProjection`, not a second wrap computation (the segments for the lines involved; the line above the view
+  may need its segments though it isn't in the projected rows). Scrolling the view by rows, not lines, when the caret
+  leaves it.
+- Wrap off: unchanged.
+- Tests on the row arithmetic (pure: lines + width -> the caret's position after Up / Down), the screenshot's case
+  among them; a `checks.py` check with a narrow window.
+
+Open (user's call, later): Page Up / Down by drawn rows too, and Home / End to the row's start / end first (VS Code)
+or the line's.
+
+Size: half a day to a day.

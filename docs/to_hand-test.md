@@ -2,6 +2,20 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-21 - confirmations on the status line, #86 (`feature/status-messages`, not merged)
+
+- [ ] Cmd+S / `.s`: "Saved 'x'" after the file info on the status line, the `*` goes; nothing in the terminal; gone after ~4 s
+- [ ] `.rl`, `.fmf`, `.encoding utf-8`, `.line_endings unix`: their confirmation on the status line
+- [ ] an error (e.g. `.sa` into a folder that doesn't exist): in the console and on the status line
+- [ ] SDL window: the message disappears by itself (no key pressed, nothing else drawing)
+
+## 2026-12-21 - an app's own copy, #98 (`feature/terminal-osc52`, on top of `feature/terminal-mouse`, not merged)
+
+- [ ] `ai_agent:` with `env: { TERM_PROGRAM: ghostty }` - Claude Code full screen in the tab; select a long path with its
+      own drag, paste elsewhere: one line, whole
+- [ ] the status line says "Copied from the terminal (N characters)"
+- [ ] `env:` in a project's `.goatedit/config.yml` is ignored (logged as stripped)
+
 ## 2026-12-21 - terminal mouse + typed line (`feature/terminal-mouse`, not merged)
 
 - [ ] open-bugs #44: vim with `:set mouse=a` in a tab - drag selects in visual mode (the app gets the drag)

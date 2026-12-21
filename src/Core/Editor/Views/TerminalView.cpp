@@ -626,7 +626,8 @@ void TerminalView::DrawTerminal(DrawContext &dc) {
     auto inputLine = controller.GetInputLine();
     bool isLocalInput = !controller.DoesShellOwnLineEditing();
     // The prompt and what is typed after it, over as many bottom rows as they need (#99)
-    auto inputRows = isLocalInput ? LayoutInputRows(promptLen, (int)inputLine->Length(), controller.GetCursorXPos(),
+    // GetCursorXPos is the grid column (prompt included) - the layout wants the caret's place in the input
+    auto inputRows = isLocalInput ? LayoutInputRows(promptLen, (int)inputLine->Length(), controller.GetCursorXPos() - promptLen,
                                                     dc.GetRect().Width(), viewHeight)
                                   : InputRows{};
     int historyViewRows = viewHeight - inputRows.nRows;

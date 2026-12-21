@@ -2006,8 +2006,19 @@ def terminal_input_wrap(n):
     try:
         g.ready()
         g.send(alt('t'), 0.4)
+        g.type('echo short', wait=0.3)
+        at = g.screen.find('echo short')
+        n((at is not None) and ((g.screen.y, g.screen.x) == (at[0], at[1] + len('echo short'))),
+          f'a short line: the caret right after it ({(g.screen.y, g.screen.x)}, text at {at})')
+        g.send(ctrl('u'), 0.1)
+        for _ in range(len('echo short')):
+            g.send(b'\x7f', 0.01)
+        g.pump(0.3)
         line = 'echo STARTMARK' + '-' * 200 + 'ENDMARK'
         g.type(line, wait=0.3)
+        end_at = g.screen.find('ENDMARK')
+        n((end_at is not None) and ((g.screen.y, g.screen.x) == (end_at[0], end_at[1] + len('ENDMARK'))),
+          f'a wrapped line: the caret right after its end ({(g.screen.y, g.screen.x)}, ENDMARK at {end_at})')
         rows = g.screen.lines()
         start = next((i for i, text in enumerate(rows) if 'STARTMARK' in text), None)
         end = next((i for i, text in enumerate(rows) if 'ENDMARK' in text), None)

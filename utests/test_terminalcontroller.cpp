@@ -6,8 +6,10 @@
 #include "Core/Config/Config.h"
 #include "Core/Editor.h"
 #include "Core/ClipBoard.h"
+#include "Core/Base64.h"
 #include "Core/Plugins/PluginExecutor.h"
 #include "Core/Editor/Views/PanelView.h"
+#include "Core/Editor/Views/TerminalView.h"
 
 using namespace gedit;
 
@@ -38,6 +40,10 @@ DLL_EXPORT int test_terminalcontroller_ctrlc_local(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_paste(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_promote(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_focus(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_inputrows(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_osc52(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_replies_to_pty(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_commit_history(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_dotcommand(ITesting *t);
@@ -1313,5 +1319,137 @@ DLL_EXPORT int test_terminalcontroller_settled(ITesting *t) {
     TR_ASSERT(t, c.HasFocus());
     c.SetFocus(false);
     TR_ASSERT(t, !c.HasFocus());
+    return kTR_Pass;
+}
+
+// open-bugs #44: a drag in an app that reports the mouse (?1002 + SGR) is the app's - the press, every move (with the
+// button) and the release reach it, also past the view's edge (clamped); our selection never starts
+DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t) {
+    TerminalView view(Rect(40, 10));
+    auto &c = view.GetController();
+    c.Resize(40, 10);
+    std::string sent;
+    CaptureInput(c, sent, true);
+    FeedPty(c, "\x1b[?1002;1006h");
+
+    auto event = [](MouseEvent::kMouseEventKind kind, int x, int y) {
+        MouseEvent mouseEvent;
+        mouseEvent.kind = kind;
+        mouseEvent.button = MouseEvent::kButtonLeft;
+        mouseEvent.x = x;
+        mouseEvent.y = y;
+        mouseEvent.clicks = 1;
+        return mouseEvent;
+    };
+    auto press = event(MouseEvent::kMouseEventKind_Press, 2, 3);
+    TR_ASSERT(t, view.OnMouseEvent(press));
+    TR_ASSERT(t, view.KeepsDragAfterPress(press));        // RootView hands it the drag
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Move, 5, 3));
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Move, 50, 20));    // outside: the last cell
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Release, 50, 20));
+    TR_ASSERT(t, sent == "\x1b[<0;3;4M\x1b[<32;6;4M\x1b[<32;40;10M\x1b[<0;40;10m");
+
+    // The app's drag is over: a later press the app doesn't take is ours again
+    FeedPty(c, "\x1b[?1002l");
+    sent.clear();
+    auto plain = event(MouseEvent::kMouseEventKind_Press, 2, 3);
+    view.OnMouseEvent(plain);
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Move, 5, 3));
+    TR_ASSERT(t, sent.empty());
+    return kTR_Pass;
+}
+
+// usability §24: 'mouse_to_app: no' - the app asks for the mouse, the tab keeps it: nothing is reported (the drag is our
+// selection - drawn rows needed to see it, checks.py terminal_mouse_kept)
+DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t) {
+    auto cfg = ConfigNode::FromString(
+        "terminal:\n"
+        "  mouse_to_app: yes\n"
+        "agent:\n"
+        "  inherit: terminal\n"
+        "  mouse_to_app: no\n");
+    TR_ASSERT(t, cfg.has_value());
+    TerminalView view(Rect(40, 10));
+    auto &c = view.GetController();
+    c.SetSettings(cfg->ResolveSection("agent"));
+    c.Resize(40, 10);
+    std::string sent;
+    CaptureInput(c, sent, true);
+    FeedPty(c, "line one\r\nline two\r\n\x1b[?1002;1006h");
+
+    MouseEvent press;
+    press.kind = MouseEvent::kMouseEventKind_Press;
+    press.button = MouseEvent::kButtonLeft;
+    press.x = 0;
+    press.y = 0;
+    press.clicks = 1;
+    view.OnMouseEvent(press);
+    TR_ASSERT(t, view.KeepsDragAfterPress(press));
+    auto move = press;
+    move.kind = MouseEvent::kMouseEventKind_Move;
+    move.x = 4;
+    view.OnMouseDrag(move);
+    TR_ASSERT(t, sent.empty());     // with 'yes' the press and the move are reported (mouse_appdrag)
+    return kTR_Pass;
+}
+
+// hitlist #99: the line typed at the prompt wraps at the view's width - rows needed, the caret's row and column
+DLL_EXPORT int test_terminalcontroller_inputrows(ITesting *t) {
+    using IR = TerminalView::InputRows;
+    // Fits: one row, the caret after the prompt + text
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 5, 5, 10, 20) == IR{1, 0, 7, 0}));
+    // Prompt 2 + 15 chars at width 10: two rows, the caret on the second
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 15, 15, 10, 20) == IR{2, 1, 7, 0}));
+    // The caret moved back into the first row
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 15, 3, 10, 20) == IR{2, 0, 5, 0}));
+    // Exactly full and the caret at the end: it goes to the start of a new row
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 8, 8, 10, 20) == IR{2, 1, 0, 0}));
+    // Exactly full, the caret inside: no empty row below
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 8, 4, 10, 20) == IR{1, 0, 6, 0}));
+    // Taller than the view: the last rows, the first one past the top
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 38, 38, 10, 3) == IR{3, 2, 0, 2}));
+    // Nothing typed
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(0, 0, 0, 10, 20) == IR{1, 0, 0, 0}));
+    return kTR_Pass;
+}
+
+// hitlist #98: an app's own copy (OSC 52 set) - the logical text it selected, decoded; 'c' / 'p' / no parameter is
+// the clipboard, a query or another selection is not, too much is dropped
+DLL_EXPORT int test_terminalcontroller_osc52(ITesting *t) {
+    TR_ASSERT(t, Base64::Decode("aGVsbG8=") == std::optional<std::string>("hello"));
+    TR_ASSERT(t, Base64::Decode("aGVsbG8") == std::optional<std::string>("hello"));
+    TR_ASSERT(t, Base64::Decode("4oCm") == std::optional<std::string>("\xe2\x80\xa6"));
+    TR_ASSERT(t, !Base64::Decode("a$==").has_value());
+    TR_ASSERT(t, !Base64::Decode("a").has_value());
+
+    TerminalController c;
+    c.Resize(40, 10);
+    std::string sent;
+    CaptureInput(c, sent, true);
+    std::vector<std::u32string> copied;
+    c.SetClipboardWriter([&copied](const std::u32string &text) { copied.push_back(text); });
+
+    // A path longer than the panel: one string, whatever the app drew. BEL and ST endings both
+    FeedPty(c, "\x1b]52;c;L1VzZXJzL2dvYXQvYS9sb25nL3BhdGgudHh0\x07");
+    FeedPty(c, "\x1b]52;;4oCmIGVsbGlwc2lz\x1b\\");
+    FeedPty(c, "\x1b]52;p;cA==\x07");
+    TR_ASSERT(t, copied.size() == 3);
+    TR_ASSERT(t, copied[0] == U"/Users/goat/a/long/path.txt");
+    TR_ASSERT(t, copied[1] == U"\u2026 ellipsis");
+    TR_ASSERT(t, copied[2] == U"p");
+
+    // Not the clipboard, a query, garbage, empty: nothing
+    FeedPty(c, "\x1b]52;s;eA==\x07");
+    FeedPty(c, "\x1b]52;0;eA==\x07");
+    FeedPty(c, "\x1b]52;c;?\x07");
+    FeedPty(c, "\x1b]52;c;!!!!\x07");
+    FeedPty(c, "\x1b]52;c;\x07");
+    TR_ASSERT(t, copied.size() == 3);
+    TR_ASSERT(t, sent.empty());     // nothing is answered
+
+    // Over the cap: dropped whole
+    std::string big((TerminalController::kMaxAppCopyBytes / 3 + 2) * 4, 'Q');
+    FeedPty(c, "\x1b]52;c;" + big + "\x07");
+    TR_ASSERT(t, copied.size() == 3);
     return kTR_Pass;
 }

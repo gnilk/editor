@@ -60,6 +60,18 @@ namespace gedit {
                                                           const std::function<bool(const std::string &)> &isFile);
         // The keymap's 'mouse:' binding for a left click with these modifiers is OpenPlaceAtClick
         static bool IsOpenPlaceClick(const std::string &keymapName, const MouseEvent &mouseEvent);
+
+        // The line being typed at the prompt, wrapped at the view's width (hitlist #99): prompt + input from column 0 of
+        // the first of 'nRows' bottom rows, the caret at (caretRow, caretCol) of them. A caret just past a full row is on
+        // the next one. At most 'maxRows' rows - the first ones go past the top.
+        struct InputRows {
+            int nRows = 1;
+            int caretRow = 0;
+            int caretCol = 0;
+            int skippedRows = 0;    // rows of it past the top of the view (the prompt's among them)
+            bool operator==(const InputRows &other) const = default;
+        };
+        static InputRows LayoutInputRows(int promptLen, int inputLen, int caretX, int width, int maxRows);
         // The I-beam: what is under the pointer is text
         std::optional<kPointerShape> PointerShapeAt(int x, int y) override {
             return viewRect.PointInRect(x, y) ? std::optional(kPointerShape::kText) : std::nullopt;
@@ -87,6 +99,7 @@ namespace gedit {
         // The file 'path' names, as the shell in this terminal sees it, else as the last build does; empty when none has it
         std::string ResolveClickedPath(const std::string &path);
         bool ForwardMouseToApp(const MouseEvent &mouseEvent);
+        void ForwardDragToApp(const MouseEvent &mouseEvent);
         // A move with a modifier held and no button: underline what a click with it would open, if it opens anything
         void UnderlineAtPointer(const MouseEvent &mouseEvent);
         bool IsClickablePath(const std::string &path);
@@ -129,6 +142,9 @@ namespace gedit {
 
         // The cell of the last press, view relative - read by OpenPlaceAtClick
         std::optional<Point> pressedCell;
+        // The button of a press that went to the app (it reports the mouse): its drag is the app's - the moves and the
+        // release go to it, not to our selection (open-bugs #44). kButtonNone: no such drag
+        int appDragButton = MouseEvent::kButtonNone;
         // Under the pointer while the open-modifier is held; the paths looked up meanwhile (a file or not), so a move along a
         // word doesn't ask the file system again
         std::vector<UnderlineSpan> underlined;

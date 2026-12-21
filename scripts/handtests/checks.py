@@ -1905,6 +1905,162 @@ def drag_select(n):
         g.kill()
 
 
+@check('open-bugs #44 A drag in a terminal app that reports the mouse reaches the app: press, moves, release')
+def terminal_app_drag(n):
+    sb, work = sandbox('terminal_app_drag')
+    log = os.path.join(work, 'mouse.log')
+    # The app: mouse reporting on (?1002 button-event + SGR), raw, records what it reads until a release comes
+    write(os.path.join(work, 'mouseapp.py'), (
+        'import os, sys, termios, tty\n'
+        'fd = sys.stdin.fileno()\n'
+        'old = termios.tcgetattr(fd)\n'
+        'tty.setraw(fd)\n'
+        'sys.stdout.write("\\x1b[?1002h\\x1b[?1006hMOUSEAPP READY\\r\\n"); sys.stdout.flush()\n'
+        'got = b""\n'
+        'try:\n'
+        '    while not got.endswith(b"m"):\n'
+        '        got += os.read(fd, 64)\n'
+        'finally:\n'
+        '    sys.stdout.write("\\x1b[?1002l\\x1b[?1006l"); sys.stdout.flush()\n'
+        '    termios.tcsetattr(fd, termios.TCSADRAIN, old)\n'
+        f'open({log!r}, "wb").write(got)\n'))
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('python3 mouseapp.py', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_text('MOUSEAPP READY', 4), 'the app runs, mouse reporting on')
+        at = g.screen.find('MOUSEAPP READY')
+        if at is None:
+            return
+        r, c = at
+        g.send(sgr_mouse('press', c + 2, r), 0.3)
+        g.send(sgr_mouse('move', c + 5, r), 0.2)
+        g.send(sgr_mouse('move', c + 8, r), 0.2)
+        g.send(sgr_mouse('release', c + 8, r), 0.6)
+        got = open(log, 'rb').read().decode('latin-1') if os.path.exists(log) else ''
+        kinds = re.findall(r'\x1b\[<(\d+);\d+;\d+([Mm])', got)
+        n(kinds[:1] == [('0', 'M')] and ('32', 'M') in kinds and kinds[-1:] == [('0', 'm')],
+          f'the app got the press, the moves (32) and the release: {kinds}')
+        n(selected_rows(g) == [], f'no selection of ours ({selected_rows(g)})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
+@check('#95 mouse_to_app: no - the app asks for the mouse, the tab keeps it: a drag selects, nothing reaches the app; no TERM_PROGRAM')
+def terminal_mouse_kept(n):
+    sb, work = sandbox('terminal_mouse_kept')
+    user_config(sb, 'terminal:\n  mouse_to_app: no\n')
+    log = os.path.join(work, 'mouse.log')
+    # Mouse reporting on, raw; prints two lines to select, records what it reads for 3 s
+    write(os.path.join(work, 'mouseapp.py'), (
+        'import os, sys, termios, tty, select, time\n'
+        'fd = sys.stdin.fileno()\n'
+        'old = termios.tcgetattr(fd)\n'
+        'tty.setraw(fd)\n'
+        'sys.stdout.write("\\x1b[?1002h\\x1b[?1006hfirst words here\\r\\nsecond words here\\r\\n"); sys.stdout.flush()\n'
+        'got = b""\n'
+        'end = time.time() + 3\n'
+        'while time.time() < end:\n'
+        '    if select.select([fd], [], [], 0.1)[0]:\n'
+        '        got += os.read(fd, 64)\n'
+        'sys.stdout.write("\\x1b[?1002l\\x1b[?1006l"); sys.stdout.flush()\n'
+        'termios.tcsetattr(fd, termios.TCSADRAIN, old)\n'
+        f'open({log!r}, "wb").write(got)\n'))
+    # As if started from Ghostty - the tab must not pass it on
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False, env={'TERM_PROGRAM': 'ghostty', 'GHOSTTY_BIN_DIR': '/x'})
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('echo "tp:[$TERM_PROGRAM$GHOSTTY_BIN_DIR]"', wait=0.1)
+        g.send(ENTER, 0.5)
+        n(g.wait_text('tp:[]', 3), 'the editor started from Ghostty: the tab has no TERM_PROGRAM / GHOSTTY_*')
+        g.type('python3 mouseapp.py', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_text('second words here', 4), 'the app runs, mouse reporting on')
+        start = g.screen.find('first words')
+        end = g.screen.find('second words')
+        if (start is None) or (end is None):
+            return
+        (r0, c0), (r1, c1) = start, end
+        g.send(sgr_mouse('press', c0 + 2, r0), 0.3)
+        g.send(sgr_mouse('move', c0 + 4, r0), 0.2)
+        g.send(sgr_mouse('move', c1 + 6, r1), 0.2)
+        g.send(sgr_mouse('release', c1 + 6, r1), 0.4)
+        rows = selected_rows(g)
+        n(rows == [r0, r1], f'the drag selects both rows ({rows}, want {[r0, r1]})')
+        g.wait_for(lambda g: os.path.exists(log), 5)
+        got = open(log, 'rb').read() if os.path.exists(log) else b'(no log)'
+        n(got == b'', f'the app got nothing ({got!r})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
+@check('#99 The line typed at the prompt wraps at the panel\'s width; Enter runs it whole')
+def terminal_input_wrap(n):
+    sb, work = sandbox('terminal_input_wrap')
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('echo short', wait=0.3)
+        at = g.screen.find('echo short')
+        n((at is not None) and ((g.screen.y, g.screen.x) == (at[0], at[1] + len('echo short'))),
+          f'a short line: the caret right after it ({(g.screen.y, g.screen.x)}, text at {at})')
+        g.send(ctrl('u'), 0.1)
+        for _ in range(len('echo short')):
+            g.send(b'\x7f', 0.01)
+        g.pump(0.3)
+        line = 'echo STARTMARK' + '-' * 200 + 'ENDMARK'
+        g.type(line, wait=0.3)
+        end_at = g.screen.find('ENDMARK')
+        n((end_at is not None) and ((g.screen.y, g.screen.x) == (end_at[0], end_at[1] + len('ENDMARK'))),
+          f'a wrapped line: the caret right after its end ({(g.screen.y, g.screen.x)}, ENDMARK at {end_at})')
+        rows = g.screen.lines()
+        start = next((i for i, text in enumerate(rows) if 'STARTMARK' in text), None)
+        end = next((i for i, text in enumerate(rows) if 'ENDMARK' in text), None)
+        n((start is not None) and (end is not None) and (end > start),
+          f'the start and the end are both shown, the end on a later row (rows {start}, {end})')
+        g.send(ENTER, 0.5)
+        n(g.wait_for(lambda g: sum(text.count('ENDMARK') for text in g.screen.lines()) >= 2, 3),
+          'Enter runs it: the echo prints it')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
+@check('#98 An app\'s own copy (OSC 52) reaches the clipboard whole; a tab\'s env: is set for its shell')
+def terminal_app_copy(n):
+    sb, work = sandbox('terminal_app_copy')
+    user_config(sb, 'terminal:\n  env:\n    GOAT_TAB_ENV: from-the-tab\n')
+    longpath = '/Users/goat/' + '/'.join(['folder%02d' % i for i in range(20)]) + '/file.txt'
+    write(os.path.join(work, 'copyapp.py'),
+          'import base64, sys\n'
+          f'sys.stdout.write("\\x1b]52;c;" + base64.b64encode({longpath!r}.encode()).decode() + "\\x07COPYAPP DONE\\n")\n')
+
+    def copied():
+        found = re.findall(rb'\x1b\]52;c;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)', bytes(g.raw))
+        return base64.b64decode(found[-1]).decode('utf-8') if found else None
+
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('echo "env:[$GOAT_TAB_ENV]"', wait=0.1)
+        g.send(ENTER, 0.5)
+        n(g.wait_text('env:[from-the-tab]', 3), "the tab's env: is set in its shell")
+        g.type('python3 copyapp.py', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_text('COPYAPP DONE', 3), 'the app ran')
+        n(g.wait_for(lambda g: copied() == longpath, 3), f'its copy is on the clipboard, whole ({(copied() or "")[:40]}...)')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

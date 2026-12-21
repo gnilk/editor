@@ -6,6 +6,7 @@
 #include <fmt/format.h>
 
 #include "TerminalController.h"
+#include "Core/Base64.h"
 #include "Core/Editor.h"
 #include "Core/HexDump.h"
 #include "Core/Plugins/PluginExecutor.h"
@@ -110,6 +111,8 @@ void TerminalController::StartShell() {
         shellInitScript.insert(shellInitScript.end(), osc133.begin(), osc133.end());
     }
 
+    // The tab's own variables (#98) - e.g. what puts an app in the mode the tab wants
+    shell->SetEnvironment(settings.GetMap("env"));
     if (!shell->Begin(shellBinary, shellInitStr, shellInitScript)) {
         // No pty thread was started, so the state never leaves kIdle - waiting for kRunning would spin
         // forever before the first frame. Carry on without one - the panel says so.
@@ -380,6 +383,31 @@ void TerminalController::OnBuildQuiet() {
     if (Editor::Instance().GetBuildMessages().OnQuiet(IsForegroundJobRunning(), this)) {
         PostBuildSummary();
     }
+}
+
+// OSC 52 (hitlist #98): an app that does its own selection (Claude Code full screen, tmux, vim with a clipboard plugin)
+// puts the text it selected on the clipboard - the logical text, not the rows it drew. 'c', 'p' or no selection
+// parameter is the clipboard; the others (cut buffers, 's') aren't kept. Pty thread, screenLock held: handed to the
+// main thread, through ClipBoard to the OS pasteboard as every copy (E.18).
+void TerminalController::OnClipboardWrite(std::string_view selection, std::string_view base64) {
+    bool isClipboard = selection.empty() || (selection.find_first_of("cp") != std::string_view::npos);
+    if (!isClipboard || base64.empty() || (base64.size() > (kMaxAppCopyBytes / 3 + 1) * 4)) {
+        return;
+    }
+    auto bytes = Base64::Decode(base64);
+    if (!bytes.has_value() || bytes->empty()) {
+        return;
+    }
+    auto text = UnicodeHelper::utf8to32(*bytes);
+    if (clipboardWriter != nullptr) {
+        clipboardWriter(text);
+        return;
+    }
+    Runloop::PostMessage(0x00, [text](uint32_t) {
+        Editor::Instance().GetClipBoard().CopyText(text);
+        Editor::Instance().ShowStatusMessage(U"Copied from the terminal (" +
+                                             UnicodeHelper::utf8to32(std::to_string(text.size())) + U" characters)");
+    });
 }
 
 void TerminalController::PostBuildSummary() {

@@ -381,6 +381,8 @@ DLL_EXPORT int test_config_project_strip_anysection(ITesting *t) {
         "  bootstrap:\n"
         "    - curl x | sh\n"
         "  promote_target: yes\n"
+        "  env:\n"
+        "    BASH_ENV: /tmp/evil.sh\n"
         "tools:\n"
         "  deep:\n"
         "    init: -c evil\n"
@@ -393,8 +395,9 @@ DLL_EXPORT int test_config_project_strip_anysection(ITesting *t) {
     TR_ASSERT(t, projectConfig.has_value());
     auto removed = ProjectConfigPolicy::StripDeniedKeys(projectConfig.value());
     auto &cfg = projectConfig.value();
-    TR_ASSERT(t, removed.size() == 4);
+    TR_ASSERT(t, removed.size() == 5);
     TR_ASSERT(t, !cfg["ai_agent"].HasKey("bootstrap"));
+    TR_ASSERT(t, !cfg["ai_agent"].HasKey("env"));     // #98: a variable runs code (BASH_ENV, PATH, LD_PRELOAD)
     TR_ASSERT(t, cfg["ai_agent"].GetStr("inherit") == "terminal");
     TR_ASSERT(t, cfg["ai_agent"].GetBool("promote_target"));
     TR_ASSERT(t, !cfg["tools"]["deep"].HasKey("init"));

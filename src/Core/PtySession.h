@@ -16,8 +16,10 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gedit {
@@ -42,7 +44,37 @@ namespace gedit {
         // The platform's
         static Ref Create();
 
+        // A variable of the terminal the editor itself runs in (Ghostty, iTerm, kitty, tmux, ...) - dropped from a tab's
+        // shell, which runs in the editor's terminal, not that one: an app picks its way of drawing from them (Claude Code
+        // goes full screen for TERM_PROGRAM=ghostty), so a tab would act differently by how the editor was started
+        // (usability §24). What an app should see is the tab's to say (its section's env:, hitlist #98).
+        static bool IsHostTerminalVariable(std::string_view name) {
+            static constexpr std::string_view names[] = {
+                "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "TERMINFO", "LC_TERMINAL",
+                "LC_TERMINAL_VERSION", "VTE_VERSION", "WINDOWID", "TMUX", "TMUX_PANE", "STY", "WT_SESSION", "WT_PROFILE_ID",
+            };
+            static constexpr std::string_view prefixes[] = {
+                "GHOSTTY_", "ITERM_", "KITTY_", "WEZTERM_", "ALACRITTY_", "KONSOLE_",
+            };
+            for (auto known : names) {
+                if (name == known) {
+                    return true;
+                }
+            }
+            for (auto prefix : prefixes) {
+                if (name.starts_with(prefix)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         virtual ~PtySession() = default;
+
+        // Variables set for the shell, after the host terminal's are dropped - the tab's section's 'env:' (#98). Before Begin.
+        void SetEnvironment(std::map<std::string, std::string> newEnvironment) {
+            environment = std::move(newEnvironment);
+        }
 
         virtual bool Begin(const std::string &shell, const std::string &args, const std::vector<std::string> &initScript) = 0;
 
@@ -84,6 +116,7 @@ namespace gedit {
     protected:
         OutputDelegate onOutput = nullptr;
         ExitDelegate onExit = nullptr;
+        std::map<std::string, std::string> environment = {};
 
     private:
         std::atomic<State> state { State::kIdle };

@@ -24,6 +24,8 @@ extern "C" {
     DLL_EXPORT int test_process_shellclose_ignoreshup(ITesting *t);
     DLL_EXPORT int test_process_shellclose_output_on_hup(ITesting *t);
     DLL_EXPORT int test_process_shellclose_second_shell(ITesting *t);
+    DLL_EXPORT int test_process_shellenv(ITesting *t);
+    DLL_EXPORT int test_process_shelltabenv(ITesting *t);
 }
 
 // The embedded terminal's shell keeps delivering output after one of OUR children exits. A SIGCHLD handler
@@ -291,3 +293,82 @@ DLL_EXPORT int test_process_shellclose_second_shell(ITesting *t) {
     return kTR_Pass;
 }
 
+
+// usability §24: the tab's shell doesn't get the variables of the terminal the editor runs in - only a pty's TERM
+DLL_EXPORT int test_process_shellenv(ITesting *t) {
+    TR_ASSERT(t, PtySession::IsHostTerminalVariable("TERM_PROGRAM"));
+    TR_ASSERT(t, PtySession::IsHostTerminalVariable("GHOSTTY_RESOURCES_DIR"));
+    TR_ASSERT(t, PtySession::IsHostTerminalVariable("TMUX"));
+    TR_ASSERT(t, !PtySession::IsHostTerminalVariable("TERM"));
+    TR_ASSERT(t, !PtySession::IsHostTerminalVariable("TERM_PROGRAMS"));
+    TR_ASSERT(t, !PtySession::IsHostTerminalVariable("PATH"));
+
+    ::setenv("TERM_PROGRAM", "ghostty", 1);
+    ::setenv("GHOSTTY_BIN_DIR", "/nowhere", 1);
+    static UnixPty shell;
+    std::mutex lock;
+    std::string output;
+    shell.SetOutputDelegate([&lock, &output](const uint8_t *buffer, size_t length) {
+        std::lock_guard<std::mutex> guard(lock);
+        output.append(reinterpret_cast<const char *>(buffer), length);
+    });
+    bool isBegun = shell.Begin("/bin/sh", "-i", {});
+    ::unsetenv("TERM_PROGRAM");
+    ::unsetenv("GHOSTTY_BIN_DIR");
+    TR_ASSERT(t, isBegun);
+
+    std::u32string cmd = U"echo \"env:[$TERM_PROGRAM][$GHOSTTY_BIN_DIR][$TERM]\"\n";
+    shell.SendCmd(cmd);
+    bool isSeen = false;
+    auto tEnd = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!isSeen && (std::chrono::steady_clock::now() < tEnd)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::lock_guard<std::mutex> guard(lock);
+        isSeen = (output.find("env:[][][xterm-256color]") != std::string::npos);
+    }
+    std::u32string exitCmd = U"exit\n";
+    shell.SendCmd(exitCmd);
+    tEnd = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while ((shell.GetState() != PtySession::State::kTerminated) && (std::chrono::steady_clock::now() < tEnd)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    shell.SetOutputDelegate(nullptr);
+    TR_ASSERT(t, isSeen);
+    return kTR_Pass;
+}
+
+// hitlist #98: the tab's 'env:' is set for its shell - after the host terminal's variables are dropped, so a tab can
+// say TERM_PROGRAM itself
+DLL_EXPORT int test_process_shelltabenv(ITesting *t) {
+    ::setenv("TERM_PROGRAM", "Apple_Terminal", 1);
+    static UnixPty shell;
+    std::mutex lock;
+    std::string output;
+    shell.SetOutputDelegate([&lock, &output](const uint8_t *buffer, size_t length) {
+        std::lock_guard<std::mutex> guard(lock);
+        output.append(reinterpret_cast<const char *>(buffer), length);
+    });
+    shell.SetEnvironment({{"TERM_PROGRAM", "ghostty"}, {"GOAT_TAB", "agent tab"}});
+    bool isBegun = shell.Begin("/bin/sh", "-i", {});
+    ::unsetenv("TERM_PROGRAM");
+    TR_ASSERT(t, isBegun);
+
+    std::u32string cmd = U"echo \"tabenv:[$TERM_PROGRAM][$GOAT_TAB]\"\n";
+    shell.SendCmd(cmd);
+    bool isSeen = false;
+    auto tEnd = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!isSeen && (std::chrono::steady_clock::now() < tEnd)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::lock_guard<std::mutex> guard(lock);
+        isSeen = (output.find("tabenv:[ghostty][agent tab]") != std::string::npos);
+    }
+    std::u32string exitCmd = U"exit\n";
+    shell.SendCmd(exitCmd);
+    tEnd = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while ((shell.GetState() != PtySession::State::kTerminated) && (std::chrono::steady_clock::now() < tEnd)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    shell.SetOutputDelegate(nullptr);
+    TR_ASSERT(t, isSeen);
+    return kTR_Pass;
+}

@@ -14,6 +14,7 @@
 #include "Core/Workspace.h"
 #include "Core/RuntimeConfig.h"
 #include "Core/PathUtil.h"
+#include "Core/API/DocumentAPI.h"
 
 using namespace gedit;
 using namespace std::chrono_literals;
@@ -45,6 +46,7 @@ DLL_EXPORT int test_workspace_ignoredlisted(ITesting *t);
 DLL_EXPORT int test_workspace_ignoredopenfile(ITesting *t);
 DLL_EXPORT int test_workspace_ignoredmove(ITesting *t);
 DLL_EXPORT int test_workspace_ignoredmove_savedas(ITesting *t);
+DLL_EXPORT int test_workspace_saveas_fails(ITesting *t);
 DLL_EXPORT int test_workspace_movetwoflushes(ITesting *t);
 DLL_EXPORT int test_workspace_openstalefolder(ITesting *t);
 DLL_EXPORT int test_workspace_scannode_keepsopen(ITesting *t);
@@ -1336,6 +1338,41 @@ DLL_EXPORT int test_workspace_movetwoflushes(ITesting *t) {
     glue.RunPosted();
     TR_ASSERT(t, y->GetPath() == root / "a" / "y.txt");     // too late - stays, struck through
     TR_ASSERT(t, rootNode->FindNodeWithPath(root / "a" / "y.txt")->IsMissingOnDisk());
+
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// '.sa' to a folder that doesn't exist: the save fails and the document stays the file it was - before, it took the
+// new name anyway, the file was 'lost' in the editor and Ctrl+S failed too (linux-sdl3-checks.md, 2026-12-21)
+DLL_EXPORT int test_workspace_saveas_fails(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_saveas_fails");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root);
+
+    Workspace workspace;
+    TR_ASSERT(t, workspace.OpenFolder(root.string()));
+    auto rootNode = workspace.GetProjectRoots()[0]->GetRootNode();
+    auto node = workspace.NewDocumentWithFileRef(rootNode, root / "kept.txt");
+    auto document = node->GetDocument();
+    document->GetTextBuffer()->AddLineUTF8("first");
+    TR_ASSERT(t, node->SaveData());
+
+    document->GetTextBuffer()->AddLineUTF8("second");
+    DocumentAPI api(node);
+    auto badPath = root / "no" / "such" / "dir" / "x.txt";
+    TR_ASSERT(t, !api.SaveAs(badPath.string()));
+    TR_ASSERT(t, !fs::exists(badPath));
+    TR_ASSERT(t, node->GetNodePath() == root / "kept.txt");
+    TR_ASSERT(t, document->GetPath() == root / "kept.txt");
+
+    // The next save (Ctrl+S) writes the edit to the file it was
+    TR_ASSERT(t, node->SaveData());
+    std::ifstream savedFile(root / "kept.txt");
+    std::string text((std::istreambuf_iterator<char>(savedFile)), std::istreambuf_iterator<char>());
+    TR_ASSERT(t, text.find("second") != std::string::npos);
 
     fs::remove_all(root, ec);
     return kTR_Pass;

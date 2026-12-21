@@ -344,8 +344,9 @@ Docs live under `docs/`. Three are *active references* — check them before tou
   `python3 scripts/handtests/checks.py --exe cmake-build-debug/goatedit [check ...]`, `--list` for names. Prefer adding a
   check there over a hand step; the SDL backend's own keys and drawing still need the GUI.
 - **GUI verification (SDL3 build, real `:0` display):** launch `goatedit` from `cmake-build-debug` with
-  `DISPLAY=:0` **and `SDL_VIDEODRIVER=x11`** (the Linux desktop is Wayland: SDL3 opens a native Wayland window there,
-  which xdotool / xprop / xwd can't see - the `desktop_window` check runs both), record the PID, find the window with `xdotool search --pid <PID>`. **VERIFY THE WINDOW
+  `DISPLAY=:0` (the window is X11 by default - `sdl.video_driver`, `Core/Graphics/WindowingVideoDriver.h`; a native
+  Wayland window (`video_driver: wayland`) can't be seen by xdotool / xprop / xwd - the `desktop_window` check runs both;
+  Budgie exports `SDL_VIDEODRIVER=wayland` to every app, the setting decides over it), record the PID, find the window with `xdotool search --pid <PID>`. **VERIFY THE WINDOW
   IS YOURS BEFORE SENDING ANY INPUT** — `xdotool search --pid` is unreliable and can return another
   app's window. Confirm with `xprop -id <WID> _NET_WM_PID` (must equal your launched PID) and
   `xdotool getwindowname <WID>` (should be `gedit`) before any `key`/`type`. **Check the screen isn't locked

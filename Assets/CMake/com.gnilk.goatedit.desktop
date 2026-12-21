@@ -10,5 +10,6 @@ Icon=com.gnilk.goatedit
 Terminal=false
 Type=Application
 StartupNotify=false
+StartupWMClass=com.gnilk.goatedit
 Categories=Utility;TextEditor;
 X-Ubuntu-Gettext-Domain=goatedit

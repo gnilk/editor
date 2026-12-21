@@ -351,6 +351,20 @@ namespace gedit {
                 return SaveData();
             }
 
+            // Save under another path ('.sa'). Only a save that worked moves the node and its document there - a failed
+            // one (no such folder, no permission) leaves both the file they were, so the next save still works.
+            bool SaveDataAs(const std::filesystem::path &newPath) {
+                auto oldPath = pathName;
+                auto wasPathNameChanged = isPathNameChanged;
+                SetNodePath(newPath);
+                if (SaveData()) {
+                    return true;
+                }
+                SetNodePath(oldPath);
+                isPathNameChanged = wasPathNameChanged;
+                return false;
+            }
+
             bool SaveData() {
                 if (document == nullptr) {
                     return false;

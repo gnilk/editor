@@ -76,6 +76,20 @@ bool SDLScreen::Open() {
     SDL_SetHint(SDL_HINT_MAC_OPTION_AS_ALT, "only_left");
 #endif
 
+    // The identifier is the window's Wayland app_id and X11 WM_CLASS: the desktop matches it to the installed
+    // com.gnilk.goatedit.desktop for the task bar's icon and name. Unset, SDL used the binary's name ('goatedit'), which
+    // matches no .desktop file - the task bar guessed (an old icon, 2026-12-21). Must be set before SDL_Init().
+    SDL_SetAppMetadata("GoatEdit", nullptr, "com.gnilk.goatedit");
+
+    // Which desktop to open the window on (X11 or Wayland). Override priority: SDL_VIDEODRIVER, which the desktop may
+    // export for every app, would otherwise beat it - VideoDriverHint leaves a deliberate one (offscreen) alone.
+    auto videoDriverSetting = Config::Instance()["sdl"].GetStr("video_driver", "");
+    auto videoDriverHint = VideoDriverHint(videoDriverSetting, Platform::Name(), Platform::GetEnvOr("SDL_VIDEODRIVER", ""));
+    if (!videoDriverHint.empty()) {
+        logger->Debug("Video drivers to try (sdl.video_driver '%s'): %s", videoDriverSetting.c_str(), videoDriverHint.c_str());
+        SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, videoDriverHint.c_str(), SDL_HINT_OVERRIDE);
+    }
+
     // SDL3: SDL_INIT_HAPTIC was removed; SDL_INIT_EVENTS is implied by SDL_INIT_VIDEO
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         logger->Error("SDL_Init, %s", SDL_GetError());

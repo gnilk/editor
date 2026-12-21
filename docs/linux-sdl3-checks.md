@@ -26,27 +26,32 @@ printf 'all:\n\tcc -c broken.c -Wall\n' > Makefile
 
 ### SDL3 on Linux - the basics (#87)
 
-Your desktop is a **Wayland** session. SDL2 ran through XWayland; SDL3 prefers native Wayland. If something here is off,
-try it again with `SDL_VIDEODRIVER=x11 ./goatedit` - that says whether it is Wayland or SDL3 itself.
+Your desktop is a **Wayland** session. Since 12-21 (evening) the editor opens on **X11 (XWayland) by default**, the route
+SDL2 took - the window comes back where it was. `sdl: { video_driver: wayland }` in the user config tries native Wayland
+(the compositor places the window). The checks above the evening's change ran on native Wayland.
 
 Note, using: !, all ok,  -, partially (something is missing), +, partially, works but with quirks
+In case of '-' or '+' there is sometimes a 'Note:' before the next item - in case I had noticed something
 
 
-- [-] Starts: the window opens at the size / place it had (session), the app icon shows in the task bar / Alt+Tab
+- [!] Starts: the window opens at the size / place it had (session), the app icon shows in the task bar / Alt+Tab
     Size: Ok, Placement: Not ok, Icon in task-bar (old icon - macos has a newer icon - we should use it)
 - [!] Scaling: text is sharp and the size you are used to (compare with an SDL2 build if unsure); drag the window to
       another monitor if it has another scale - text keeps its size
-- [ ] `Alt` UI keys: `Alt+T` / `Alt+E` / `Alt+P`, `Alt+W` / `Alt+S` / `Alt+A` / `Alt+D` resize, `Alt+1..9` tabs
+- [!] `Alt` UI keys: `Alt+T` / `Alt+E` / `Alt+P`, `Alt+W` / `Alt+S` / `Alt+A` / `Alt+D` resize, `Alt+1..9` tabs
 - [ ] `Ctrl` keys: `Ctrl+S`, `Ctrl+Z`, `Ctrl+F`, `Ctrl+E`, `Ctrl+T`; `Ctrl+Shift+T` / `W`
-- [ ] Clipboard both ways: copy in the editor, paste in another app; copy in a browser, `Ctrl+V` in the editor; the
+- [!] Clipboard both ways: copy in the editor, paste in another app; copy in a browser, `Ctrl+V` in the editor; the
       same in the terminal panel (`Ctrl+Shift+C` / `Ctrl+Shift+V`); a multi-line selection keeps its lines
-- [ ] Typing: `å ä ö`, `{ } [ ]` (US and Swedish layouts if you switch), a dead key (`´` then `e`); with IBus active,
+
+- [!] Typing: `å ä ö`, `{ } [ ]` (US and Swedish layouts if you switch), a dead key (`´` then `e`); with IBus active,
       the composition doesn't put stray characters in the text
-- [ ] Mouse: click, drag-select, wheel scroll (smooth, not too fast/slow), splitter drags, the pointer changes over a
+
+
+- [!] Mouse: click, drag-select, wheel scroll (smooth, not too fast/slow), splitter drags, the pointer changes over a
       splitter and text
-- [ ] Resize the window by dragging a corner while the terminal prints (`yes | head -100000`) - no crash, no garbage
-- [ ] Quit (close the window, `.q`) - exits cleanly, the session comes back the next start
-- [ ] `--backend sdl` from a text console / SSH (no display) still says "can't open a window (SDL3)" - scripted
+- [!] Resize the window by dragging a corner while the terminal prints (`yes | head -100000`) - no crash, no garbage
+- [!] Quit (close the window, `.q`) - exits cleanly, the session comes back the next start
+- [!] `--backend sdl` from a text console / SSH (no display) still says "can't open a window (SDL3)" - scripted
       (`sdl_no_display`, passed 12-21)
 
 ### Java (#102)
@@ -62,10 +67,10 @@ Needs a JDK: `sudo apt-get install -y default-jdk` (only `java` is on this box, 
 
 ### Confirmations on the status line (#86)
 
-- [ ] `Ctrl+S` / `.s`: "Saved 'x'" after the file info on the status line, the `*` goes; nothing in the terminal; gone after ~4 s
+- [!] `Ctrl+S` / `.s`: "Saved 'x'" after the file info on the status line, the `*` goes; nothing in the terminal; gone after ~4 s
 - [ ] `.rl`, `.fmf`, `.encoding utf-8`, `.line_endings unix`: each shows its confirmation there
-- [ ] An error (`.sa /no/such/dir/x.txt`): in the console and on the status line
-- [ ] The message disappears by itself - no key pressed, nothing else drawing
+- [!] An error (`.sa /no/such/dir/x.txt`): in the console and on the status line
+- [!] The message disappears by itself - no key pressed, nothing else drawing
 
 ### An app's own copy (#98)
 

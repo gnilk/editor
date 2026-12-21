@@ -62,8 +62,7 @@ bool DocumentAPI::SaveAs(const std::string &newFileName) {
     }
     auto fsPath = document->GetNodePath();
     fsPath.replace_filename(newFileName);
-    document->SetNodePath(fsPath);
-    return document->SaveData();
+    return document->SaveDataAs(fsPath);
 }
 
 

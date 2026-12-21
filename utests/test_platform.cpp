@@ -13,6 +13,7 @@
 
 #include "Core/Platform.h"
 #include "Core/PathUtil.h"
+#include "Core/Graphics/WindowingVideoDriver.h"
 
 using namespace gedit;
 
@@ -24,6 +25,7 @@ extern "C" {
     DLL_EXPORT int test_platform_exepath(ITesting *t);
     DLL_EXPORT int test_platform_atomicwrite(ITesting *t);
     DLL_EXPORT int test_platform_expanduser(ITesting *t);
+    DLL_EXPORT int test_platform_videodriver(ITesting *t);
 }
 
 DLL_EXPORT int test_platform(ITesting *t) {
@@ -128,5 +130,26 @@ DLL_EXPORT int test_platform_expanduser(ITesting *t) {
     TR_ASSERT(t, pathutil::ExpandUser("", home).empty());
     // No home: nothing to expand to
     TR_ASSERT(t, pathutil::ExpandUser("~/.gedit", {}) == "~/.gedit");
+    return kTR_Pass;
+}
+
+// sdl.video_driver -> the SDL driver list: Linux opens on X11 unless told otherwise, the chosen one first with the other
+// as the fallback, also over a desktop's SDL_VIDEODRIVER=wayland (Budgie exports it); a deliberate SDL_VIDEODRIVER
+// (offscreen) stands; elsewhere SDL picks whatever the setting says (there is only one desktop)
+DLL_EXPORT int test_platform_videodriver(ITesting *t) {
+    TR_ASSERT(t, gedit::VideoDriverHint("", "linux", "") == "x11,wayland");
+    TR_ASSERT(t, gedit::VideoDriverHint("x11", "linux", "") == "x11,wayland");
+    TR_ASSERT(t, gedit::VideoDriverHint("wayland", "linux", "") == "wayland,x11");
+    TR_ASSERT(t, gedit::VideoDriverHint("auto", "linux", "").empty());
+    TR_ASSERT(t, gedit::VideoDriverHint("bogus", "linux", "") == "x11,wayland");
+    // The desktop's default for every app doesn't decide
+    TR_ASSERT(t, gedit::VideoDriverHint("", "linux", "wayland") == "x11,wayland");
+    TR_ASSERT(t, gedit::VideoDriverHint("wayland", "linux", "x11") == "wayland,x11");
+    // A deliberate driver stands
+    TR_ASSERT(t, gedit::VideoDriverHint("", "linux", "offscreen").empty());
+    TR_ASSERT(t, gedit::VideoDriverHint("x11", "linux", "dummy").empty());
+    TR_ASSERT(t, gedit::VideoDriverHint("", "macos", "").empty());
+    TR_ASSERT(t, gedit::VideoDriverHint("wayland", "macos", "").empty());
+    TR_ASSERT(t, gedit::VideoDriverHint("x11", "windows", "").empty());
     return kTR_Pass;
 }

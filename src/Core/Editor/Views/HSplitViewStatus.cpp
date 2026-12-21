@@ -50,8 +50,12 @@ void HSplitViewStatus::DrawSplitter(int row) {
         statusLine += U" | ";
     }  else {
         std::tie(viewStatusCenter, viewStatusRight) = GetStatusLineForTopview();
+        // A message goes after the view's own info, which stays - a save says so without hiding its '*' (#86)
         auto message = Editor::Instance().GetStatusMessage();
-        statusLine += message.empty() ? viewStatusCenter : message;
+        statusLine += viewStatusCenter;
+        if (!message.empty()) {
+            statusLine += viewStatusCenter.empty() ? message : U" | " + message;
+        }
     }
 
     dc.FillLine(row, kTextAttributes::kInverted, ' ');

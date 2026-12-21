@@ -166,6 +166,7 @@ void JSPluginEngine::RegisterBuiltIns() {
 //    //TextBufferAPIWrapper::RegisterModule(ctx);
 //    EditorAPIWrapper::RegisterModule(ctx);
     ConsoleAPIWrapper::RegisterModule(ctx);
+    StatusBarAPIWrapper::RegisterModule(ctx);
     EditorAPIWrapper::RegisterModule(ctx);
     TerminalAPIWrapper::RegisterModule(ctx);
     DocumentAPIWrapper::RegisterModule(ctx);

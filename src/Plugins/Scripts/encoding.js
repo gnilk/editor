@@ -15,5 +15,5 @@ function main(args) {
         Console.WriteLine("ERR: Unknown encoding '" + args[0] + "' - utf-8, utf-8-bom, utf-16le, utf-16be, cp1252, latin1");
         return;
     }
-    Console.WriteLine("Encoding: " + doc.GetEncoding() + " - written on the next save");
+    StatusBar.Show("Encoding: " + doc.GetEncoding() + " - written on the next save");
 }

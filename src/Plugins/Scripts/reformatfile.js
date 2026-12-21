@@ -3,12 +3,13 @@
 function main(args) {
     var doc = Editor.GetActiveDocument();
     if (!doc.IsReformatEnabled()) {
-        Console.WriteLine("Reformat is off for '" + doc.GetLanguage() + "' - nothing changed");
+        StatusBar.Show("Reformat is off for '" + doc.GetLanguage() + "' - nothing changed");
         return;
     }
     if (!doc.ReformatFile()) {
         Console.WriteLine("ERR: Unable to reformat '" + doc.GetName() + "'");
+        StatusBar.Show("ERR: Unable to reformat '" + doc.GetName() + "'");
         return;
     }
-    Console.WriteLine("Reformatted '" + doc.GetName() + "'");
+    StatusBar.Show("Reformatted '" + doc.GetName() + "'");
 }

@@ -972,10 +972,24 @@ void Editor::HandleGlobalAction(const EditorAction &kpAction) {
 
 static const auto STATUS_MESSAGE_DURATION = std::chrono::seconds(4);
 
+// Shown on the status line for a while; when it runs out the line is drawn again without it - nothing else may redraw
+// meanwhile (#86)
 void Editor::ShowStatusMessage(const std::u32string &message) {
     statusMessage = message;
     timeStatusMessageEnds = std::chrono::steady_clock::now() + STATUS_MESSAGE_DURATION;
     TriggerUIRedraw();
+    if (!Runloop::IsRunning()) {
+        return;
+    }
+    // A little past the end, so the redraw finds it over
+    Timer::DurationMS untilGone = std::chrono::duration_cast<Timer::DurationMS>(STATUS_MESSAGE_DURATION) + Timer::DurationMS(50);
+    if (statusMessageTimer != nullptr) {
+        statusMessageTimer->Restart(untilGone);
+        return;
+    }
+    statusMessageTimer = Timer::Create(untilGone, []() {
+        Editor::Instance().TriggerUIRedraw();
+    });
 }
 
 std::u32string Editor::GetStatusMessage() const {

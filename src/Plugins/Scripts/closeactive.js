@@ -17,6 +17,7 @@ function main(args) {
         if (choice == 0) {
             if (!doc.Save()) {
                 Console.WriteLine("ERR: Unable to save '" + doc.GetName() + "' - not closed");
+                StatusBar.Show("ERR: Unable to save '" + doc.GetName() + "' - not closed");
                 return;
             }
             Editor.CloseActiveDocument();

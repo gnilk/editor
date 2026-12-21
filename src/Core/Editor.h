@@ -38,6 +38,7 @@
 #include "ClipBoard.h"
 #include "Core/StartupNotices.h"
 #include "Core/Build/BuildMessages.h"
+#include "Core/Timer.h"
 namespace gedit {
     //
     // Global class names for top-views in the view hierarchy...
@@ -449,6 +450,7 @@ namespace gedit {
         NavigationStack navigationStack;
         std::u32string statusMessage;
         std::chrono::steady_clock::time_point timeStatusMessageEnds = {};
+        Timer::Ref statusMessageTimer = nullptr;      // a redraw when the message runs out (#86)
         DiskChangeNotice diskChangeNotice;
         Indexer::Ref indexer = nullptr;
         std::vector<std::filesystem::path> indexedRoots;

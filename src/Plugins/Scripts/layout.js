@@ -12,5 +12,5 @@ function main(args) {
         Console.WriteLine("Usage: .layout [portrait | landscape | auto]");
         return;
     }
-    Console.WriteLine("Layout: " + Terminal.GetLayout() + " - for this run ('.cfg set main.layout " + setting + "' keeps it)");
+    StatusBar.Show("Layout: " + Terminal.GetLayout() + " - for this run ('.cfg set main.layout " + setting + "' keeps it)");
 }

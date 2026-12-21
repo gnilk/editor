@@ -10,7 +10,7 @@ function main(args) {
     }
     var isVisible = view.IsVisible();
     if (isVisible) {
-        Console.WriteLine("Hiding view: ", args[0]);
+        StatusBar.Show("Hiding view:", args[0]);
         view.SetVisible(false);
     } else {
         Console.WriteLine("View '",args[0],"' already hidden");

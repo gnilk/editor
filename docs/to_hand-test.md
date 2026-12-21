@@ -9,20 +9,20 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [ ] an error (e.g. `.sa` into a folder that doesn't exist): in the console and on the status line
 - [ ] SDL window: the message disappears by itself (no key pressed, nothing else drawing)
 
-## 2026-12-21 - an app's own copy, #98 (`feature/terminal-osc52`, on top of `feature/terminal-mouse`, not merged)
+## 2026-12-21 - an app's own copy, #98 (merged to dev 12-21, not tried yet)
 
 - [ ] `ai_agent:` with `env: { TERM_PROGRAM: ghostty }` - Claude Code full screen in the tab; select a long path with its
       own drag, paste elsewhere: one line, whole
 - [ ] the status line says "Copied from the terminal (N characters)"
 - [ ] `env:` in a project's `.goatedit/config.yml` is ignored (logged as stripped)
 
-## 2026-12-21 - terminal mouse + typed line (`feature/terminal-mouse`, not merged)
+## 2026-12-21 - terminal mouse + typed line (merged to dev 12-21; Mac tested - vim's own selection copies only through vim: `"+y` / an OSC 52 plugin, or Shift+drag)
 
-- [ ] open-bugs #44: vim with `:set mouse=a` in a tab - drag selects in visual mode (the app gets the drag)
-- [ ] open-bugs #44: a drag in an app that reports the mouse, ending outside the panel - the app sees the release
-- [ ] #95: `mouse_to_app: no` in the `ai_agent:` section - a plain drag over the agent's output selects, Cmd+C copies
-- [ ] #95: editor started from Ghostty - in a tab, `echo $TERM_PROGRAM` is empty; Claude Code runs in its plain mode
-- [ ] #99: a long command in a narrow panel wraps over rows - Left / Right, Home / End move the caret across them
+- [x] open-bugs #44: vim with `:set mouse=a` in a tab - drag selects in visual mode (the app gets the drag)
+- [x] open-bugs #44: a drag in an app that reports the mouse, ending outside the panel - the app sees the release
+- [x] #95: `mouse_to_app: no` in the `ai_agent:` section - a plain drag over the agent's output selects, Cmd+C copies
+- [x] #95: editor started from Ghostty - in a tab, `echo $TERM_PROGRAM` is empty; Claude Code runs in its plain mode
+- [x] #99: a long command in a narrow panel wraps over rows - Left / Right, Home / End move the caret across them
 - [ ] #99: mouse over the wrapped input rows - select / Cmd+click a URL that wraps
 - [ ] Linux SDL2: the above
 

@@ -26,6 +26,53 @@ static int ApplyLeadingIndent(const Line::Ref &line, const std::u32string &inden
 // This is the global section in the config.yml for this view
 static const std::string cfgSectionName = "editorview";
 
+// The document's lines as the navigation model's rows: a line's wrap segments with soft wrap on, else one row
+namespace {
+    class DocumentRowLayout : public NavRowLayout {
+    public:
+        DocumentRowLayout(const std::vector<Line::Ref> &lines, int tabSize, WrapMode wrapMode, int wrapWidth) :
+            lines(lines), tabSize(tabSize), wrapMode(wrapMode), wrapWidth(wrapWidth) {
+        }
+        size_t ItemCount() const override {
+            return lines.size();
+        }
+        size_t ItemLength(size_t idxItem) const override {
+            return lines[idxItem]->Length();
+        }
+        std::vector<NavRow> Rows(size_t idxItem) const override {
+            auto &line = *lines[idxItem];
+            if ((wrapMode == WrapMode::kNone) || (wrapWidth <= 0)) {
+                return { NavRow{ 0, line.Length(), 0 } };
+            }
+            std::vector<NavRow> rows;
+            for (auto &segment : WrapProjection::WrapLine(line, wrapWidth, tabSize, wrapMode)) {
+                rows.push_back({ segment.charStart, segment.charEnd, segment.visualStart });
+            }
+            return rows;
+        }
+        size_t FirstNonBlank(size_t idxItem) const override {
+            auto &text = lines[idxItem]->Buffer();
+            size_t idx = 0;
+            while ((idx < text.size()) && ((text[idx] == U' ') || (text[idx] == U'\t'))) {
+                ++idx;
+            }
+            return idx;
+        }
+        int CharToVisual(size_t idxItem, size_t idxChar) const override {
+            return lines[idxItem]->CharToVisualColumn((int)idxChar, tabSize);
+        }
+        size_t VisualToChar(size_t idxItem, int visualColumn) const override {
+            auto idxChar = lines[idxItem]->VisualToCharIndex(visualColumn, tabSize);
+            return std::min((size_t)std::max(idxChar, 0), lines[idxItem]->Length());
+        }
+    private:
+        const std::vector<Line::Ref> &lines;
+        int tabSize;
+        WrapMode wrapMode;
+        int wrapWidth;
+    };
+}
+
 
 Document::Ref Document::Create(TextBuffer::Ref newTextBuffer) {
     Document::Ref document = std::make_shared<Document>(newTextBuffer);
@@ -746,19 +793,14 @@ bool Document::OnActionUndo() {
 }
 
 bool Document::OnActionLineHome() {
-    documentViewState->lineCursor.cursor.position.x = 0;
-    documentViewState->lineCursor.cursor.wantedColumn = 0;
+    verticalNavigationViewModel->OnHome(DocumentRowLayout(Lines(), GetTabSize(), documentViewState->wrapMode,
+                                                          documentViewState->wrapWidth));
     return true;
 }
 
 bool Document::OnActionLineEnd() {
-    auto currentLine = LineAt(documentViewState->lineCursor.idxActiveLine);
-    if (currentLine == nullptr) {
-        return true;
-    }
-    auto endpos = currentLine->Length();
-    documentViewState->lineCursor.cursor.position.x = endpos;
-    CaptureWantedColumn(documentViewState->lineCursor.cursor, currentLine);
+    verticalNavigationViewModel->OnEnd(DocumentRowLayout(Lines(), GetTabSize(), documentViewState->wrapMode,
+                                                         documentViewState->wrapWidth));
     return true;
 }
 
@@ -848,23 +890,15 @@ bool Document::OnActionGotoLastLine() {
 }
 
 
+// Left / Right cross the line break (to the end of the line above, the start of the line below)
 bool Document::OnActionStepLeft() {
-    auto &cursor = GetCursor();
-    cursor.position.x--;
-    if (cursor.position.x < 0) {
-        cursor.position.x = 0;
-    }
-    CaptureWantedColumn(cursor, ActiveLine());
+    verticalNavigationViewModel->OnStepLeft(DocumentRowLayout(Lines(), GetTabSize(), documentViewState->wrapMode,
+                                                              documentViewState->wrapWidth), viewRect);
     return true;
 }
 bool Document::OnActionStepRight() {
-    auto currentLine = ActiveLine();
-    auto &cursor = GetCursor();
-    cursor.position.x++;
-    if (cursor.position.x > (int)currentLine->Length()) {
-        cursor.position.x = (int)currentLine->Length();
-    }
-    CaptureWantedColumn(cursor, currentLine);
+    verticalNavigationViewModel->OnStepRight(DocumentRowLayout(Lines(), GetTabSize(), documentViewState->wrapMode,
+                                                               documentViewState->wrapWidth), viewRect);
     return true;
 }
 
@@ -960,17 +994,14 @@ bool Document::OnActionLineDown(const EditorAction &kpAction) {
     if (currentLine == nullptr) {
         return true;
     }
-    // Down on the last line goes to its end, as Up on the first line goes to its start - otherwise a
-    // line-wise selection can never take in the last line (open-bugs #27)
-    if ((size_t)documentViewState->lineCursor.idxActiveLine + 1 >= Lines().size()) {
+    // Up / Down step a drawn row - inside a wrapped line, or into the next line's first / last row. Down on the
+    // last row goes to the end - otherwise a line-wise selection can never take in the last line (open-bugs #27)
+    DocumentRowLayout layout(Lines(), GetTabSize(), documentViewState->wrapMode, documentViewState->wrapWidth);
+    if (!verticalNavigationViewModel->OnRowDown(layout, viewRect)) {
         auto &cursor = GetCursor();
         cursor.position.x = (int)currentLine->Length();
         CaptureWantedColumn(cursor, currentLine);
-        return true;
     }
-    verticalNavigationViewModel->OnNavigateDown(1, viewRect, Lines().size());
-    UpdateDocumentFromNavigation(true);
-
     return true;
 }
 bool Document::OnActionLineUp() {
@@ -979,8 +1010,12 @@ bool Document::OnActionLineUp() {
         return true;
     }
 
-    verticalNavigationViewModel->OnNavigateUp(1, viewRect, Lines().size());
-    UpdateDocumentFromNavigation(true);
+    DocumentRowLayout layout(Lines(), GetTabSize(), documentViewState->wrapMode, documentViewState->wrapWidth);
+    if (!verticalNavigationViewModel->OnRowUp(layout, viewRect)) {
+        // Up on the first row goes to the start, as Down on the last goes to the end
+        GetCursor().position.x = 0;
+        GetCursor().wantedColumn = 0;
+    }
     return true;
 }
 

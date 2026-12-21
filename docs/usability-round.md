@@ -1543,6 +1543,16 @@ still read). Tests for both styles, wrap on and off.
 
 Size: a day (the step + the model's row source); Home / End into the model half a day more.
 
+**Built 2026-12-21** (`feature/navigation-rows`, with §28): `NavRowLayout` in `VerticalNavigationViewModel.h` - the rows
+of an item as plain answers (`NavRow`: chars, visual start; first non-blank; char <-> visual column), `Document` answers
+it from `WrapProjection` (`DocumentRowLayout`), one row per line without wrap. The base model's `OnRowUp` / `Down`,
+`OnHome` / `OnEnd`, `OnStepLeft` / `Right` - the same in both styles (tested: `vnav styles_same`); a change of line
+goes through the style's `OnNavigateUp` / `Down(1)`, the scroll correction for wrap stays
+`ScrollActiveRowIntoView`. The wanted column stays a visual column of the line, re-based on each row it lands on, so
+nothing else that sets it changed. Up on the first row goes to the start (mirrors Down on the last row going to the
+end). Left: Page Up / Down still step lines (rows - a later step, with a view top part-way into a line); the dead
+`EditorView::bUseCLionPageNav`; the setting's rename to a style name.
+
 ## 28. Note - Left / Right cross the line break (not scheduled, hitlist #101)
 
 Filed 2026-12-18 (user). Left at column 0 should go to the end of the line above; Right at a line's end to the start of

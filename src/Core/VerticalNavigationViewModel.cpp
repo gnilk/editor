@@ -13,6 +13,7 @@
 #include "Core/Graphics/Cursor.h"
 #include "VerticalNavigationViewModel.h"
 #include <assert.h>
+#include <algorithm>
 using namespace gedit;
 
 
@@ -123,6 +124,151 @@ void VerticalNavigationViewModel::OnNavigateUp(size_t rows, const Rect &rect, si
 
 
 
+
+//
+// Caret steps - the same in every style; a change of item goes through the style's line step
+//
+size_t VerticalNavigationViewModel::RowOf(const std::vector<NavRow> &rows, size_t idxChar) {
+    size_t idxRow = 0;
+    while (((idxRow + 1) < rows.size()) && (idxChar >= rows[idxRow].charEnd)) {
+        ++idxRow;
+    }
+    return idxRow;
+}
+
+bool VerticalNavigationViewModel::OnRowUp(const NavRowLayout &layout, const Rect &viewRect) {
+    assert(lineCursor != nullptr);
+    auto idxItem = lineCursor->idxActiveLine;
+    if (idxItem >= layout.ItemCount()) {
+        return false;
+    }
+    auto rows = layout.Rows(idxItem);
+    auto idxRow = RowOf(rows, (size_t)std::max(lineCursor->cursor.position.x, 0));
+    auto rowColumn = std::max(lineCursor->cursor.wantedColumn - rows[idxRow].visualStart, 0);
+    if (idxRow > 0) {
+        PlaceOnRow(layout, rows[idxRow - 1], false, rowColumn);
+        return true;
+    }
+    if (idxItem == 0) {
+        return false;
+    }
+    OnNavigateUp(1, viewRect, layout.ItemCount());
+    auto rowsAbove = layout.Rows(lineCursor->idxActiveLine);
+    PlaceOnRow(layout, rowsAbove.back(), true, rowColumn);
+    return true;
+}
+
+bool VerticalNavigationViewModel::OnRowDown(const NavRowLayout &layout, const Rect &viewRect) {
+    assert(lineCursor != nullptr);
+    auto idxItem = lineCursor->idxActiveLine;
+    if (idxItem >= layout.ItemCount()) {
+        return false;
+    }
+    auto rows = layout.Rows(idxItem);
+    auto idxRow = RowOf(rows, (size_t)std::max(lineCursor->cursor.position.x, 0));
+    auto rowColumn = std::max(lineCursor->cursor.wantedColumn - rows[idxRow].visualStart, 0);
+    if ((idxRow + 1) < rows.size()) {
+        PlaceOnRow(layout, rows[idxRow + 1], (idxRow + 2) == rows.size(), rowColumn);
+        return true;
+    }
+    if ((idxItem + 1) >= layout.ItemCount()) {
+        return false;
+    }
+    OnNavigateDown(1, viewRect, layout.ItemCount());
+    auto rowsBelow = layout.Rows(lineCursor->idxActiveLine);
+    PlaceOnRow(layout, rowsBelow.front(), rowsBelow.size() == 1, rowColumn);
+    return true;
+}
+
+void VerticalNavigationViewModel::OnHome(const NavRowLayout &layout) {
+    assert(lineCursor != nullptr);
+    auto idxItem = lineCursor->idxActiveLine;
+    if (idxItem >= layout.ItemCount()) {
+        return;
+    }
+    auto x = (size_t)std::max(lineCursor->cursor.position.x, 0);
+    auto rows = layout.Rows(idxItem);
+    auto idxRow = RowOf(rows, x);
+    if ((idxRow > 0) && (x != rows[idxRow].charStart)) {
+        SetX(layout, rows[idxRow].charStart);
+        return;
+    }
+    auto firstNonBlank = layout.FirstNonBlank(idxItem);
+    SetX(layout, (x == firstNonBlank) ? 0 : firstNonBlank);
+}
+
+void VerticalNavigationViewModel::OnEnd(const NavRowLayout &layout) {
+    assert(lineCursor != nullptr);
+    auto idxItem = lineCursor->idxActiveLine;
+    if (idxItem >= layout.ItemCount()) {
+        return;
+    }
+    auto x = (size_t)std::max(lineCursor->cursor.position.x, 0);
+    auto rows = layout.Rows(idxItem);
+    auto idxRow = RowOf(rows, x);
+    bool isLastRow = (idxRow + 1) == rows.size();
+    if (!isLastRow && (x + 1 != rows[idxRow].charEnd)) {
+        SetX(layout, rows[idxRow].charEnd - 1);
+        return;
+    }
+    SetX(layout, layout.ItemLength(idxItem));
+}
+
+void VerticalNavigationViewModel::OnStepLeft(const NavRowLayout &layout, const Rect &viewRect) {
+    assert(lineCursor != nullptr);
+    if (lineCursor->idxActiveLine >= layout.ItemCount()) {
+        return;
+    }
+    if (lineCursor->cursor.position.x > 0) {
+        SetX(layout, (size_t)lineCursor->cursor.position.x - 1);
+        return;
+    }
+    if (lineCursor->idxActiveLine == 0) {
+        return;
+    }
+    OnNavigateUp(1, viewRect, layout.ItemCount());
+    SetX(layout, layout.ItemLength(lineCursor->idxActiveLine));
+}
+
+void VerticalNavigationViewModel::OnStepRight(const NavRowLayout &layout, const Rect &viewRect) {
+    assert(lineCursor != nullptr);
+    auto idxItem = lineCursor->idxActiveLine;
+    if (idxItem >= layout.ItemCount()) {
+        return;
+    }
+    auto x = (size_t)std::max(lineCursor->cursor.position.x, 0);
+    if (x < layout.ItemLength(idxItem)) {
+        SetX(layout, x + 1);
+        return;
+    }
+    if ((idxItem + 1) >= layout.ItemCount()) {
+        return;
+    }
+    OnNavigateDown(1, viewRect, layout.ItemCount());
+    SetX(layout, 0);
+}
+
+// The caret on 'row' of the active item at 'rowColumn' columns into it, snapped to the row's end; the wanted column
+// re-based on this row, unclamped (a short row keeps it)
+void VerticalNavigationViewModel::PlaceOnRow(const NavRowLayout &layout, const NavRow &row, bool isLastRow, int rowColumn) {
+    auto idxItem = lineCursor->idxActiveLine;
+    auto wanted = row.visualStart + rowColumn;
+    auto x = std::max(layout.VisualToChar(idxItem, wanted), row.charStart);
+    if (!isLastRow && (row.charEnd > row.charStart) && (x >= row.charEnd)) {
+        // A wrapped row's end is the next row's first char - stay on this row's last char
+        x = row.charEnd - 1;
+    }
+    x = std::min(x, layout.ItemLength(idxItem));
+    lineCursor->cursor.position.x = (int)x;
+    lineCursor->cursor.wantedColumn = wanted;
+}
+
+void VerticalNavigationViewModel::SetX(const NavRowLayout &layout, size_t idxChar) {
+    auto idxItem = lineCursor->idxActiveLine;
+    idxChar = std::min(idxChar, layout.ItemLength(idxItem));
+    lineCursor->cursor.position.x = (int)idxChar;
+    lineCursor->cursor.wantedColumn = layout.CharToVisual(idxItem, idxChar);
+}
 
 //
 // VSCode style of navigation

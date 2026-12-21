@@ -82,6 +82,8 @@ DLL_EXPORT int test_document_comment_toggle(ITesting *t);
 DLL_EXPORT int test_document_promote_text(ITesting *t);
 DLL_EXPORT int test_document_selectdown_lastline(ITesting *t);
 DLL_EXPORT int test_document_selectup_firstline(ITesting *t);
+DLL_EXPORT int test_document_wrap_lineup_onerow(ITesting *t);
+DLL_EXPORT int test_document_shiftright_linebreak(ITesting *t);
 
 // 'cut' - whole-line cut/paste preserves the trailing newline (open-bugs.md #4 / feel-check E.18)
 DLL_EXPORT int test_document_cut_paste_linewise(ITesting *t);
@@ -1999,5 +2001,39 @@ DLL_EXPORT int test_document_dragselect(ITesting *t) {
     auto doubleClick = press;
     doubleClick.clicks = 2;
     TR_ASSERT(t, !view.KeepsDragAfterPress(doubleClick));
+    return kTR_Pass;
+}
+
+// usability §27: with wrap on, Up from a short line goes one drawn row - onto the long line's LAST row, same column
+DLL_EXPORT int test_document_wrap_lineup_onerow(ITesting *t) {
+    auto document = CreateReformatDoc(t, {"aaaaaaaaaa bbbbbbbbbb cccccccccc dddd", "short line"});
+    gedit::Rect rect(12, 20);
+    document->OnViewInit(rect);
+    document->SetWrap(WrapMode::kChar, rect.Width());     // 37 chars at 12 -> 4 rows: 0, 12, 24, 36
+    document->SetCursorPosition(1, 5);
+
+    document->OnAction(actionLineUp);
+    auto &lc = document->GetLineCursor();
+    TR_ASSERT(t, lc.idxActiveLine == 0);
+    TR_ASSERT(t, lc.cursor.position.x == 37);          // the last row "d" is short - its end
+    document->OnAction(actionLineUp);
+    TR_ASSERT(t, lc.cursor.position.x == 24 + 5);      // the row above, column 5 kept
+    return kTR_Pass;
+}
+
+// §28: Shift+Right at a line's end goes on to the next line - the selection takes the line break
+DLL_EXPORT int test_document_shiftright_linebreak(ITesting *t) {
+    auto document = CreateReformatDoc(t, {"abc", "de"});
+    gedit::Rect rect(40, 20);
+    document->OnViewInit(rect);
+    document->SetCursorPosition(0, 2);
+
+    document->OnAction(actionShiftLineRight);
+    document->OnAction(actionShiftLineRight);
+    document->OnAction(actionShiftLineRight);
+    TR_ASSERT(t, document->IsSelectionActive());
+    auto &selection = document->GetSelection();
+    TR_ASSERT(t, selection.GetStart() == gedit::Point(2, 0));
+    TR_ASSERT(t, selection.GetEnd() == gedit::Point(1, 1));
     return kTR_Pass;
 }

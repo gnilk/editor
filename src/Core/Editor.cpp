@@ -1448,7 +1448,7 @@ void Editor::ConfigureSubSystems() {
         SetupSDL3();
         return;
 #elif defined(GEDIT_USE_SDL2)
-        logger->Debug("Starting SDL2 backend");
+        logger->Warning("Starting the SDL2 backend - deprecated, to be removed (hitlist #87); build with SDL3");
         SetupSDL2();
         return;
 #else

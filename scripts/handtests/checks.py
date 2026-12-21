@@ -2705,38 +2705,49 @@ def desktop_window(n):
     if platform.system() != 'Linux' or shutil.which('xdotool') is None:
         n.skip('needs Linux, X11 and xdotool')
     display = os.environ.get('DISPLAY') or ':0'
+    # SDL3 (#87) on a Wayland desktop opens a native Wayland window - X11 tools can't see it, and dropping
+    # WAYLAND_DISPLAY doesn't stop it (clients fall back to the wayland-0 socket). There the default run must stay up,
+    # and the window is looked for in a run forced onto X11 (XWayland).
+    runtime = os.environ.get('XDG_RUNTIME_DIR', '')
+    wayland = bool(os.environ.get('WAYLAND_DISPLAY')) or (runtime and os.path.exists(os.path.join(runtime, 'wayland-0')))
+    runs = [('default (Wayland)', {}, False), ('SDL_VIDEODRIVER=x11', {'SDL_VIDEODRIVER': 'x11'}, True)] if wayland \
+        else [('default', {}, True)]
     sb, work = sandbox('desktop_window')
-    env = dict(os.environ, DISPLAY=display)
-    env.pop('WAYLAND_DISPLAY', None)
-    p = subprocess.Popen([Goat.EXE, '--skip-user-config', '.'], cwd=work, env=env,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        wids = []
-        for _ in range(20):
-            time.sleep(0.25)
-            r = subprocess.run(['xdotool', 'search', '--pid', str(p.pid)], env=env, capture_output=True, text=True)
-            wids = r.stdout.split()
-            if wids:
-                break
-        mine = []
-        for w in wids:
-            pid = subprocess.run(['xprop', '-id', w, '_NET_WM_PID'], env=env, capture_output=True, text=True).stdout
-            name = subprocess.run(['xdotool', 'getwindowname', w], env=env, capture_output=True, text=True).stdout.strip()
-            if pid.strip().endswith(str(p.pid)):
-                mine.append((w, name))
-        n(bool(mine), f'plain goatedit in the desktop session ({display}) opens a window: {mine}')
-        n(p.poll() is None, 'and keeps running (no ANSI fallback, no exit)')
-        # SIGTERM arrives as SDL_QUIT - the same way out as closing the window (#49: it crash-dumped)
-        p.terminate()
+    for label, extra, look_for_window in runs:
+        env = dict(os.environ, DISPLAY=display, **extra)
+        env.pop('WAYLAND_DISPLAY', None)
+        p = subprocess.Popen([Goat.EXE, '--skip-user-config', '.'], cwd=work, env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            rc = p.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            rc = None
-        n(rc == 0, f'SIGTERM / window close: quits cleanly (exit {rc}{", SIGSEGV" if rc == -11 else ""})')
-    finally:
-        if p.poll() is None:
-            p.kill()
-        p.wait()
+            if look_for_window:
+                wids = []
+                for _ in range(20):
+                    time.sleep(0.25)
+                    r = subprocess.run(['xdotool', 'search', '--pid', str(p.pid)], env=env, capture_output=True, text=True)
+                    wids = r.stdout.split()
+                    if wids:
+                        break
+                mine = []
+                for w in wids:
+                    pid = subprocess.run(['xprop', '-id', w, '_NET_WM_PID'], env=env, capture_output=True, text=True).stdout
+                    name = subprocess.run(['xdotool', 'getwindowname', w], env=env, capture_output=True, text=True).stdout.strip()
+                    if pid.strip().endswith(str(p.pid)):
+                        mine.append((w, name))
+                n(bool(mine), f'{label}: plain goatedit in the desktop session ({display}) opens a window: {mine}')
+            else:
+                time.sleep(3)
+            n(p.poll() is None, f'{label}: keeps running (no ANSI fallback, no exit)')
+            # SIGTERM arrives as SDL_QUIT - the same way out as closing the window (#49: it crash-dumped)
+            p.terminate()
+            try:
+                rc = p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                rc = None
+            n(rc == 0, f'{label}: SIGTERM / window close: quits cleanly (exit {rc}{", SIGSEGV" if rc == -11 else ""})')
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
 
 
 @check('#88 Close files from the open-files list: Ctrl+W on a row, the list stays; unsaved asks')

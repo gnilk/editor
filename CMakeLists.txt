@@ -43,14 +43,10 @@ if (NOT EXISTS ${EDITOR_ASSET_DIR})
     file(MAKE_DIRECTORY ${EDITOR_ASSET_DIR})
 endif ()
 
-if (APPLE OR WIN32)
-    # Windows: SDL3 only (docs/windows-port.md §1)
-    option(GEDIT_BUILD_SDL3 "Build SDL3" ON)
-    option(GEDIT_BUILD_SDL2 "Build SDL2" OFF)
-else()
-    option(GEDIT_BUILD_SDL3 "Build SDL3" OFF)
-    option(GEDIT_BUILD_SDL2 "Build SDL2" ON)
-endif()
+# SDL3 on every platform (hitlist #87). SDL2 is DEPRECATED: still builds on Linux for a few builds while SDL3 is
+# verified there, then src/Core/Graphics/SDL2 goes. To force it: -DGEDIT_BUILD_SDL3=OFF -DGEDIT_BUILD_SDL2=ON.
+option(GEDIT_BUILD_SDL3 "Build SDL3" ON)
+option(GEDIT_BUILD_SDL2 "Build SDL2 (deprecated)" OFF)
     #set(SDL_HOME /usr/local)
 #set(SDL_HOME /opt/homebrew)
 
@@ -338,7 +334,7 @@ elseif(UNIX)
     SET(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/gnilk/editor")
     SET(CPACK_DEBIAN_PACKAGE_MAINTAINER "gnilk") #required
     SET(CPACK_DEBIAN_PACKAGE_SECTION "editors")
-    # SHLIBDEPS auto-resolves runtime deps from the linked .so set (libsdl2, libyaml-cpp,
+    # SHLIBDEPS auto-resolves runtime deps from the linked .so set (libsdl3, libyaml-cpp,
     # libstdc++, libc6, ...) via dpkg-shlibdeps — more robust than a hand-maintained list.
     SET(CPACK_DEBIAN_PACKAGE_SHLIBDEPS YES)
     INCLUDE(CPack)
@@ -618,7 +614,7 @@ if (GEDIT_BUILD_SDL3)
             list(PREPEND CMAKE_PREFIX_PATH "${_sdl3_prefix}")
         endif()
     endif()
-    # Windows fetches it (cmake/CMakeDeps.cmake)
+    # Windows, and Linux without libsdl3-dev, fetch it (cmake/CMakeDeps.cmake)
     if (NOT TARGET SDL3::SDL3)
         find_package(SDL3 REQUIRED CONFIG)
         message(STATUS "SDL3 found: ${SDL3_VERSION} (${SDL3_DIR})")
@@ -627,6 +623,8 @@ if (GEDIT_BUILD_SDL3)
     add_definitions(-DGEDIT_USE_SDL3)
 
 elseif (GEDIT_BUILD_SDL2)
+    message(DEPRECATION "The SDL2 backend is deprecated and will be removed (hitlist #87) - SDL3 is the default on every "
+        "platform. Reconfigure with -DGEDIT_BUILD_SDL2=OFF -DGEDIT_BUILD_SDL3=ON.")
     list(APPEND graphics_sdlsrc src/Core/Graphics/SDL2/SDLScreen.cpp src/Core/Graphics/SDL2/SDLScreen.h)
     list(APPEND graphics_sdlsrc src/Core/Graphics/SDL2/SDLDrawContext.cpp src/Core/Graphics/SDL2/SDLDrawContext.h)
     list(APPEND graphics_sdlsrc src/Core/Graphics/SDL2/SDLWindow.cpp src/Core/Graphics/SDL2/SDLWindow.h)

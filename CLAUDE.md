@@ -5,20 +5,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 **GoatEdit** — a personal text/code editor written in C++20. Runs on Linux and macOS. Renders through
-an SDL backend (SDL2 and SDL3 sources both exist). **Backend is platform-dependent: the Linux dev box
-builds/runs SDL2 (`gedit::SDL2::*`); the macOS dev box builds/runs SDL3 (`gedit::SDL3::*`).** Keep both
-backends in sync when touching one (e.g. keyboard handling differs between them — see the macOS
-Option-key note below). NCurses sources still exist in-tree but are **out of the build** (the stated
+an SDL backend. **SDL3 (`gedit::SDL3::*`) on every platform since 2026-12-21 (hitlist #87).** The SDL2
+sources (`src/Core/Graphics/SDL2`) are **deprecated** - kept out of the default build for a few builds while SDL3 is
+verified on Linux, then removed: don't add to them, a fix goes into SDL3 only. NCurses sources still exist in-tree but are **out of the build** (the stated
 direction is a purpose-built modern-terminal backend, eventually able to run over SSH). Embeds a
 JavaScript plugin engine (Duktape) for scripting. The primary executable target is `goatedit`.
 
 ## Build
 
-CMake 3.28+ is required. Source deps are fetched automatically by CMake (FetchContent) on first configure — no `setup_deps.sh` needed. The SDL backend is auto-selected by platform (`if(APPLE)` → SDL3; else → SDL2).
+CMake 3.28+ is required. Source deps are fetched automatically by CMake (FetchContent) on first configure — no `setup_deps.sh` needed. The SDL backend is SDL3 everywhere: the system's (`libsdl3-dev`, Homebrew), else fetched and built static (`cmake/CMakeDeps.cmake` - Windows, and Linux without the package).
 
 ```sh
 # Install system deps (Linux only)
-sudo apt-get install -y libyaml-cpp-dev libsdl2-dev
+sudo apt-get install -y libyaml-cpp-dev libsdl3-dev
 
 # Configure + build — preset form (preferred):
 cmake --preset debug                          # configure into cmake-build-debug/
@@ -35,7 +34,7 @@ cmake --build ./cmake-build-debug --config Debug --target goatedit -j
 cmake --build ./cmake-build-debug --config Debug --target utests -j
 ```
 
-`GEDIT_BUILD_SDL2/SDL3` cache variables exist as explicit overrides if you ever need to force a backend. Duktape is pre-processed and vendored in `src/ext/duktape-2.7.0` — it is not fetched.
+`GEDIT_BUILD_SDL2/SDL3` cache variables: SDL2 only with `-DGEDIT_BUILD_SDL3=OFF -DGEDIT_BUILD_SDL2=ON` (prints a deprecation warning). A build dir configured before 2026-12-21 still caches SDL2 - reconfigure it with `-DGEDIT_BUILD_SDL2=OFF -DGEDIT_BUILD_SDL3=ON`. Duktape is pre-processed and vendored in `src/ext/duktape-2.7.0` — it is not fetched.
 
 ## Running Tests
 
@@ -159,7 +158,7 @@ actions they handle. Keymaps support `inherit: <parent>` (resolved inside `KeyMa
 see below).
 
 ### Rendering Backends (`src/Core/Graphics/SDL2/`, `src/Core/Graphics/SDL3/`)
-Each backend implements `ScreenBase`, `NativeWindow`, and `DrawContext` interfaces. SDL3 sources are kept in parallel with SDL2. NCurses sources exist but are out of the build. `SDLFontManager` uses stb_truetype (`ext/stbttf.h`) for TTF rendering. The editor renders into a character grid: `SDLScreen::ComputeScalingFactors` derives `rows`/`cols` from pixel size and font metrics; views lay out in character cells.
+Each backend implements `ScreenBase`, `NativeWindow`, and `DrawContext` interfaces. SDL3 is the backend; SDL2 is deprecated (`SDL2/DEPRECATED.md`). NCurses sources exist but are out of the build. `SDLFontManager` uses stb_truetype (`ext/stbttf.h`) for TTF rendering. The editor renders into a character grid: `SDLScreen::ComputeScalingFactors` derives `rows`/`cols` from pixel size and font metrics; views lay out in character cells.
 
 ### Language / Syntax Highlighting (`src/Core/Language/`)
 `LanguageBase` is the interface. `LangLineTokenizer` uses a stack-based tokenizer configured per-language. Two hooks beyond push/pop: `kPushStateAtEOL` (a header that opens a construct only when it ends the line) and indent-scoped states (`State::SetIndentScoped`, ended at the start of the first non-blank line indented no deeper than the pusher - YAML block scalars; the pop runs before the depth stamp, in both `ParseLine` and `TokenizeText`). Concrete languages: `CPPLanguage`, `MakeBuildLang`, `MarkdownLanguage`, `YAMLLanguage`, `DefaultLanguage`. **Languages as data** (`src/Core/Language/Data/`, `docs/support-languages.md`): `Assets/Resources/Languages/*.yml` (`json.yml` replaced `JSONLanguage`), `inherit: <name>` resolved by `LanguageFileSet` (a list replaces the parent's, `key+:` appends - never `YAMLMerge`), built into the same tokenizer calls by `DataLanguage`; registered in `Editor::RegisterDataLanguages`. Language selection is driven by file extension.
@@ -344,8 +343,9 @@ Docs live under `docs/`. Three are *active references* — check them before tou
   the ANSI backend (`goatpty.py`: keys in, screen + colours out) in a sandbox HOME - never the user's config or session.
   `python3 scripts/handtests/checks.py --exe cmake-build-debug/goatedit [check ...]`, `--list` for names. Prefer adding a
   check there over a hand step; the SDL backend's own keys and drawing still need the GUI.
-- **GUI verification (SDL2 build, real `:0` display):** launch `goatedit` from `cmake-build-debug` with
-  `DISPLAY=:0`, record the PID, find the window with `xdotool search --pid <PID>`. **VERIFY THE WINDOW
+- **GUI verification (SDL3 build, real `:0` display):** launch `goatedit` from `cmake-build-debug` with
+  `DISPLAY=:0` **and `SDL_VIDEODRIVER=x11`** (the Linux desktop is Wayland: SDL3 opens a native Wayland window there,
+  which xdotool / xprop / xwd can't see - the `desktop_window` check runs both), record the PID, find the window with `xdotool search --pid <PID>`. **VERIFY THE WINDOW
   IS YOURS BEFORE SENDING ANY INPUT** — `xdotool search --pid` is unreliable and can return another
   app's window. Confirm with `xprop -id <WID> _NET_WM_PID` (must equal your launched PID) and
   `xdotool getwindowname <WID>` (should be `gedit`) before any `key`/`type`. **Check the screen isn't locked

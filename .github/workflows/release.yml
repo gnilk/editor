@@ -24,11 +24,13 @@ jobs:
 
       - name: Install build + packaging dependencies
         # FUSE is needed for the AppImage tools (or APPIMAGE_EXTRACT_AND_RUN=1, which the
-        # build script sets as a fallback). file/desktop-file-utils help linuxdeploy.
+        # build script sets as a fallback). file/desktop-file-utils help linuxdeploy. SDL3 is fetched and built
+        # static (no libsdl3-dev on 22.04): the X11 / Wayland headers give it its video drivers.
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            ninja-build libyaml-cpp-dev libsdl2-dev \
+            ninja-build libyaml-cpp-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libwayland-dev libdecor-0-dev \
             file desktop-file-utils fuse libfuse2
 
       - name: Install a recent CMake + Ninja

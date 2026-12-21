@@ -100,6 +100,26 @@ if (NOT TRUN_INCLUDE_DIR)
 endif()
 
 # ---------------------------------------------------------------------------
+# Linux: SDL3 from the system (libsdl3-dev, Ubuntu 25.04+); where there is none (Ubuntu 24.04 and older) fetched and
+# built static like Windows' - it then needs the X11 / Wayland dev headers to have a video driver (see the CI workflow).
+# ---------------------------------------------------------------------------
+if (UNIX AND NOT APPLE AND GEDIT_BUILD_SDL3)
+    find_package(SDL3 CONFIG QUIET)
+    if (NOT SDL3_FOUND)
+        message(STATUS "SDL3: no system package - fetching and building it static")
+        set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "" FORCE)
+        set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(SDL3
+            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+            GIT_TAG        release-3.4.18
+            GIT_SHALLOW    TRUE
+        )
+        FetchContent_MakeAvailable(SDL3)
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
 # Windows: SDL3 and yaml-cpp have no system package to find - fetched, pinned, built static (docs/windows-port.md §5).
 # SDL3 is what the Mac (Homebrew) uses; yaml-cpp 0.9.0 too (Linux has 0.8.0, whose CMake file CMake 4 refuses).
 # ---------------------------------------------------------------------------

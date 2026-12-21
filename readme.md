@@ -26,7 +26,7 @@ drop-down terminal, but driving a syntax-highlighting, multi-backend editor.
   default `.`) and it runs an *editor* command instead — save, load, search, or any plugin you've
   written. No mode-juggling.
 - **Pluggable rendering backends.** SDL3 (the primary, "real application" frontend with TrueType
-  rendering via stb_truetype) and SDL2 for CI/fallback. The core knows nothing about pixels, so a
+  rendering via stb_truetype) and SDL2 (deprecated, to be removed). The core knows nothing about pixels, so a
   fresh backend is a self-contained job — a modern-terminal backend (no NCurses baggage) is on the
   roadmap.
 - **Terminal Compatible** Modern ANSI Terminal rendering (no NCurses) - 256/truecolor terminals supported,
@@ -58,13 +58,15 @@ Results are written straight to the terminal pane — here, a search across the 
 ## Building and installing
 
 CMake **3.28+** and a C++20 compiler. Source dependencies (json, gnklog, dukglue, fmt) are fetched by CMake on the
-first configure; stb and duktape 2.7.0 are bundled in `src/ext/`. The SDL backend follows the platform: **SDL2 on
-Linux, SDL3 on macOS** (`-DGEDIT_BUILD_SDL2/SDL3=ON|OFF` to force one).
+first configure; stb and duktape 2.7.0 are bundled in `src/ext/`. The window is **SDL3** on every platform: the system's
+(`libsdl3-dev`, Homebrew `sdl3`), or fetched and built static where there is none (Ubuntu 24.04 and older). The SDL2
+backend is deprecated and goes after a few builds (`-DGEDIT_BUILD_SDL3=OFF -DGEDIT_BUILD_SDL2=ON` to force it).
 
 ### Linux
 
 ```sh
-sudo apt-get install -y build-essential cmake libyaml-cpp-dev libsdl2-dev libfontconfig-dev
+sudo apt-get install -y build-essential cmake libyaml-cpp-dev libsdl3-dev libfontconfig-dev
+# no libsdl3-dev (Ubuntu 24.04)? CMake builds SDL3 itself - it needs the X11 / Wayland headers, see .github/workflows/cmake.yml
 
 cmake --preset release                                   # -> cmake-build-release/
 cmake --build --preset release --target goatedit

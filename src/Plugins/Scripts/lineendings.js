@@ -14,5 +14,5 @@ function main(args) {
         Console.WriteLine("ERR: Unknown line endings '" + args[0] + "' - unix, windows or platform");
         return;
     }
-    Console.WriteLine("Line endings: " + doc.GetLineEndings() + " - written on the next save");
+    StatusBar.Show("Line endings: " + doc.GetLineEndings() + " - written on the next save");
 }

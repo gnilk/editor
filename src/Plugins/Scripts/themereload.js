@@ -5,6 +5,6 @@ function main(args) {
         return;
     }
     if (theme.Reload()) {
-        Console.WriteLine("Theme reloaded ok!");
+        StatusBar.Show("Theme reloaded");
     }
 }

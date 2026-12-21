@@ -25,8 +25,11 @@ void ConsoleAPIWrapper::RegisterModule(duk_context *ctx) {
 // Do variadic argument printing - this is pretty much lifted directly from duktape/extras/console
 // I do understand (to some extent) what it is doing, but I wouldn't have been able to write it myself...
 duk_ret_t ConsoleAPIWrapper::WriteLine(duk_context *ctx) {
-    //duk_uint_t flags = (duk_uint_t) duk_get_current_magic(ctx);
+    SendToConsole(JoinArgs(ctx).c_str());
+    return 0;
+}
 
+std::string ConsoleAPIWrapper::JoinArgs(duk_context *ctx) {
     duk_idx_t n = duk_get_top(ctx);
     duk_idx_t i;
 
@@ -43,12 +46,18 @@ duk_ret_t ConsoleAPIWrapper::WriteLine(duk_context *ctx) {
     duk_push_string(ctx, " ");
     duk_insert(ctx, 0);
     duk_join(ctx, n);
+    return duk_to_string(ctx, -1);
+}
 
-    // NOTE: This should NOT go here!
-    auto cstr = duk_to_string(ctx, -1);
-    SendToConsole(cstr);
-//    fprintf(stdout, "%s\n", duk_to_string(ctx, -1));
-//    fflush(stdout);
+void StatusBarAPIWrapper::RegisterModule(duk_context *ctx) {
+    static StatusBarAPIWrapper statusBarApiWrapper;
+    dukglue_push(ctx, &statusBarApiWrapper);
+    duk_put_global_string(ctx, "StatusBar");
+    dukglue_register_method_varargs(ctx, &StatusBarAPIWrapper::Show, "Show");
+}
+
+duk_ret_t StatusBarAPIWrapper::Show(duk_context *ctx) {
+    Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32(ConsoleAPIWrapper::JoinArgs(ctx)));
     return 0;
 }
 

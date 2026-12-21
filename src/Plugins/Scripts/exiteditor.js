@@ -29,6 +29,7 @@ function main(args) {
             for (var i = 0; i < modified.length; i++) {
                 if (!modified[i].Save()) {
                     Console.WriteLine("ERR: Unable to save '" + modified[i].GetName() + "' - not exiting");
+                    StatusBar.Show("ERR: Unable to save '" + modified[i].GetName() + "' - not exiting");
                     return;
                 }
             }

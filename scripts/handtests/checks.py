@@ -1867,11 +1867,13 @@ def console_not_agent(n):
         g.send(ctrl('s'), 1.0)
         with open(os.path.join(work, 'a.txt')) as f:
             n(f.read().startswith('hellox'), 'Ctrl+S saved')
-        n(g.screen.find('chatting-42') is not None and g.screen.find('Buffer saved') is None,
-          "'Buffer saved' is not written into the Agent tab (still shown)")
+        n(g.screen.find('chatting-42') is not None and "Saved 'a.txt'" in g.status_line(),
+          f"the confirmation is on the status line ({g.status_line().strip()[:80]})")
+        n(g.screen.find("Saved 'a.txt'") is not None and sum(t.count("Saved 'a.txt'") for t in g.screen.lines()) == 1,
+          "and only there - not written into the Agent tab (#86)")
         g.send(alt('t'), 0.5)
         g.send(alt('1'), 0.8)
-        n(g.wait_text('Buffer saved', 2), "it is in the Shell tab")
+        n(g.screen.find("Saved 'a.txt'") is None or "Saved 'a.txt'" in g.status_line(), "nor into the Shell tab")
         n(g.quit(), 'quits')
     finally:
         g.kill()
@@ -2056,6 +2058,27 @@ def terminal_app_copy(n):
         g.send(ENTER, 0.3)
         n(g.wait_text('COPYAPP DONE', 3), 'the app ran')
         n(g.wait_for(lambda g: copied() == longpath, 3), f'its copy is on the clipboard, whole ({(copied() or "")[:40]}...)')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
+@check('#86 A confirmation (save) on the status line, not in the terminal; gone by itself after a few seconds')
+def status_confirm(n):
+    sb, work = sandbox('status_confirm')
+    write(os.path.join(work, 'a.txt'), 'hello\n')
+    g = Goat(sb, ['a.txt'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('e'), 0.5)
+        g.send(END, 0.1)
+        g.type('x', wait=0.3)
+        g.quick('.s', 1.0)
+        n("Saved 'a.txt'" in g.status_line(), f'the status line says it ({g.status_line().strip()[:80]})')
+        n(sum(t.count("Saved 'a.txt'") for t in g.screen.lines()) == 1, 'and nothing in the terminal')
+        n(g.wait_for(lambda g: "Saved 'a.txt'" not in g.status_line(), 7), 'gone after a few seconds, nothing pressed')
+        g.quick('.rl', 1.0)
+        n(g.wait_text("Reloaded 'a.txt'", 2) and "Reloaded 'a.txt'" in g.status_line(), '.rl: Reloaded, on the status line')
         n(g.quit(), 'quits')
     finally:
         g.kill()

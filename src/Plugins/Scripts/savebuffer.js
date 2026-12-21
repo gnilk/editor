@@ -14,11 +14,11 @@ function main(args) {
         }
     }
     if (names.length == 1) {
-        Console.WriteLine("Saving as:", names[0]);
         if (doc.SaveAs(names[0])) {
-            Console.WriteLine("Buffer saved as:", doc.GetFileName());
+            StatusBar.Show("Saved as " + doc.GetFileName());
         } else {
             Console.WriteLine("ERR: Unable to save buffer as: ", names[0]);
+            StatusBar.Show("ERR: Unable to save as " + names[0]);
         }
         return;
     }
@@ -31,9 +31,10 @@ function main(args) {
             save(doc);
         } else if (choice == 1) {
             if (doc.Reload()) {
-                Console.WriteLine("Reloaded '" + doc.GetName() + "'");
+                StatusBar.Show("Reloaded '" + doc.GetName() + "'");
             } else {
                 Console.WriteLine("ERR: Unable to reload '" + doc.GetName() + "'");
+                StatusBar.Show("ERR: Unable to reload '" + doc.GetName() + "'");
             }
         }
     });
@@ -61,8 +62,9 @@ function saveAsking(doc) {
 
 function save(doc) {
     if (doc.Save()) {
-        Console.WriteLine("Buffer saved");
+        StatusBar.Show("Saved '" + doc.GetName() + "'");
     } else {
         Console.WriteLine("ERR: Unable to save buffer");
+        StatusBar.Show("ERR: Unable to save '" + doc.GetName() + "'");
     }
 }

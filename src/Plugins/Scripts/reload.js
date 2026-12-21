@@ -22,7 +22,8 @@ function main(args) {
 function reload(doc) {
     if (!doc.Reload()) {
         Console.WriteLine("ERR: Unable to reload '" + doc.GetName() + "' - is it still on disk?");
+        StatusBar.Show("ERR: Unable to reload '" + doc.GetName() + "' - is it still on disk?");
         return;
     }
-    Console.WriteLine("Reloaded '" + doc.GetName() + "'");
+    StatusBar.Show("Reloaded '" + doc.GetName() + "'");
 }

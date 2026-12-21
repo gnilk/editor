@@ -2,7 +2,7 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-21 - Java, #102 (`feature/java-language`, not merged)
+## 2026-12-21 - Java, #102 (`feature/java-language`, merged to dev 12-21)
 
 - [ ] open a real Java project: classes / records / annotations / text blocks look right, nothing stops colouring mid-line
 - [ ] `javac` with an error in the terminal: the Messages tab lists it with its column, F8 lands on the caret's place

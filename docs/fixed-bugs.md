@@ -1,3 +1,14 @@
+## 44. FIXED — a drag in a terminal app that reports the mouse never reached the app
+
+> **FIXED (2026-12-21, `feature/terminal-mouse`).** The press went to the app (`ForwardMouseToApp`), but `RootView` then
+> gave the drag to `TerminalView` (`KeepsDragAfterPress`) and `OnMouseDrag` ran our selection - the app saw a press and
+> nothing else (Claude Code full screen, vim, htop). Now a press the app took remembers its button (`appDragButton`); the
+> drag stays the view's, so `OnMouseDrag` forwards every move (with the button) and the release to the app, clamped into
+> the grid when the pointer is outside, as xterm does. A new press clears it (a lost release). Tests: `terminalcontroller
+> mouse_appdrag` (fails without the fix); check `terminal_app_drag`.
+
+---
+
 ## 45. FIXED — a file open in the editor and moved by the shell stayed at its old place in the tree
 
 > **FIXED (2026-12-21, `fix/ignored-move-tree`).** Found 2026-12-20 (`screenshots/Moving_file_from_gitignore_not_tracked.png`:

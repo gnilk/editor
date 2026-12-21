@@ -8,6 +8,7 @@
 #include "Core/ClipBoard.h"
 #include "Core/Plugins/PluginExecutor.h"
 #include "Core/Editor/Views/PanelView.h"
+#include "Core/Editor/Views/TerminalView.h"
 
 using namespace gedit;
 
@@ -38,6 +39,7 @@ DLL_EXPORT int test_terminalcontroller_ctrlc_local(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_paste(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_promote(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_focus(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_replies_to_pty(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_commit_history(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_dotcommand(ITesting *t);
@@ -1313,5 +1315,42 @@ DLL_EXPORT int test_terminalcontroller_settled(ITesting *t) {
     TR_ASSERT(t, c.HasFocus());
     c.SetFocus(false);
     TR_ASSERT(t, !c.HasFocus());
+    return kTR_Pass;
+}
+
+// open-bugs #44: a drag in an app that reports the mouse (?1002 + SGR) is the app's - the press, every move (with the
+// button) and the release reach it, also past the view's edge (clamped); our selection never starts
+DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t) {
+    TerminalView view(Rect(40, 10));
+    auto &c = view.GetController();
+    c.Resize(40, 10);
+    std::string sent;
+    CaptureInput(c, sent, true);
+    FeedPty(c, "\x1b[?1002;1006h");
+
+    auto event = [](MouseEvent::kMouseEventKind kind, int x, int y) {
+        MouseEvent mouseEvent;
+        mouseEvent.kind = kind;
+        mouseEvent.button = MouseEvent::kButtonLeft;
+        mouseEvent.x = x;
+        mouseEvent.y = y;
+        mouseEvent.clicks = 1;
+        return mouseEvent;
+    };
+    auto press = event(MouseEvent::kMouseEventKind_Press, 2, 3);
+    TR_ASSERT(t, view.OnMouseEvent(press));
+    TR_ASSERT(t, view.KeepsDragAfterPress(press));        // RootView hands it the drag
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Move, 5, 3));
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Move, 50, 20));    // outside: the last cell
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Release, 50, 20));
+    TR_ASSERT(t, sent == "\x1b[<0;3;4M\x1b[<32;6;4M\x1b[<32;40;10M\x1b[<0;40;10m");
+
+    // The app's drag is over: a later press the app doesn't take is ours again
+    FeedPty(c, "\x1b[?1002l");
+    sent.clear();
+    auto plain = event(MouseEvent::kMouseEventKind_Press, 2, 3);
+    view.OnMouseEvent(plain);
+    view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Move, 5, 3));
+    TR_ASSERT(t, sent.empty());
     return kTR_Pass;
 }

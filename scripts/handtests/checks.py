@@ -1905,6 +1905,50 @@ def drag_select(n):
         g.kill()
 
 
+@check('open-bugs #44 A drag in a terminal app that reports the mouse reaches the app: press, moves, release')
+def terminal_app_drag(n):
+    sb, work = sandbox('terminal_app_drag')
+    log = os.path.join(work, 'mouse.log')
+    # The app: mouse reporting on (?1002 button-event + SGR), raw, records what it reads until a release comes
+    write(os.path.join(work, 'mouseapp.py'), (
+        'import os, sys, termios, tty\n'
+        'fd = sys.stdin.fileno()\n'
+        'old = termios.tcgetattr(fd)\n'
+        'tty.setraw(fd)\n'
+        'sys.stdout.write("\\x1b[?1002h\\x1b[?1006hMOUSEAPP READY\\r\\n"); sys.stdout.flush()\n'
+        'got = b""\n'
+        'try:\n'
+        '    while not got.endswith(b"m"):\n'
+        '        got += os.read(fd, 64)\n'
+        'finally:\n'
+        '    sys.stdout.write("\\x1b[?1002l\\x1b[?1006l"); sys.stdout.flush()\n'
+        '    termios.tcsetattr(fd, termios.TCSADRAIN, old)\n'
+        f'open({log!r}, "wb").write(got)\n'))
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('python3 mouseapp.py', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_text('MOUSEAPP READY', 4), 'the app runs, mouse reporting on')
+        at = g.screen.find('MOUSEAPP READY')
+        if at is None:
+            return
+        r, c = at
+        g.send(sgr_mouse('press', c + 2, r), 0.3)
+        g.send(sgr_mouse('move', c + 5, r), 0.2)
+        g.send(sgr_mouse('move', c + 8, r), 0.2)
+        g.send(sgr_mouse('release', c + 8, r), 0.6)
+        got = open(log, 'rb').read().decode('latin-1') if os.path.exists(log) else ''
+        kinds = re.findall(r'\x1b\[<(\d+);\d+;\d+([Mm])', got)
+        n(kinds[:1] == [('0', 'M')] and ('32', 'M') in kinds and kinds[-1:] == [('0', 'm')],
+          f'the app got the press, the moves (32) and the release: {kinds}')
+        n(selected_rows(g) == [], f'no selection of ours ({selected_rows(g)})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

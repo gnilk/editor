@@ -8,19 +8,6 @@ Numbers are stable (commits, docs and notes refer to them) - a fixed bug is remo
 
 ---
 
-## 44. A drag in a terminal app that reports the mouse never reaches the app (since #90)
-
-Found 2026-12-14 (Claude Code full screen in a terminal tab: its own drag selection never shows, though it does in
-Ghostty). `TerminalView::OnMouseEvent` forwards a plain left press to the app (`ForwardMouseToApp`) and returns true;
-`RootView` then asks `KeepsDragAfterPress`, which looks only at the button and modifiers, says yes, and makes the
-terminal the `dragView`. Every move and the release then go to `TerminalView::OnMouseDrag`, which does our selection's
-edge scroll and `Extend` and forwards nothing. So the app sees a press, no motion and no release. Affects every app
-that reports the mouse (Claude Code full screen, vim's mouse drag, htop). Fix: remember that the press went to the app
-and either return false from `KeepsDragAfterPress` for it, or (better, so a drag outside the view still reaches the app)
-forward the moves and the release from `OnMouseDrag` while that drag lasts. Test: a fake controller with mouse modes on -
-press, moves, release all produce reports; a `checks.py` check with a small script that turns `?1002h` / `?1006h` on and
-prints what it reads. Hitlist #95 / usability §24.
-
 ## 43. A `//` comment after a preprocessor line isn't coloured as a comment (C/C++)
 
 Found 2026-12-11 in daily use (`screenshots/pragma_comment.png`): `#pragma GCC unroll 1       // size: an unrolled ...` -

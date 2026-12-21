@@ -151,10 +151,17 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
         ClearUnderline();
         return true;
     }
+    if (mouseEvent.kind == MouseEvent::kMouseEventKind_Press) {
+        // A new press: an app drag before it is over (its release was lost)
+        appDragButton = MouseEvent::kButtonNone;
+    }
     if (controller.IsAppActive()) {
         // Shift keeps the mouse for the editor even when the app reports it (xterm's override)
         bool isShift = (mouseEvent.modifiers & (Keyboard::kMod_LeftShift | Keyboard::kMod_RightShift)) != 0;
         if (!isShift && ForwardMouseToApp(mouseEvent)) {
+            if (mouseEvent.kind == MouseEvent::kMouseEventKind_Press) {
+                appDragButton = mouseEvent.button;
+            }
             return true;
         }
         // Alt-screen apps (vi/less) own scrolling themselves (§5.2: never scrollable here)
@@ -204,15 +211,23 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
     return true;
 }
 
-// A left press OnMouseEvent took for a selection (not one forwarded to an app, nor a Cmd/Ctrl+click)
+// A left press OnMouseEvent took for a selection (not a Cmd/Ctrl+click), or any press it forwarded to the app - that
+// drag is the app's, wherever the pointer goes
 bool TerminalView::KeepsDragAfterPress(const MouseEvent &press) {
+    if ((appDragButton != MouseEvent::kButtonNone) && (press.button == appDragButton)) {
+        return true;
+    }
     return (press.button == MouseEvent::kButtonLeft) &&
            ((press.modifiers & (Keyboard::CtrlMask() | Keyboard::CmdMask() | Keyboard::AltMask())) == 0);
 }
 
 // Each move takes the selection to the pointer; past the top or the bottom the view scrolls a row a move, so a drag
-// reaches into the scrollback
+// reaches into the scrollback. A drag the app has: the moves and the release go to it.
 void TerminalView::OnMouseDrag(const MouseEvent &mouseEvent) {
+    if (appDragButton != MouseEvent::kButtonNone) {
+        ForwardDragToApp(mouseEvent);
+        return;
+    }
     if (mouseEvent.kind != MouseEvent::kMouseEventKind_Move) {
         return;
     }
@@ -353,6 +368,23 @@ void TerminalView::DrawSelection(DrawContext &dc) {
         dc.DrawLineOverlays(y);
     }
     dc.ClearOverlays();
+}
+
+// The app's drag (open-bugs #44): each move with the pressed button held, the release - at the cell under the pointer,
+// clamped into the view when it is outside (as xterm reports it), so the app hears the end of a drag past the edge
+void TerminalView::ForwardDragToApp(const MouseEvent &mouseEvent) {
+    auto contentRect = GetContentRect();
+    auto origin = contentRect.TopLeft();
+    MouseEvent event = mouseEvent;
+    event.x = std::clamp(event.x, origin.x, origin.x + std::max(contentRect.Width() - 1, 0));
+    event.y = std::clamp(event.y, origin.y, origin.y + std::max(contentRect.Height() - 1, 0));
+    event.button = appDragButton;
+    if (mouseEvent.kind == MouseEvent::kMouseEventKind_Release) {
+        appDragButton = MouseEvent::kButtonNone;
+    }
+    if ((event.kind == MouseEvent::kMouseEventKind_Move) || (event.kind == MouseEvent::kMouseEventKind_Release)) {
+        ForwardMouseToApp(event);
+    }
 }
 
 // Mouse reporting (?1000/1002/1003, SGR or X10 bytes): the event at its grid cell, if the app's mode reports it

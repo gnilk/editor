@@ -87,6 +87,7 @@ namespace gedit {
         // The file 'path' names, as the shell in this terminal sees it, else as the last build does; empty when none has it
         std::string ResolveClickedPath(const std::string &path);
         bool ForwardMouseToApp(const MouseEvent &mouseEvent);
+        void ForwardDragToApp(const MouseEvent &mouseEvent);
         // A move with a modifier held and no button: underline what a click with it would open, if it opens anything
         void UnderlineAtPointer(const MouseEvent &mouseEvent);
         bool IsClickablePath(const std::string &path);
@@ -129,6 +130,9 @@ namespace gedit {
 
         // The cell of the last press, view relative - read by OpenPlaceAtClick
         std::optional<Point> pressedCell;
+        // The button of a press that went to the app (it reports the mouse): its drag is the app's - the moves and the
+        // release go to it, not to our selection (open-bugs #44). kButtonNone: no such drag
+        int appDragButton = MouseEvent::kButtonNone;
         // Under the pointer while the open-modifier is held; the paths looked up meanwhile (a file or not), so a move along a
         // word doesn't ask the file system again
         std::vector<UnderlineSpan> underlined;

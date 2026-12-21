@@ -24,6 +24,7 @@ DLL_EXPORT int test_foldermonitor_fsevents(ITesting *t);
 DLL_EXPORT int test_foldermonitor_stopinflight(ITesting *t);
 DLL_EXPORT int test_foldermonitor_repeat(ITesting *t);
 DLL_EXPORT int test_foldermonitor_watchignored(ITesting *t);
+DLL_EXPORT int test_foldermonitor_watchignored_move(ITesting *t);
 }
 
 DLL_EXPORT int test_foldermonitor(ITesting *t) {
@@ -262,6 +263,42 @@ DLL_EXPORT int test_foldermonitor_watchignored(ITesting *t) {
     { std::ofstream(root / "out" / "x.o") << "x\n"; }
     collector.WaitAndRun(1000ms);
     TR_ASSERT(t, !dirty.contains(root / "out"));
+
+    TR_ASSERT(t, monitor->Stop());
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// A file moved from one listed ignored folder to another (a nested one, a top-level one): both folders are dirty
+DLL_EXPORT int test_foldermonitor_watchignored_move(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_fm_watchignored_move");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "private");
+    fs::create_directories(root / "docs" / "seeding");
+    { std::ofstream(root / ".gitignore") << "/private/\ndocs/seeding/\n"; }
+    { std::ofstream(root / "docs" / "seeding" / "scratch.txt") << "x\n"; }
+
+    PostCollector collector;
+    std::set<fs::path> dirty;
+    auto monitor = CreatePlatformPoint(root);
+    monitor->SetExclusionRules(ExclusionRules::Create(root, {}, true));
+    monitor->SetPostToMain([&collector](std::function<void()> callback) { collector.Post(std::move(callback)); });
+    monitor->SetDirtyHandler([&dirty](const std::set<fs::path> &folders, bool) {
+        dirty.insert(folders.begin(), folders.end());
+    });
+    monitor->WatchIgnored(root / "docs" / "seeding");
+    monitor->WatchIgnored(root / "private");
+    TR_ASSERT(t, monitor->Start());
+    std::this_thread::sleep_for(300ms);
+
+    fs::rename(root / "docs" / "seeding" / "scratch.txt", root / "private" / "scratch.txt");
+    collector.RunUntil([&dirty, &root]() {
+        return dirty.contains(root / "private") && dirty.contains(root / "docs" / "seeding");
+    }, 3000ms);
+    TR_ASSERT(t, dirty.contains(root / "docs" / "seeding"));
+    TR_ASSERT(t, dirty.contains(root / "private"));
 
     TR_ASSERT(t, monitor->Stop());
     fs::remove_all(root, ec);

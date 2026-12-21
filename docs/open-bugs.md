@@ -4,9 +4,34 @@ Durable list of known defects we've chosen NOT to fix in-place yet, with enough 
 up cold. Referenced from CLAUDE.md ("Documentation") so it surfaces each session.
 
 Numbers are stable (commits, docs and notes refer to them) - a fixed bug is removed, never renumbered.
-**Next bug is #45.**
+**Next bug is #46.**
 
 ---
+
+## 45. A file moved between two ignored folders shown in the tree isn't reflected (macOS)
+
+Found 2026-12-20 (user, `screenshots/Moving_file_from_gitignore_not_tracked.png`, retcalc2 on a fb863839 build):
+`mv docs/seeding/scratch_path.txt private` in a terminal tab - both folders `.gitignore`d, both expanded in the tree. The
+tree still shows the file in `docs/seeding/` and not in `private/`.
+
+**By design it should work:** since open-bugs #40 an ignored folder the tree lists (expanded, a file opened below it,
+expanded in a restored session - `WorkspaceView` `FillTreeView` -> `ScanNode`) is watched: `Workspace::WatchIfIgnored`
+-> `FolderMonitor::MonitorPoint::WatchIgnored`; `IsPathExcluded` lets its entries through, and on macOS a top-level
+ignored folder left out at the OS level restarts the stream (`OnWatchIgnored`). Only folders never listed stay deaf.
+
+**Not the monitor:** `test_foldermonitor_watchignored_move` (2026-12-21) - `docs/seeding/` and `/private/` ignored,
+both given to `WatchIgnored`, the file renamed between them - both folders come out dirty, on macOS. So the gap is in
+the workspace layer. Suspects, in order:
+- `WatchIfIgnored` not reached for these folders on this run (the root's monitor not created yet when the session's
+  expanded folders were listed? `HasFolderMonitor()` false -> silently nothing).
+- The dirty-folder reconcile (`Workspace::ReconcileFolder` / `DoReconcileFolder`) skipping or mis-listing an
+  ignored folder, or the view not rebuilt after it.
+- Also in the screenshot: the files saved from the editor into those folders (`scratch_path.txt`,
+  `qa_sleep_jan.txt`) are drawn undimmed while their siblings are dimmed - a node added by a save doesn't get
+  `SetIgnored` (look at where a save adds the node, vs `ApplyFsEntry` / the reconcile at `Workspace.cpp` ~1024).
+
+Next: the same move in a `test_workspace` case over a real `Workspace` with a monitor (expand both, move, flush);
+else instrument `WatchIfIgnored` and the reconcile in the app.
 
 ## 44. A drag in a terminal app that reports the mouse never reaches the app (since #90)
 

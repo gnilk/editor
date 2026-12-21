@@ -30,8 +30,8 @@ static const std::string cfgSectionName = "editorview";
 namespace {
     class DocumentRowLayout : public NavRowLayout {
     public:
-        DocumentRowLayout(const std::vector<Line::Ref> &lines, int tabSize, WrapMode wrapMode, int wrapWidth) :
-            lines(lines), tabSize(tabSize), wrapMode(wrapMode), wrapWidth(wrapWidth) {
+        DocumentRowLayout(const std::vector<Line::Ref> &newLines, int newTabSize, WrapMode newWrapMode, int newWrapWidth) :
+            lines(newLines), tabSize(newTabSize), wrapMode(newWrapMode), wrapWidth(newWrapWidth) {
         }
         size_t ItemCount() const override {
             return lines.size();

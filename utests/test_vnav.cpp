@@ -40,7 +40,7 @@ namespace {
     // Lines of plain text (no tabs), hard-wrapped every 'width' chars - width 0 = no wrap
     class FakeRowLayout : public NavRowLayout {
     public:
-        FakeRowLayout(std::vector<std::u32string> lines, size_t width) : lines(std::move(lines)), width(width) {
+        FakeRowLayout(std::vector<std::u32string> newLines, size_t newWidth) : lines(std::move(newLines)), width(newWidth) {
         }
         size_t ItemCount() const override {
             return lines.size();

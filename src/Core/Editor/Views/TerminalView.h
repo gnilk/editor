@@ -60,6 +60,18 @@ namespace gedit {
                                                           const std::function<bool(const std::string &)> &isFile);
         // The keymap's 'mouse:' binding for a left click with these modifiers is OpenPlaceAtClick
         static bool IsOpenPlaceClick(const std::string &keymapName, const MouseEvent &mouseEvent);
+
+        // The line being typed at the prompt, wrapped at the view's width (hitlist #99): prompt + input from column 0 of
+        // the first of 'nRows' bottom rows, the caret at (caretRow, caretCol) of them. A caret just past a full row is on
+        // the next one. At most 'maxRows' rows - the first ones go past the top.
+        struct InputRows {
+            int nRows = 1;
+            int caretRow = 0;
+            int caretCol = 0;
+            int skippedRows = 0;    // rows of it past the top of the view (the prompt's among them)
+            bool operator==(const InputRows &other) const = default;
+        };
+        static InputRows LayoutInputRows(int promptLen, int inputLen, int caretX, int width, int maxRows);
         // The I-beam: what is under the pointer is text
         std::optional<kPointerShape> PointerShapeAt(int x, int y) override {
             return viewRect.PointInRect(x, y) ? std::optional(kPointerShape::kText) : std::nullopt;

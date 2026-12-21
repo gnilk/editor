@@ -623,14 +623,21 @@ void TerminalView::DrawTerminal(DrawContext &dc) {
 
     int cursorGridRow = screen.GetCursorPos().y;
     int promptLen     = screen.GetCursorPos().x;
+    auto inputLine = controller.GetInputLine();
+    bool isLocalInput = !controller.DoesShellOwnLineEditing();
+    // The prompt and what is typed after it, over as many bottom rows as they need (#99)
+    auto inputRows = isLocalInput ? LayoutInputRows(promptLen, (int)inputLine->Length(), controller.GetCursorXPos(),
+                                                    dc.GetRect().Width(), viewHeight)
+                                  : InputRows{};
+    int historyViewRows = viewHeight - inputRows.nRows;
 
     // Following the bottom (default): anchor content to the bottom with blank space at the top
     // when it is shorter than the view (standard terminal behaviour — content flows up from prompt).
     int historyRows = (int)(historyBottom - historyTop);
-    uint64_t windowTop = historyBottom - (uint64_t)std::min(historyRows, viewHeight - 1);
-    int blankRows = std::max(0, (viewHeight - 1) - historyRows);
+    uint64_t windowTop = historyBottom - (uint64_t)std::min(historyRows, std::max(historyViewRows, 0));
+    int blankRows = std::max(0, historyViewRows - historyRows);
 
-    for (int viewY = 0; viewY < viewHeight - 1; viewY++) {
+    for (int viewY = 0; viewY < historyViewRows; viewY++) {
         dc.ClearLine(viewY);
         if (viewY < blankRows) {
             continue;
@@ -638,10 +645,12 @@ void TerminalView::DrawTerminal(DrawContext &dc) {
         drawAbsRow(windowTop + (uint64_t)(viewY - blankRows), viewY);
     }
 
-    // Bottom row: render the prompt portion using DrawScreenRow so per-cell
-    // colors are preserved, then draw the user's inputLine text after it.
-    int inputViewRow = viewHeight - 1;
-    dc.ClearLine(inputViewRow);
+    // The bottom rows: the prompt portion using DrawScreenRow so per-cell colors are preserved, then the user's
+    // inputLine text after it, wrapped at the view's width
+    int inputViewRow = viewHeight - inputRows.nRows;
+    for (int y = inputViewRow; y < viewHeight; y++) {
+        dc.ClearLine(y);
+    }
     drawnAbs[(size_t)inputViewRow] = (int64_t)historyBottom;
 
     auto &cursorRow = screen.GetRow(cursorGridRow);
@@ -656,21 +665,53 @@ void TerminalView::DrawTerminal(DrawContext &dc) {
         return;
     }
 
-    if (promptLen > 0) {
+    if ((promptLen > 0) && (inputRows.skippedRows == 0)) {
         TerminalScreen::Row promptPart(cursorRow.begin(),
                                       cursorRow.begin() + std::min(promptLen, (int)cursorRow.size()));
         DrawScreenRow(dc, promptPart, inputViewRow);
     }
 
     dc.SetColor(termColors.GetColor("foreground"), termColors.GetColor("background"));
-    auto inputLine = controller.GetInputLine();
-    if (inputLine->Length() > 0) {
-        dc.DrawStringAt(promptLen, inputViewRow, inputLine->Buffer());
-        RecordDrawnRow(inputViewRow, inputLine->Buffer(), promptLen);
+    // Row by row from where the prompt ends; the rows it goes on over are recorded as wrapped, so a selection or a
+    // URL across them reads as one line. Rows that went past the top (a line taller than the view) are not drawn.
+    int width = std::max(dc.GetRect().Width(), 1);
+    auto &text = inputLine->Buffer();
+    int firstRow = viewHeight - inputRows.nRows;
+    int skippedRows = inputRows.skippedRows;
+    size_t idxChar = 0;
+    for (int row = 0; idxChar < text.size(); row++) {
+        int startCol = (row == 0) ? std::min(promptLen, width) : 0;
+        size_t nChars = std::min(text.size() - idxChar, (size_t)std::max(width - startCol, 0));
+        int viewY = firstRow + row - std::max(skippedRows, 0);
+        if ((viewY >= firstRow) && (viewY < viewHeight)) {
+            auto part = text.substr(idxChar, nChars);
+            dc.DrawStringAt(startCol, viewY, part);
+            RecordDrawnRow(viewY, part, startCol);
+            drawnWrapped[(size_t)viewY] = (idxChar + nChars < text.size());
+        }
+        idxChar += nChars;
     }
 
-    cursor.position.y = inputViewRow;
-    cursor.position.x = controller.GetCursorXPos();
+    cursor.position.y = firstRow + inputRows.caretRow;
+    cursor.position.x = inputRows.caretCol;
+}
+
+TerminalView::InputRows TerminalView::LayoutInputRows(int promptLen, int inputLen, int caretX, int width, int maxRows) {
+    InputRows rows;
+    width = std::max(width, 1);
+    maxRows = std::max(maxRows, 1);
+    int caretPos = promptLen + caretX;
+    int lastPos = std::max(promptLen + inputLen, caretPos);
+    int nNeeded = lastPos / width + 1;
+    // A line that exactly fills its last row has its end there - unless the caret is past it
+    if ((lastPos > 0) && ((lastPos % width) == 0) && (caretPos < lastPos)) {
+        nNeeded -= 1;
+    }
+    rows.nRows = std::min(nNeeded, maxRows);
+    rows.skippedRows = nNeeded - rows.nRows;
+    rows.caretRow = std::max(caretPos / width - rows.skippedRows, 0);
+    rows.caretCol = caretPos % width;
+    return rows;
 }
 
 // A foreground job on the primary screen (dialog, python, make, ...): like the shell view - bottom-anchored, history

@@ -41,6 +41,7 @@ DLL_EXPORT int test_terminalcontroller_promote(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_focus(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_inputrows(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_replies_to_pty(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_commit_history(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_dotcommand(ITesting *t);
@@ -1387,5 +1388,25 @@ DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t) {
     move.x = 4;
     view.OnMouseDrag(move);
     TR_ASSERT(t, sent.empty());     // with 'yes' the press and the move are reported (mouse_appdrag)
+    return kTR_Pass;
+}
+
+// hitlist #99: the line typed at the prompt wraps at the view's width - rows needed, the caret's row and column
+DLL_EXPORT int test_terminalcontroller_inputrows(ITesting *t) {
+    using IR = TerminalView::InputRows;
+    // Fits: one row, the caret after the prompt + text
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 5, 5, 10, 20) == IR{1, 0, 7, 0}));
+    // Prompt 2 + 15 chars at width 10: two rows, the caret on the second
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 15, 15, 10, 20) == IR{2, 1, 7, 0}));
+    // The caret moved back into the first row
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 15, 3, 10, 20) == IR{2, 0, 5, 0}));
+    // Exactly full and the caret at the end: it goes to the start of a new row
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 8, 8, 10, 20) == IR{2, 1, 0, 0}));
+    // Exactly full, the caret inside: no empty row below
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 8, 4, 10, 20) == IR{1, 0, 6, 0}));
+    // Taller than the view: the last rows, the first one past the top
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 38, 38, 10, 3) == IR{3, 2, 0, 2}));
+    // Nothing typed
+    TR_ASSERT(t, (TerminalView::LayoutInputRows(0, 0, 0, 10, 20) == IR{1, 0, 0, 0}));
     return kTR_Pass;
 }

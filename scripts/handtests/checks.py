@@ -1999,6 +1999,28 @@ def terminal_mouse_kept(n):
         g.kill()
 
 
+@check('#99 The line typed at the prompt wraps at the panel\'s width; Enter runs it whole')
+def terminal_input_wrap(n):
+    sb, work = sandbox('terminal_input_wrap')
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        line = 'echo STARTMARK' + '-' * 200 + 'ENDMARK'
+        g.type(line, wait=0.3)
+        rows = g.screen.lines()
+        start = next((i for i, text in enumerate(rows) if 'STARTMARK' in text), None)
+        end = next((i for i, text in enumerate(rows) if 'ENDMARK' in text), None)
+        n((start is not None) and (end is not None) and (end > start),
+          f'the start and the end are both shown, the end on a later row (rows {start}, {end})')
+        g.send(ENTER, 0.5)
+        n(g.wait_for(lambda g: sum(text.count('ENDMARK') for text in g.screen.lines()) >= 2, 3),
+          'Enter runs it: the echo prints it')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

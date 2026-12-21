@@ -2,7 +2,16 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-21 - confirmations on the status line, #86 (`feature/status-messages`, not merged)
+## 2026-12-21 - Java, #102 (`feature/java-language`, not merged)
+
+- [ ] open a real Java project: classes / records / annotations / text blocks look right, nothing stops colouring mid-line
+- [ ] `javac` with an error in the terminal: the Messages tab lists it with its column, F8 lands on the caret's place
+- [ ] an uncaught exception from `java` (with a `Caused by`): F8 opens the root cause's own frame
+- [ ] (if Maven / Gradle at hand) `mvn compile` / `./gradlew test` with a failure: listed once each, F8 finds the file
+- [ ] `.ll java`, `.ll .yml` - only the matching languages
+- [ ] Linux SDL2: the above
+
+## 2026-12-21 - confirmations on the status line, #86 (merged to dev 12-21)
 
 - [ ] Cmd+S / `.s`: "Saved 'x'" after the file info on the status line, the `*` goes; nothing in the terminal; gone after ~4 s
 - [ ] `.rl`, `.fmf`, `.encoding utf-8`, `.line_endings unix`: their confirmation on the status line

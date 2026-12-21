@@ -187,7 +187,7 @@ Typed in quick mode (`Esc`, then `.name` or `.short`, `Enter`) or at the termina
 | `.help` | `.h` |  | help |
 | `.hello` | `.hello` |  | hello |
 | `.setlanguage` | `.sl` | language identifier | Set the language of the active buffer |
-| `.listlanguages` | `.ll` |  | List supported languages |
+| `.listlanguages` | `.ll` | text to match | List supported languages: [text] - only those whose line holds it (a name, an extension) |
 | `.listviews` | `.lv` |  | List available views |
 | `.hideview` | `.hv` |  | Hide a view |
 | `.showview` | `.sv` |  | Show a view |

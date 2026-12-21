@@ -8,6 +8,18 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## Java: highlighting and build messages (2026-12-21) ✅
+
+**Hitlist #102** (`support-languages.md` §7 step 4, `build-messages.md` §9). **Load-bearing decisions:** nothing new in the
+engine - `java.yml` alone (`after_name:` from Go gives the declared type names; the prefix rule the annotations); a type
+state that every operator and brace ends, found on a real tree (`Object.class }`). Build messages: javac's column from
+its caret line (its own continuation - the source line may not be indented); Maven's `path:[line,col]`; a stack trace is
+one error at the root cause's own frame, its file named by package and found under Maven / Gradle source roots; Gradle's
+`X > test FAILED`. Tried on Commons Lang and Gson (937 files): no line stuck, braces balance. `.ll [text]` filters - the
+full list had outgrown the console panel the app checks read.
+
+---
+
 ## Go: highlighting, tab indentation, build messages (2026-12-11) ✅
 
 **Hitlist #89** (`support-languages.md` §7 step 3, `build-messages.md` step 4). The user's everyday backend language, and the

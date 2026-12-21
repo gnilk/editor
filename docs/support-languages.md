@@ -2,8 +2,8 @@
 
 Status: phase 1 built and merged (2026-11-13: `DataLanguage`, `LanguageFileSet`, `json.yml`); phase 2 step 1 - CMake - built
 2026-11-17 (`cmake.yml`, case folding, generic numbers, `filenames:`); step 2 - Python - built 2026-11-20 (`python.yml`, the
-prefix rule); step 3 - Go - built 2026-12-11 (`go.yml`, `gomod.yml`, `after_name:`, hex floats, tab indentation); phases
-3-4 planned (hitlist #12, #14).
+prefix rule); step 3 - Go - built 2026-12-11 (`go.yml`, `gomod.yml`, `after_name:`, hex floats, tab indentation); step 4 -
+Java - built 2026-12-21 (`java.yml`, nothing new in the engine); phases 3-4 planned (hitlist #12, #14).
 
 More languages - CMake and Python first - and a way to add one **without recompiling**. A language is one file
 (`python.yml`): its name, the extensions it claims, who wrote it and when, and the definitions the tokenizer needs. The
@@ -351,6 +351,22 @@ Step 3, Go, done 2026-12-11 (hitlist #89):
   files - both the compiler's syntax-error tests.
 - Known wrong spots (in the file's header): a func literal returning a named type colours the type as the name
   (`func() *Node {`) - no look-ahead; the names in a grouped `type ( ... )` stay plain.
+
+Step 4, Java, done 2026-12-21 (hitlist #102) - `java.yml` alone, the engine as Go left it:
+- `class` / `interface` / `enum` / `record` and `new` / `extends` / `implements` / `throws` / `permits` push `in_type`
+  (`regular: user_type`, `after_name: pop`): the first name is a type. Any operator or brace ends it without one -
+  `Foo.class)`, `types = { Object.class }`, `record = 1`. A primitive stays `known_type` (`new int[3]`); a comment before
+  the name is skipped.
+- Annotations through the prefix rule (`@Override`, `@org.junit.Test`, `macro_identifier`). `"""text blocks"""` span lines
+  (a single `"` inside is text, `\"` doesn't close); `"..."` ends with its line; chars are `char`. Numbers: the generic
+  matcher with `LlFfDd` suffixes (`0xFFL`, `2.5f`, `1_000`, `0b1010`, hex floats). `/** Javadoc */` is a block comment.
+- Tried on Apache Commons Lang (666 files, 225k lines) and Gson (271 files, 60k lines): no line where the tokenizer stops
+  early, braces balance everywhere, no file ends inside a string or comment. The first run found `Object.class }` (an
+  annotation's value) stopping its line - `in_type` had no `}`; now every operator and brace ends it. Neither tree has a
+  text block - the unit tests have them.
+- Known wrong spots (in the file's header): a method's name isn't coloured - Java has no keyword before a declaration;
+  only the first type of `implements A, B` is a type; a variable named `record` / `permits` colours the next word.
+- Not here: the code index (Go to symbol in Java) - its own row when wanted, as #94 is Go's.
 
 **Phase 3 - extensible without recompiling.**
 - The user directory (the project directory later).

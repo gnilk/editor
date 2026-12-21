@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <optional>
 
 #include "BuildOutputParser.h"
 
@@ -13,9 +14,15 @@ namespace fs = std::filesystem;
 
 // A panic's message lines before its 'goroutine N [running]:'
 static const size_t MAX_GO_PANIC_LINES_BEFORE_TRACE = 8;
+// A Java stack trace's lines kept as detail - a framework's trace runs to hundreds
+static const size_t MAX_JAVA_TRACE_LINES = 50;
 
 static bool StartsWith(std::string_view text, std::string_view prefix) {
     return text.substr(0, prefix.size()) == prefix;
+}
+
+static bool EndsWith(std::string_view text, std::string_view suffix) {
+    return (text.size() >= suffix.size()) && (text.substr(text.size() - suffix.size()) == suffix);
 }
 
 static bool IsIndented(std::string_view line) {
@@ -125,6 +132,11 @@ void BuildOutputParser::Finish() {
     if (isInGoPanic) {
         EndGoPanic();
     }
+    if (isInJavaTrace) {
+        EndJavaTrace();
+    }
+    gradleTestCase.clear();
+    previousLine.clear();
     goTestPending.clear();
     isInGoTestFail = false;
     escState = kEscState::kText;
@@ -133,6 +145,13 @@ void BuildOutputParser::Finish() {
     pendingContext.clear();
     isInPythonTraceback = false;
     pythonFrames.clear();
+    javacLine = kJavacLine::kSource;
+    previousLine.clear();
+    isInJavaTrace = false;
+    javaCauses.clear();
+    javaTraceLines.clear();
+    gradleTestCase.clear();
+    gradleTestClass.clear();
 }
 
 void BuildOutputParser::Reset() {
@@ -226,6 +245,7 @@ void BuildOutputParser::EndLine() {
     auto end = current.find_last_not_of(" \t");
     current.resize((end == std::string::npos) ? 0 : end + 1);
     ParseLine(current);
+    previousLine = std::move(current);
     current.clear();
     numLines++;
 }
@@ -236,12 +256,12 @@ void BuildOutputParser::ParseLine(const std::string &line) {
         return;
     }
     // A traceback's lines are its own - also right after a message whose continuation would take indented lines
-    if (ParsePython(line) || ParseGoPanic(line)) {
+    if (ParsePython(line) || ParseGoPanic(line) || ParseJavaTrace(line)) {
         continuation = kContinuation::kNone;
         return;
     }
     // A test's message is indented - before a message's continuation would take it as detail
-    if (ParseGoTest(line)) {
+    if (ParseGoTest(line) || ParseGradleTest(line)) {
         continuation = kContinuation::kNone;
         return;
     }
@@ -251,7 +271,7 @@ void BuildOutputParser::ParseLine(const std::string &line) {
     continuation = kContinuation::kNone;
     isSkippingRepeat = false;
     if (ParseTrun(line) || ParseCMake(line) || ParseRust(line) || ParsePythonWarning(line) || ParseGo(line) ||
-        ParseLinker(line) || ParseCompiler(line) || ParseIncludeContext(line)) {
+        ParseMaven(line) || ParseLinker(line) || ParseCompiler(line) || ParseIncludeContext(line)) {
         return;
     }
     pendingContext.clear();
@@ -316,6 +336,48 @@ bool BuildOutputParser::ParseContinuation(const std::string &line) {
         if (StartsWith(line, ">>> ")) {
             ParseLinkerReference(line);
             addDetail(line);
+            return true;
+        }
+        return false;
+    }
+
+    if (continuation == kContinuation::kJavac) {
+        // The source line as it is in the file - not indented at the top level ('import java.util.Lisst;')
+        if (javacLine == kJavacLine::kSource) {
+            addDetail(line);
+            javacLine = kJavacLine::kCaret;
+            return true;
+        }
+        // The caret under it, tabs as in the source: its place is the column
+        if (javacLine == kJavacLine::kCaret) {
+            javacLine = kJavacLine::kNotes;
+            auto caret = line.find_first_not_of(" \t");
+            if ((caret != std::string::npos) && (line[caret] == '^') && (caret + 1 == line.size())) {
+                if (!isSkippingRepeat && !messages.empty()) {
+                    messages.back().column = (uint32_t)caret + 1;
+                }
+                addDetail(line);
+                return true;
+            }
+        }
+        // '  symbol:   variable missing', '  location: class App', '  where E is a type-variable:'
+        if (IsIndented(line)) {
+            addDetail(line);
+            return true;
+        }
+        return false;
+    }
+
+    if (continuation == kContinuation::kMaven) {
+        // In the build's own listing the lines are javac's; in the summary at the end each is an '[ERROR]   ' line
+        for (auto prefix : {"[ERROR]   ", "[WARNING]   "}) {
+            if (StartsWith(line, prefix)) {
+                addDetail(Trim(std::string_view(line).substr(std::string_view(prefix).size())));
+                return true;
+            }
+        }
+        if (IsIndented(line)) {
+            addDetail(Trim(line));
             return true;
         }
         return false;
@@ -741,6 +803,270 @@ void BuildOutputParser::EndGoPanic() {
     Add(std::move(goPanic), kContinuation::kNone, true);
 }
 
+// Maven (maven-compiler-plugin) - javac's messages with the place in brackets:
+//   [ERROR] /work/app/src/main/java/com/example/App.java:[8,17] cannot find symbol
+//     symbol:   variable missing
+//   [WARNING] C:\work\app\src\main\java\App.java:[11,16] unchecked call to add(E) ...
+// The summary after 'BUILD FAILURE' lists them again, each line '[ERROR] '-prefixed - repeats.
+bool BuildOutputParser::ParseMaven(const std::string &line) {
+    BuildMessage message;
+    std::string_view rest;
+    if (StartsWith(line, "[ERROR] ")) {
+        rest = std::string_view(line).substr(8);
+    } else if (StartsWith(line, "[WARNING] ")) {
+        rest = std::string_view(line).substr(10);
+        message.severity = BuildMessage::kSeverity::kWarning;
+    } else {
+        return false;
+    }
+    auto open = rest.find(":[");
+    if ((open == std::string_view::npos) || (open == 0)) {
+        return false;
+    }
+    auto close = rest.find(']', open);
+    if (close == std::string_view::npos) {
+        return false;
+    }
+    auto numbers = rest.substr(open + 2, close - open - 2);
+    auto comma = numbers.find(',');
+    auto lineText = numbers.substr(0, comma);
+    auto columnText = (comma == std::string_view::npos) ? std::string_view() : numbers.substr(comma + 1);
+    if (!IsAllDigits(lineText) || (!columnText.empty() && !IsAllDigits(columnText))) {
+        return false;
+    }
+    message.path = std::string(rest.substr(0, open));
+    message.line = (uint32_t)std::stoul(std::string(lineText));
+    message.column = columnText.empty() ? 0 : (uint32_t)std::stoul(std::string(columnText));
+    message.message = Trim(rest.substr(close + 1));
+    Add(std::move(message), kContinuation::kMaven, true);
+    return true;
+}
+
+namespace {
+    // A stack trace's frame: '\tat com.example.App.run(App.java:42)' - also with a module or class loader before the
+    // class ('java.base/java.lang.Thread.run(...)', 'app//com.example.App.main(...)'), and logback's '~[app.jar:1.0]'
+    // after it. The class and its file:line; no line for '(Native Method)' / '(Unknown Source)'.
+    struct JavaFrame {
+        std::string className;
+        std::string file;
+        uint32_t line = 0;
+    };
+
+    std::optional<JavaFrame> ParseJavaFrameLine(std::string_view line) {
+        auto start = line.find_first_not_of(" \t");
+        if ((start == std::string_view::npos) || (start == 0) || (line.substr(start, 3) != "at ")) {
+            return std::nullopt;
+        }
+        auto text = line.substr(start + 3);
+        auto open = text.find('(');
+        auto close = (open == std::string_view::npos) ? std::string_view::npos : text.find(')', open);
+        if ((open == std::string_view::npos) || (close == std::string_view::npos) || (open == 0)) {
+            return std::nullopt;
+        }
+        auto method = text.substr(0, open);
+        if (method.find(' ') != std::string_view::npos) {
+            return std::nullopt;
+        }
+        auto slash = method.rfind('/');
+        if (slash != std::string_view::npos) {
+            method = method.substr(slash + 1);
+        }
+        JavaFrame frame;
+        auto dot = method.rfind('.');
+        frame.className = std::string(method.substr(0, (dot == std::string_view::npos) ? 0 : dot));
+        auto place = text.substr(open + 1, close - open - 1);
+        auto colon = place.rfind(':');
+        if ((colon != std::string_view::npos) && IsAllDigits(place.substr(colon + 1))) {
+            frame.file = std::string(place.substr(0, colon));
+            frame.line = (uint32_t)std::stoul(std::string(place.substr(colon + 1)));
+        }
+        return frame;
+    }
+
+    // 'java.lang.IllegalStateException: load failed', 'org.opentest4j.AssertionFailedError', 'Exception in thread
+    // "main" java.lang.X: msg' - a qualified class name first
+    bool IsJavaExceptionHeader(std::string_view line) {
+        auto text = Trim(line);
+        if (StartsWith(text, "Exception in thread \"")) {
+            return true;
+        }
+        auto end = text.find(": ");
+        auto name = std::string_view(text).substr(0, end);
+        if (name.empty() || (name.find('.') == std::string_view::npos)) {
+            return false;
+        }
+        bool isPartStart = true;
+        for (auto ch : name) {
+            if (ch == '.') {
+                if (isPartStart) {
+                    return false;
+                }
+                isPartStart = true;
+                continue;
+            }
+            auto isLetter = std::isalpha((unsigned char)ch) || (ch == '_') || (ch == '$');
+            if (!isLetter && (isPartStart || !std::isdigit((unsigned char)ch))) {
+                return false;
+            }
+            isPartStart = false;
+        }
+        return !isPartStart;
+    }
+
+    // The JDK's, the build tools' and the test frameworks' classes - not the program's own
+    bool IsJavaLibraryClass(std::string_view className) {
+        static const std::string_view prefixes[] = {"java.", "javax.", "jdk.", "sun.", "com.sun.", "org.junit.", "junit.",
+                                                    "org.opentest4j.", "org.apache.maven.", "org.gradle.", "worker.org.gradle.",
+                                                    "kotlin.", "kotlinx.", "scala."};
+        return std::any_of(std::begin(prefixes), std::end(prefixes), [className](std::string_view prefix) {
+            return StartsWith(className, prefix);
+        });
+    }
+
+    // A source file as its class's package lays it out: 'com.example.App' + 'App.java' -> 'com/example/App.java'
+    std::string JavaPathOf(const std::string &className, const std::string &file) {
+        auto dot = className.rfind('.');
+        if (dot == std::string::npos) {
+            return file;
+        }
+        auto package = className.substr(0, dot);
+        std::replace(package.begin(), package.end(), '.', '/');
+        return package + "/" + file;
+    }
+}
+
+// A Java stack trace - the JVM's for an uncaught exception, a test runner's, printStackTrace's:
+//   Exception in thread "main" java.lang.IllegalStateException: load failed
+//   <tab>at com.example.Main.load(Main.java:11)
+//   Caused by: java.io.IOException: disk gone: a.txt
+//   <tab>at com.example.store.Store.read(Store.java:8)
+//   <tab>... 2 more
+// Its exception is only known as one when the first 'at' comes - the line before it. The place is the program's own
+// frame (not the JDK's, a build tool's or a test framework's) of the deepest cause that has one: the root cause.
+bool BuildOutputParser::ParseJavaTrace(const std::string &line) {
+    auto frame = ParseJavaFrameLine(line);
+    if (!isInJavaTrace) {
+        if (!frame.has_value() || !IsJavaExceptionHeader(previousLine)) {
+            return false;
+        }
+        isInJavaTrace = true;
+        javaCauses.clear();
+        javaTraceLines.clear();
+        JavaCause cause;
+        cause.header = Trim(previousLine);
+        javaCauses.push_back(std::move(cause));
+        javaTraceLines.push_back(previousLine);
+    }
+    auto keepLine = [this](const std::string &text) {
+        if (javaTraceLines.size() < MAX_JAVA_TRACE_LINES) {
+            javaTraceLines.push_back(text);
+        }
+    };
+    if (frame.has_value()) {
+        if (frame->line > 0) {
+            auto &cause = javaCauses.back();
+            cause.frames.emplace_back(JavaPathOf(frame->className, frame->file), frame->line);
+            cause.isLibraryFrame.push_back(IsJavaLibraryClass(frame->className));
+        }
+        keepLine(line);
+        return true;
+    }
+    auto text = Trim(line);
+    if (StartsWith(text, "Caused by: ") || StartsWith(text, "Suppressed: ")) {
+        JavaCause cause;
+        cause.isSuppressed = StartsWith(text, "Suppressed: ");
+        cause.header = text.substr(cause.isSuppressed ? 12 : 11);
+        javaCauses.push_back(std::move(cause));
+        keepLine(line);
+        return true;
+    }
+    // '... 2 more', logback's '... 12 common frames omitted'
+    if (StartsWith(text, "... ") && (EndsWith(text, " more") || EndsWith(text, " omitted"))) {
+        keepLine(line);
+        return true;
+    }
+    // The trace is over; the line is read as any other
+    EndJavaTrace();
+    return false;
+}
+
+void BuildOutputParser::EndJavaTrace() {
+    isInJavaTrace = false;
+    // The deepest cause with a frame of the program's own; else the first frame of all
+    const JavaCause *chosen = nullptr;
+    size_t idxFrame = 0;
+    for (auto it = javaCauses.rbegin(); (it != javaCauses.rend()) && (chosen == nullptr); ++it) {
+        if (it->isSuppressed) {
+            continue;
+        }
+        for (size_t idx = 0; idx < it->frames.size(); idx++) {
+            if (!it->isLibraryFrame[idx]) {
+                chosen = &(*it);
+                idxFrame = idx;
+                break;
+            }
+        }
+    }
+    if (chosen == nullptr) {
+        auto it = std::find_if(javaCauses.begin(), javaCauses.end(), [](const JavaCause &cause) {
+            return !cause.isSuppressed && !cause.frames.empty();
+        });
+        if (it == javaCauses.end()) {
+            javaCauses.clear();
+            javaTraceLines.clear();
+            return;
+        }
+        chosen = &(*it);
+        idxFrame = 0;
+    }
+    BuildMessage message;
+    message.path = chosen->frames[idxFrame].first;
+    message.line = chosen->frames[idxFrame].second;
+    message.message = chosen->header;
+    message.detail = std::move(javaTraceLines);
+    javaCauses.clear();
+    javaTraceLines.clear();
+    pendingContext.clear();
+    Add(std::move(message), kContinuation::kNone, true);
+}
+
+// Gradle's failed test, its exception and where on the next line:
+//   AppTest > adds() FAILED                              (or 'com.example.AppTest > adds FAILED')
+//       org.opentest4j.AssertionFailedError at AppTest.java:15
+// With 'exceptionFormat = full' a whole stack trace follows instead - read as one.
+bool BuildOutputParser::ParseGradleTest(const std::string &line) {
+    if (!gradleTestCase.empty()) {
+        auto testCase = std::move(gradleTestCase);
+        gradleTestCase.clear();
+        if (IsIndented(line)) {
+            auto text = Trim(line);
+            auto at = text.rfind(" at ");
+            if (at != std::string::npos) {
+                BuildMessage message;
+                std::string file;
+                SplitLocation(std::string_view(text).substr(at + 4), file, message.line, message.column);
+                if ((message.line > 0) && EndsWith(file, ".java")) {
+                    message.path = JavaPathOf(gradleTestClass, file);
+                    message.message = testCase + ": " + text.substr(0, at);
+                    Add(std::move(message), kContinuation::kNone, true);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    if (IsIndented(line) || StartsWith(line, "> ") || !EndsWith(line, " FAILED")) {
+        return false;
+    }
+    auto separator = line.find(" > ");
+    if ((separator == std::string::npos) || (separator == 0)) {
+        return false;
+    }
+    gradleTestCase = line.substr(0, line.size() - 7);
+    gradleTestClass = line.substr(0, separator);
+    return true;
+}
+
 // rustc / cargo: 'error[E0308]: mismatched types' / 'warning: unused variable: `x`', the place on the ' --> ' line
 // under it. Cargo's own summaries ('could not compile', 'generated 1 warning') are not messages.
 bool BuildOutputParser::ParseRust(const std::string &line) {
@@ -933,8 +1259,11 @@ bool BuildOutputParser::ParseCompiler(const std::string &line) {
         message.message = std::string(location) + ": " + message.message;
         message.path.clear();
     }
-    Add(std::move(message), kContinuation::kCompiler, true);
-    isMessageWrapOpen = true;
+    // javac ('App.java:8: error: cannot find symbol'): its source line and caret follow, the column is the caret's
+    auto isJavac = EndsWith(message.path, ".java") && (message.line > 0) && (message.column == 0);
+    Add(std::move(message), isJavac ? kContinuation::kJavac : kContinuation::kCompiler, true);
+    javacLine = kJavacLine::kSource;
+    isMessageWrapOpen = !isJavac;
     return true;
 }
 

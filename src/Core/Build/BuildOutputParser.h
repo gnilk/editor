@@ -7,7 +7,8 @@
 //
 // The tools it knows are built in (§9.2): gcc / clang, MSVC / clang-cl (also through make, ninja, cmake --build), CMake's own
 // messages, trun's test failures, rustc / cargo, GNU ld / lld, Python's tracebacks and warnings, Go's compiler / vet
-// lines, test failures and panics, and make's / ninja's 'Entering directory' (what relative paths are relative to).
+// lines, test failures and panics, javac (also through Gradle) and Maven, Java's stack traces and Gradle's failed tests,
+// and make's / ninja's 'Entering directory' (what relative paths are relative to).
 //
 
 #ifndef GEDIT_BUILDOUTPUTPARSER_H
@@ -61,6 +62,14 @@ namespace gedit {
             kCompiler,  // gcc / clang: indented lines (source, caret), 'note:' lines
             kCMake,     // CMake: the indented message lines, blank lines inside
             kRust,      // rustc: ' --> path:line:col' (the place), the '  |' source lines, '  = note:', up to a blank line
+            kJavac,     // javac: the source line (indented or not), the caret under it (the column), '  symbol:' lines
+            kMaven,     // Maven: javac's '  symbol:' lines, bare or as '[ERROR]   symbol:'
+        };
+        // What a javac message's next line is
+        enum class kJavacLine {
+            kSource,
+            kCaret,
+            kNotes,
         };
         // Where a compiler line's severity marker is: the location ends at 'location', the message starts at 'textStart'
         struct SeverityMarker {
@@ -74,6 +83,13 @@ namespace gedit {
             std::string path;
             uint32_t line = 0;
             std::vector<std::string> lines;
+        };
+        // A Java stack trace's exception ('java.lang.X: msg', then each 'Caused by: ...') and where its frames are
+        struct JavaCause {
+            std::string header;
+            bool isSuppressed = false;      // 'Suppressed: ...' - never the place
+            std::vector<std::pair<std::string, uint32_t>> frames;   // 'com/example/App.java', line - top first
+            std::vector<bool> isLibraryFrame;
         };
 
     private:
@@ -89,6 +105,10 @@ namespace gedit {
         bool ParseGoTest(const std::string &line);
         bool ParseGoPanic(const std::string &line);
         void EndGoPanic();
+        bool ParseMaven(const std::string &line);
+        bool ParseJavaTrace(const std::string &line);
+        void EndJavaTrace();
+        bool ParseGradleTest(const std::string &line);
         bool ParseLinker(const std::string &line);
         void ParseLinkerReference(const std::string &line);
         bool ParseCompiler(const std::string &line);
@@ -142,6 +162,17 @@ namespace gedit {
         // Python: inside a traceback ('Traceback (most recent call last):' or a SyntaxError's 'File' line), its frames
         bool isInPythonTraceback = false;
         std::vector<PythonFrame> pythonFrames;
+        // javac: what the next line of its message is
+        kJavacLine javacLine = kJavacLine::kSource;
+        // The line before this one - a Java stack trace's exception is only known as one when its first 'at' comes
+        std::string previousLine;
+        // Java: inside a stack trace, its exceptions; the lines, as detail
+        bool isInJavaTrace = false;
+        std::vector<JavaCause> javaCauses;
+        std::vector<std::string> javaTraceLines;
+        // Gradle: 'AppTest > adds() FAILED' read - its exception's 'X at AppTest.java:15' comes on the next line
+        std::string gradleTestCase;
+        std::string gradleTestClass;
     };
 }
 

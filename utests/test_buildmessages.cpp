@@ -51,6 +51,11 @@ extern "C" {
     DLL_EXPORT int test_buildmessages_gotest(ITesting *t);
     DLL_EXPORT int test_buildmessages_gopanic(ITesting *t);
     DLL_EXPORT int test_buildmessages_goresolve(ITesting *t);
+    DLL_EXPORT int test_buildmessages_javac(ITesting *t);
+    DLL_EXPORT int test_buildmessages_maven(ITesting *t);
+    DLL_EXPORT int test_buildmessages_javatrace(ITesting *t);
+    DLL_EXPORT int test_buildmessages_gradle(ITesting *t);
+    DLL_EXPORT int test_buildmessages_javaresolve(ITesting *t);
     DLL_EXPORT int test_buildmessages_resolve(ITesting *t);
     DLL_EXPORT int test_buildmessages_linemarks(ITesting *t);
     DLL_EXPORT int test_buildmessages_textplace(ITesting *t);
@@ -599,11 +604,13 @@ DLL_EXPORT int test_buildmessages_commands(ITesting *t) {
                      "CC=clang make", "time make", "env CXX=g++ ninja", "clang++ -c a.cpp", "g++-13 a.cpp", "  gcc x.c",
                      "trun --sequential ./libutests.dylib", "/usr/local/bin/trun -m x lib.so", "cargo build",
                      "python3 main.py", "python3.12 -m pytest", "python game.py", "pytest -x", "rustc a.rs",
-                     "go build ./...", "go test -v ./store", "go run .", "/usr/local/go/bin/go vet ./..."}) {
+                     "go build ./...", "go test -v ./store", "go run .", "/usr/local/go/bin/go vet ./...",
+                     "javac -d out src/App.java", "java -cp out com.example.Main", "mvn -q test", "./mvnw package",
+                     "gradle build", "./gradlew test"}) {
         TR_ASSERT(t, BuildMessages::IsBuildCommand(cmd));
     }
     for (auto cmd : {"", "ls", "ls make", "git commit -m make", "./build.sh", "makeself", "cat Makefile", "time", "python3-config", "pythonista",
-                     "go", "go mod tidy", "go get example.com/x", "gofmt -w ."}) {
+                     "go", "go mod tidy", "go get example.com/x", "gofmt -w .", "javap -c App", "jar tf app.jar"}) {
         TR_ASSERT(t, !BuildMessages::IsBuildCommand(cmd));
     }
     return kTR_Pass;
@@ -840,6 +847,147 @@ DLL_EXPORT int test_buildmessages_goresolve(ITesting *t) {
     // The root package's: the import path has no folder here
     message.directory = "example.com/app";
     TR_ASSERT(t, build.ResolvePath(message) == (root / "x_test.go").string());
+    fs::remove_all(root);
+    return kTR_Pass;
+}
+
+// javac (a real capture, javac 25): 'path:line: error: msg', the source line - not indented at the top level, a tab
+// kept - and the caret under it: its place is the column; the '  symbol:' lines are detail
+DLL_EXPORT int test_buildmessages_javac(ITesting *t) {
+    auto text = ReadLog("javac.log");
+    TR_ASSERT(t, !text.empty());
+    for (size_t chunk : {(size_t)0, (size_t)5}) {
+        auto parser = ParseAll(text, chunk);
+        auto &messages = parser.Messages();
+        TR_ASSERT(t, messages.size() == 4);
+        TR_ASSERT(t, parser.NumErrors() == 3);
+        TR_ASSERT(t, parser.NumWarnings() == 1);
+        TR_ASSERT(t, messages[0].path == "src/com/example/App.java");
+        TR_ASSERT(t, messages[0].line == 3);
+        TR_ASSERT(t, messages[0].column == 17);
+        TR_ASSERT(t, messages[0].message == "cannot find symbol");
+        TR_ASSERT(t, HasDetail(messages[0], "import java.util.Lisst;"));
+        TR_ASSERT(t, HasDetail(messages[0], "symbol:   class Lisst"));
+        TR_ASSERT(t, messages[1].line == 8);
+        TR_ASSERT(t, messages[1].column == 17);
+        TR_ASSERT(t, HasDetail(messages[1], "location: class App"));
+        // A tab before the caret, as in the source line: one column
+        TR_ASSERT(t, messages[2].line == 9);
+        TR_ASSERT(t, messages[2].column == 13);
+        TR_ASSERT(t, messages[3].IsWarning());
+        TR_ASSERT(t, messages[3].column == 16);
+        TR_ASSERT(t, messages[3].message.find("[unchecked] unchecked call") == 0);
+        TR_ASSERT(t, HasDetail(messages[3], "E extends Object"));
+    }
+    return kTR_Pass;
+}
+
+// Maven (written from maven-compiler-plugin's format - no Maven on the machine): '[ERROR] path:[line,col] msg', the
+// summary's repeats dropped, javac's lines as detail; a test's stack trace (surefire) at the test's own frame
+DLL_EXPORT int test_buildmessages_maven(ITesting *t) {
+    auto text = ReadLog("maven.log");
+    TR_ASSERT(t, !text.empty());
+    for (size_t chunk : {(size_t)0, (size_t)7}) {
+        auto parser = ParseAll(text, chunk);
+        auto &messages = parser.Messages();
+        TR_ASSERT(t, messages.size() == 4);
+        TR_ASSERT(t, messages[0].IsWarning());
+        TR_ASSERT(t, messages[0].path == "/work/app/src/main/java/com/example/App.java");
+        TR_ASSERT(t, messages[0].line == 11);
+        TR_ASSERT(t, messages[0].column == 16);
+        TR_ASSERT(t, messages[1].IsError());
+        TR_ASSERT(t, messages[1].line == 8);
+        TR_ASSERT(t, messages[1].column == 17);
+        TR_ASSERT(t, messages[1].message == "cannot find symbol");
+        TR_ASSERT(t, HasDetail(messages[1], "symbol:   variable missing"));
+        TR_ASSERT(t, messages[2].line == 9);
+        TR_ASSERT(t, messages[3].path == "com/example/AppTest.java");
+        TR_ASSERT(t, messages[3].line == 15);
+        TR_ASSERT(t, messages[3].message == "org.opentest4j.AssertionFailedError: expected: <3> but was: <4>");
+    }
+    // A line only, a Windows path
+    auto parser = ParseAll("[ERROR] C:\\work\\App.java:[12] ';' expected\n[ERROR] see [Help 1]\n");
+    TR_ASSERT(t, parser.Messages().size() == 1);
+    TR_ASSERT(t, parser.Messages()[0].path == "C:\\work\\App.java");
+    TR_ASSERT(t, parser.Messages()[0].line == 12);
+    TR_ASSERT(t, parser.Messages()[0].column == 0);
+    return kTR_Pass;
+}
+
+// Stack traces (real captures, OpenJDK 25): the root cause's own frame is the place - 'Caused by' over the top
+// exception, the program's class over the JDK's ('java.base/...(Unknown Source)'); the path from the class's package
+DLL_EXPORT int test_buildmessages_javatrace(ITesting *t) {
+    auto text = ReadLog("java-trace.log");
+    TR_ASSERT(t, !text.empty());
+    for (size_t chunk : {(size_t)0, (size_t)6}) {
+        auto parser = ParseAll(text, chunk);
+        auto &messages = parser.Messages();
+        TR_ASSERT(t, messages.size() == 2);
+        TR_ASSERT(t, messages[0].IsError());
+        TR_ASSERT(t, messages[0].path == "com/example/store/Store.java");
+        TR_ASSERT(t, messages[0].line == 8);
+        TR_ASSERT(t, messages[0].message == "java.io.IOException: disk gone: a.txt");
+        TR_ASSERT(t, HasDetail(messages[0], "Exception in thread \"main\" java.lang.IllegalStateException: load failed"));
+        TR_ASSERT(t, HasDetail(messages[0], "... 2 more"));
+        TR_ASSERT(t, messages[1].path == "com/example/store/Store.java");
+        TR_ASSERT(t, messages[1].line == 12);
+        TR_ASSERT(t, messages[1].message.find("Exception in thread \"main\" java.lang.ArrayIndexOutOfBoundsException") == 0);
+    }
+    // All of it the JDK's: its first frame; a suppressed exception is never the place; the line after the trace is
+    // read as any other
+    auto parser = ParseAll("java.lang.NullPointerException\n\tat java.base/java.util.Objects.requireNonNull(Objects.java:233)\n"
+                           "\tSuppressed: java.lang.RuntimeException: close\n\t\tat app//com.x.Res.close(Res.java:4)\n"
+                           "a.c:1:1: error: y\n");
+    auto &messages = parser.Messages();
+    TR_ASSERT(t, messages.size() == 2);
+    TR_ASSERT(t, messages[0].path == "java/util/Objects.java");
+    TR_ASSERT(t, messages[0].line == 233);
+    TR_ASSERT(t, messages[1].path == "a.c");
+    // An 'at' after a line that is no exception is nothing
+    parser = ParseAll("Looking around\n\tat home(sweet.java:1)\n");
+    TR_ASSERT(t, parser.Messages().empty());
+    return kTR_Pass;
+}
+
+// Gradle (written from its format): javac's lines as they are; a failed test's 'X at File.java:line' under its
+// 'Class > test FAILED' - the class's package when it is named
+DLL_EXPORT int test_buildmessages_gradle(ITesting *t) {
+    auto text = ReadLog("gradle.log");
+    TR_ASSERT(t, !text.empty());
+    for (size_t chunk : {(size_t)0, (size_t)4}) {
+        auto parser = ParseAll(text, chunk);
+        auto &messages = parser.Messages();
+        TR_ASSERT(t, messages.size() == 3);
+        TR_ASSERT(t, messages[0].path == "/work/app/src/main/java/com/example/App.java");
+        TR_ASSERT(t, messages[0].column == 17);
+        TR_ASSERT(t, messages[1].path == "AppTest.java");
+        TR_ASSERT(t, messages[1].line == 15);
+        TR_ASSERT(t, messages[1].message == "AppTest > adds(): org.opentest4j.AssertionFailedError");
+        TR_ASSERT(t, messages[2].path == "com/example/StoreTest.java");
+        TR_ASSERT(t, messages[2].line == 22);
+    }
+    return kTR_Pass;
+}
+
+// A frame's 'com/example/App.java' under Maven's / Gradle's source roots, a module's too
+DLL_EXPORT int test_buildmessages_javaresolve(ITesting *t) {
+    auto root = fs::canonical(fs::temp_directory_path()) / "goatedit_buildmessages_javaresolve";
+    fs::remove_all(root);
+    fs::create_directories(root / "src" / "test" / "java" / "com" / "example");
+    fs::create_directories(root / "core" / "src" / "main" / "java" / "com" / "example" / "store");
+    std::ofstream(root / "src" / "test" / "java" / "com" / "example" / "AppTest.java") << "x\n";
+    std::ofstream(root / "core" / "src" / "main" / "java" / "com" / "example" / "store" / "Store.java") << "x\n";
+
+    BuildMessages build;
+    TR_ASSERT(t, build.OnCommand("./gradlew test", root.string(), root.string()));
+    BuildMessage message;
+    message.path = "com/example/AppTest.java";
+    TR_ASSERT(t, build.ResolvePath(message) == (root / "src" / "test" / "java" / "com" / "example" / "AppTest.java").string());
+    message.path = "com/example/store/Store.java";
+    TR_ASSERT(t, build.ResolvePath(message) ==
+                 (root / "core" / "src" / "main" / "java" / "com" / "example" / "store" / "Store.java").string());
+    message.path = "com/example/Gone.java";
+    TR_ASSERT(t, build.ResolvePath(message).empty());
     fs::remove_all(root);
     return kTR_Pass;
 }

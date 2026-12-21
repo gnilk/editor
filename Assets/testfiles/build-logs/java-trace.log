@@ -1,0 +1,12 @@
+Exception in thread "main" java.lang.IllegalStateException: load failed
+	at com.example.Main.load(Main.java:11)
+	at com.example.Main.lambda$main$0(Main.java:19)
+	at com.example.Main.main(Main.java:20)
+Caused by: java.io.IOException: disk gone: a.txt
+	at com.example.store.Store.read(Store.java:8)
+	at com.example.Main.load(Main.java:9)
+	... 2 more
+Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 3
+	at java.base/java.util.ImmutableCollections$ListN.get(Unknown Source)
+	at com.example.store.Store.pick(Store.java:12)
+	at com.example.Main.main(Main.java:17)

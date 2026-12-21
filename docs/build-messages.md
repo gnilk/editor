@@ -174,6 +174,23 @@ Found while building it:
     own (not the Go installation's - `/go/src/`, `/libexec/src/` - nor the module cache), the trace its detail; a line
     that only starts like a panic gives up after 8 lines. `go build|run|test|vet|install|generate` are build commands,
     not `go mod tidy` / `go get`. Known: a `t.Log` line of a failing test is listed too (it can't be told from an error).
+  - **Java (2026-12-21, hitlist #102)** (`javac.log`, `java-trace.log` - real captures, OpenJDK 25; `maven.log`,
+    `gradle.log` - written from their formats, no Maven / Gradle on the machine). **javac** (and Gradle, which prints
+    javac's lines as they are): `App.java:8: error: msg` is gcc's shape without a column - the source line comes next (not
+    indented at the top level, so its own continuation, `kJavac`) and the caret under it gives the column (tabs kept as in
+    the source: one column each); `  symbol:` / `  location:` lines are detail. **Maven**: `[ERROR] path:[8,17] msg` /
+    `[WARNING] ...`, javac's lines (bare, or `[ERROR]   symbol:` in the summary) its detail; the summary after `BUILD FAILURE`
+    repeats them - dropped as repeats. **Stack traces** (the JVM's `Exception in thread "main" X: msg`, a test runner's, a
+    `printStackTrace`): the exception line is only known as one when the first `at` frame comes (the line before it, a
+    qualified class name first). The place is the program's own frame (not `java.` / `javax.` / `jdk.` / `sun.`, JUnit,
+    opentest4j, Maven, Gradle, Kotlin, Scala) of the **deepest `Caused by`** that has one - the root cause - else the first
+    frame; the message is that exception's line, the trace (up to 50 lines) the detail; `Suppressed:` is never the place.
+    A frame names its file by package (`com/example/App.java`) - `ResolvePath` tries the source roots: `src/main/java`,
+    `src/test/java`, `src`, and each module's `src/main|test/java` one level down (shell directory and project root).
+    **Gradle tests**: `AppTest > adds() FAILED` then `    X at AppTest.java:15` - named `AppTest > adds(): X`, the
+    class's package when it is qualified. `javac`, `java`, `mvn`, `mvnw`, `gradle`, `gradlew` are build commands.
+    Known: a Gradle test class named without its package resolves only in the default package; a library outside the
+    list (Spring, Jackson) can be taken for the program's own frame.
   - **rustc / cargo** (`cargo.log` - real captures): `error[E0308]: msg` takes its place from the ` --> ` line under
     it; the code goes to the end (`msg [E0308]`, as gcc's `[-Wfoo]`). Cargo's summaries (`could not compile`,
     `generated 1 warning`, `aborting due to`) are not messages.

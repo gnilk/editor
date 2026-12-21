@@ -1642,7 +1642,7 @@ def json_ll(n):
             brace = g.screen.colour_of(g.screen.find('{')[0], '{', g.screen.find('{')[1])
             n.info(f'colours: key {key}, string {val}, number {num}, true {kw}, brace {brace}')
             n(len({key, val, num, kw}) >= 3 and None not in (key, val, num, kw), 'json is highlighted (key/string/number/true coloured, at least 3 colours)')
-        g.quick('.ll', 1.0)
+        g.quick('.ll json', 1.0)
         text = '\n'.join(g.screen.lines())
         has_json = 'json' in text
         has_path = '.yml' in text
@@ -2406,7 +2406,7 @@ def cmake(n):
         r = g.screen.find('IF(UNIX)')
         n(r is not None and g.screen.cells[r[0]][r[1]][1] in kw, 'IF (upper case) as keyword in *.cmake')
         # .ll
-        g.quick('.ll', 1.0)
+        g.quick('.ll cmake', 1.0)
         ll = [t for t in g.screen.lines() if t.strip().startswith('cmake')]
         n(any('CMakeLists.txt' in t for t in ll), f'.ll lists cmake with CMakeLists.txt: {[t.strip()[:60] for t in ll[:1]]}')
         # Ctrl+/ comments with #
@@ -2512,7 +2512,7 @@ def go(n):
             text = f.read()
         n('func f() {\n\tx' in text, f'after "{{" + Enter the new line starts with a tab: {text[-24:]!r}')
         # go.mod is its own small language
-        g.quick('.ll', 1.0)
+        g.quick('.ll gomod', 1.0)
         n(g.screen.find('gomod') is not None, '.ll lists gomod')
         g.send(alt('e'), 0.4)
         # A panic: the trace is a build message, F8 goes to the frame that is the program's own
@@ -2529,6 +2529,62 @@ def go(n):
         g.wait_for(lambda g: 'l: ' in g.status_line(), 6)
         n('main.go' in g.status_line() or 'crash' in ''.join(g.screen.lines()), 'F8 opened crash/main.go')
         n(g.cursor_line() == 4, f'F8: at line 4, "return a[i]" (cursor line {g.cursor_line()})')
+        g.send(ESC, 0.3)
+        g.quick('.q!', 0.5)
+    finally:
+        g.kill()
+
+
+@check('#102 Java: highlighted (types, annotations, text blocks, numbers); an exception in java -> F8 to its line')
+def java(n):
+    sb, work = sandbox('java')
+    src = os.path.join(work, 'src', 'main', 'java', 'com', 'example')
+    write(os.path.join(src, 'App.java'), 'package com.example;\n\nimport com.example.store.Store;\n\n/** Says hi */\n'
+                                       'public class App {\n    @Deprecated\n    static long big = 0xFFL;\n\n'
+                                       '    public static void main(String[] args) {\n        String text = """\n'
+                                       '            hi "there" if\n            """;\n'
+                                       '        System.out.println(text + Store.read("a.txt"));\n    }\n}\n')
+    write(os.path.join(src, 'store', 'Store.java'), 'package com.example.store;\n\npublic class Store {\n'
+                                                     '    public static String read(String name) {\n'
+                                                     '        throw new IllegalStateException("disk gone: " + name);\n'
+                                                     '    }\n}\n')
+    # The JDK is found through JAVA_HOME where there is one (the sandbox HOME hides a user's own JDKs)
+    env = {'JAVA_HOME': os.environ['JAVA_HOME']} if os.environ.get('JAVA_HOME') else None
+    g = Goat(sb, ['src/main/java/com/example/App.java'], cwd=work, env=env)
+    try:
+        g.ready()
+        g.send(alt('e'), 0.5)
+        r = g.screen.find('public class App')
+        if n(r is not None, 'App.java shown'):
+            row = r[0]
+            colours = {w: g.screen.colour_of(row, w) for w in ('public', 'App')}
+            colours['@Deprecated'] = g.screen.colour_of(g.screen.find('@Deprecated')[0], '@Deprecated')
+            colours['long'] = g.screen.colour_of(g.screen.find('static long')[0], 'long')
+            colours['0xFFL'] = g.screen.colour_of(g.screen.find('0xFFL')[0], '0xFFL')
+            colours['"a.txt"'] = g.screen.colour_of(g.screen.find('"a.txt"')[0], '"a.txt"')
+            colours['/** Says'] = g.screen.colour_of(g.screen.find('/** Says')[0], '/** Says')
+            inside = g.screen.colour_of(g.screen.find('hi "there" if')[0], 'if')
+            n.info(f'colours: {colours}, "if" inside the text block {inside}')
+            n(None not in colours.values() and len(set(colours.values())) >= 6,
+              'keyword / type name / annotation / primitive / number / string / comment - at least 6 colours')
+            n(inside is not None and inside == colours['"a.txt"'], 'a keyword inside a text block is string')
+        g.quick('.ll java', 1.0)
+        n(g.screen.find('java.yml') is not None, '.ll lists java (java.yml)')
+        g.send(alt('e'), 0.4)
+        # An uncaught exception: the trace is a build message, F8 goes to the program's own frame
+        if shutil.which('javac') is None:
+            n.skip('no javac on the PATH - the exception part needs it')
+        g.send(alt('t'), 0.5)
+        g.type('javac -d out src/main/java/com/example/App.java src/main/java/com/example/store/Store.java && '
+               'java -cp out com.example.App', wait=0.2)
+        g.send(ENTER, 0.3)
+        if not n(g.wait_text('disk gone', 60), 'java threw in the terminal'):
+            n.info('screen: ' + ' / '.join(t.strip() for t in g.screen.lines() if t.strip())[-600:])
+        n(g.wait_text('build: 1 error', 6), 'when it ends: "build: 1 error" on the status line')
+        g.send(F8, 0.8)
+        g.wait_for(lambda g: 'l: ' in g.status_line(), 6)
+        n('Store.java' in g.status_line() or 'class Store' in ''.join(g.screen.lines()), 'F8 opened store/Store.java')
+        n(g.cursor_line() == 5, f'F8: at line 5, the throw (cursor line {g.cursor_line()})')
         g.send(ESC, 0.3)
         g.quick('.q!', 0.5)
     finally:

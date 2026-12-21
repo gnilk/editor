@@ -1,0 +1,19 @@
+> Task :compileJava FAILED
+/work/app/src/main/java/com/example/App.java:8: error: cannot find symbol
+        int y = missing + 1;
+                ^
+  symbol:   variable missing
+  location: class App
+1 error
+
+FAILURE: Build failed with an exception.
+> Task :test FAILED
+
+AppTest > adds() FAILED
+    org.opentest4j.AssertionFailedError at AppTest.java:15
+
+com.example.StoreTest > reads FAILED
+    java.lang.IllegalStateException at StoreTest.java:22
+        Caused by: java.io.IOException at Store.java:8
+
+3 tests completed, 2 failed

@@ -24,8 +24,10 @@ commands:
   -
     name: listlanguages
     short: ll
-    description: List supported languages
+    description: "List supported languages: [text] - only those whose line holds it (a name, an extension)"
     script: Scripts/listlanguages.js
+    arguments:
+      - string, text to match
   -
     name: listviews
     short: lv

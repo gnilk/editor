@@ -1,0 +1,116 @@
+# Java (docs/support-languages.md §6, hitlist #102): .java
+#
+#   keyword          the keywords, the contextual ones too (var, record, sealed, permits, yield, ...)
+#   known_type       the primitive types and void
+#   user_type        the name a type declaration gives ('class Name', 'interface', 'enum', 'record', '@interface'),
+#                    the type after 'new', 'extends', 'implements', 'throws' (its first one)
+#   enum_value       true, false, null
+#   macro_identifier an annotation: @Override, @SuppressWarnings, @org.junit.Test (a prefix: '@' takes the name glued to it)
+#   string           "..." (with escapes, ends with its line) and """text blocks""" (across lines, with escapes)
+#   char             'x', '\n', '\'', 'A'
+#   number           the generic matcher: 0x / 0b, '_' separators, hex floats (0x1.8p3), an L / F / D suffix
+#   block_comment    /* ... */ and /** Javadoc */ across lines
+#
+# Known wrong spots - the tokenizer reads one token at a time, it can't look ahead:
+#   - a method's name is not coloured: Java has no keyword before a declaration ('void run() {', 'List<T> items(')
+#   - only the first type of 'implements A, B' / 'throws X, Y' is a type
+#   - a variable named 'record' / 'permits' colours the word after it as a type ('record = x' is fine - '=' ends it)
+language:
+  name: java
+  display: Java
+  inherit: default
+  extensions: [".java"]
+  author: gnilk
+  date: 2026-12-21
+  version: 1
+  line_comment: "//"
+  tabsize: 4
+
+tokenizer:
+  start: main
+  states:
+    main:
+      postfix: "( ) [ ] { } , ; . : = + - * / % & | ^ < > ! ~ ? @ \" '"
+      numbers: { matcher: generic, suffixes: "LlFfDd" }
+      tokens:
+        - class: operator
+          words: ">>>= <<= >>= >>> -> :: ... && || ++ -- == != <= >= += -= *= /= %= &= |= ^= << >> ( ) [ ] , ; . : =
+                  + - * / % & | ^ < > ! ~ ?"
+        - { class: code_block_start, words: "{" }
+        - { class: code_block_end, words: "}" }
+        - { class: line_comment, words: "//", push: in_line_comment }
+        # '*/' here too: the closer is classified by this state when in_block_comment pops; '/**' is a '/*'
+        - { class: block_comment, words: "/*", push: in_block_comment }
+        - { class: block_comment, words: "*/" }
+        - { class: string, words: "\"\"\"", push: in_text_block }
+        - { class: string, words: "\"", push: in_string }
+        - { class: char, words: "'", push: in_char }
+        - { class: macro_identifier, prefix: "@" }
+        - class: keyword
+          whole_word: yes
+          words: "class interface enum record new extends implements throws permits"
+          push: in_type
+        - class: keyword
+          whole_word: yes
+          words: "abstract assert break case catch const continue default do else exports final finally for goto if
+                  import instanceof module native open opens package private protected provides public
+                  requires return sealed static strictfp super switch synchronized this throw transient transitive try
+                  uses var volatile when while with yield"
+        - class: known_type
+          whole_word: yes
+          words: "boolean byte char short int long float double void"
+        - { class: enum_value, whole_word: yes, words: "true false null" }
+
+    # After a declaring keyword or 'new': the first name is a type and ends the state ('class Name<T>',
+    # 'new ArrayList<>()', 'extends Base'). A primitive ('new int[3]') stays one; any operator or brace ends the state
+    # without a name ('Foo.class)', 'Foo.class }', 'record = 1', 'new <T>Foo()'). A comment before the name is skipped
+    # ('extends // why').
+    in_type:
+      regular: user_type
+      after_name: pop
+      eol: pop
+      postfix: "( ) [ ] { } , ; . : = + - * / % & | ^ < > ! ~ ? @ \" '"
+      tokens:
+        - { class: line_comment, words: "//", push: in_line_comment }
+        - { class: block_comment, words: "/*", push: in_block_comment }
+        - { class: block_comment, words: "*/" }
+        - { class: operator, words: "( ) [ ] , ; . : = + - * / % & | ^ < > ! ~ ? \" '", pop: yes }
+        - { class: code_block_start, words: "{", pop: yes }
+        - { class: code_block_end, words: "}", pop: yes }
+        - { class: macro_identifier, prefix: "@" }
+        - class: known_type
+          whole_word: yes
+          words: "boolean byte char short int long float double void"
+
+    in_line_comment:
+      regular: commented_text
+      eol: pop
+    in_block_comment:
+      regular: commented_text
+      postfix: "*/"
+      tokens:
+        - { class: block_comment, words: "*/", pop: yes }
+    # An escape is a token of its own, so a quote after it doesn't close; a lone '\' is one too - '\' ends a word, and
+    # a word-ender that is no token would stop the line. "..." can't span lines: it ends with its line, closed or not.
+    in_string:
+      regular: string
+      postfix: "\" \\"
+      eol: pop
+      tokens:
+        - { class: string, words: "\\\\ \\\" \\" }
+        - { class: string, words: "\"", pop: yes }
+    # """ ... """ - across lines; a single '"' inside is text, an escaped one ('\"""') doesn't close
+    in_text_block:
+      regular: string
+      postfix: "\" \\"
+      tokens:
+        - { class: string, words: "\\\\ \\\" \\" }
+        - { class: string, words: "\"\"\"", pop: yes }
+        - { class: string, words: "\"" }
+    in_char:
+      regular: char
+      postfix: "' \\"
+      eol: pop
+      tokens:
+        - { class: char, words: "\\\\ \\' \\" }
+        - { class: char, words: "'", pop: yes }

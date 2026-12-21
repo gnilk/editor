@@ -44,6 +44,10 @@ DLL_EXPORT int test_datalanguage_go_registered(ITesting *t);
 DLL_EXPORT int test_datalanguage_go_funcs(ITesting *t);
 DLL_EXPORT int test_datalanguage_go_tokens(ITesting *t);
 DLL_EXPORT int test_datalanguage_go_strings(ITesting *t);
+DLL_EXPORT int test_datalanguage_java_registered(ITesting *t);
+DLL_EXPORT int test_datalanguage_java_types(ITesting *t);
+DLL_EXPORT int test_datalanguage_java_tokens(ITesting *t);
+DLL_EXPORT int test_datalanguage_java_strings(ITesting *t);
 }
 
 DLL_EXPORT int test_datalanguage(ITesting *t) {
@@ -867,6 +871,120 @@ DLL_EXPORT int test_datalanguage_go_strings(ITesting *t) {
 
     // An unclosed "..." ends with its line
     lineTokens = TokenizeLines(*language, U"x := \"open\nif");
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kKeyword));
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_datalanguage_java_registered(ITesting *t) {
+    auto language = Editor::Instance().GetLanguageForFile("src/main/java/app/Main.java");
+    TR_ASSERT(t, language != nullptr);
+    TR_ASSERT(t, language->Identifier() == U"java");
+    TR_ASSERT(t, language->GetLineComment() == U"//");
+    TR_ASSERT(t, language->GetBool("insert_spaces", false));
+    return kTR_Pass;
+}
+
+// The names a declaration gives and the type after 'new' / 'extends' / 'implements' (docs/support-languages.md §6)
+DLL_EXPORT int test_datalanguage_java_types(ITesting *t) {
+    auto language = Editor::Instance().GetLanguageForFile("Main.java");
+    TR_ASSERT(t, language != nullptr);
+    //                                 0         1         2         3         4         5
+    //                                 012345678901234567890123456789012345678901234567890123456
+    auto tokens = Tokenize(*language, "public class Store<T> extends Base implements Closeable {");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 7) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 13) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 18) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 19) == kLanguageTokenClass::kRegular);     // a type parameter
+    TR_ASSERT(t, ClassAt(tokens, 22) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 30) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 35) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 46) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 56) == kLanguageTokenClass::kCodeBlockStart);
+
+    //                            0         1         2         3         4
+    //                            0123456789012345678901234567890123456789012345
+    tokens = Tokenize(*language, "var items = new ArrayList<>(); int[] a = new int[3];");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 4) == kLanguageTokenClass::kRegular);
+    TR_ASSERT(t, ClassAt(tokens, 16) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 25) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 31) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 45) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 49) == kLanguageTokenClass::kNumber);
+
+    // 'Foo.class' ends at the ')' - the next word is plain; a record's components
+    //                            0         1         2         3
+    //                            01234567890123456789012345678901234567
+    tokens = Tokenize(*language, "log(Foo.class) x; record Point(int x)");
+    TR_ASSERT(t, ClassAt(tokens, 8) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 13) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 15) == kLanguageTokenClass::kRegular);
+    TR_ASSERT(t, ClassAt(tokens, 25) == kLanguageTokenClass::kUserType);
+    TR_ASSERT(t, ClassAt(tokens, 31) == kLanguageTokenClass::kKnownType);
+    // 'Foo.class }' (an annotation's value) - the brace ends it, and counts as one
+    //                            0         1         2
+    //                            0123456789012345678901234
+    tokens = Tokenize(*language, "types = { Object.class }");
+    TR_ASSERT(t, ClassAt(tokens, 17) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 23) == kLanguageTokenClass::kCodeBlockEnd);
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_datalanguage_java_tokens(ITesting *t) {
+    auto language = Editor::Instance().GetLanguageForFile("Main.java");
+    TR_ASSERT(t, language != nullptr);
+    //                                 0         1         2         3         4         5
+    //                                 0123456789012345678901234567890123456789012345678901234
+    auto tokens = Tokenize(*language, "@Override long n = 0xFFL + 1_000 + 2.5f + 0b1010; // x");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kMacroIdentifier);
+    TR_ASSERT(t, ClassAt(tokens, 10) == kLanguageTokenClass::kKnownType);
+    TR_ASSERT(t, ClassAt(tokens, 19) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 27) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 35) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 42) == kLanguageTokenClass::kNumber);
+    TR_ASSERT(t, ClassAt(tokens, 50) == kLanguageTokenClass::kLineComment);
+
+    //                            0         1         2         3
+    //                            0123456789012345678901234567890123456789
+    tokens = Tokenize(*language, "x >>>= 2; list.forEach(System.out::println);");
+    TR_ASSERT(t, ClassAt(tokens, 2) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 33) == kLanguageTokenClass::kOperator);
+    tokens = Tokenize(*language, "if (o == null) return true;");
+    TR_ASSERT(t, ClassAt(tokens, 0) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 9) == kLanguageTokenClass::kEnumValue);
+    TR_ASSERT(t, ClassAt(tokens, 15) == kLanguageTokenClass::kKeyword);
+    TR_ASSERT(t, ClassAt(tokens, 22) == kLanguageTokenClass::kEnumValue);
+
+    // Javadoc across lines, its tags included
+    auto lineTokens = TokenizeLines(*language, U"/**\n * @param x class\n */ class");
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kCommentedText));
+    TR_ASSERT(t, lineTokens.back().second == kLanguageTokenClass::kKeyword);
+    return kTR_Pass;
+}
+
+// "..." with escapes, ending with its line; """text blocks""" across lines; chars
+DLL_EXPORT int test_datalanguage_java_strings(ITesting *t) {
+    auto language = Editor::Instance().GetLanguageForFile("Main.java");
+    TR_ASSERT(t, language != nullptr);
+    // s = "a\"b" + '\'' + c;
+    auto tokens = Tokenize(*language, "s = \"a\\\"b\" + '\\'' + c;");
+    TR_ASSERT(t, ClassAt(tokens, 4) == kLanguageTokenClass::kString);
+    TR_ASSERT(t, ClassAt(tokens, 6) == kLanguageTokenClass::kString);      // the escape
+    TR_ASSERT(t, ClassAt(tokens, 9) == kLanguageTokenClass::kString);      // the closer
+    TR_ASSERT(t, ClassAt(tokens, 11) == kLanguageTokenClass::kOperator);
+    TR_ASSERT(t, ClassAt(tokens, 13) == kLanguageTokenClass::kChar);
+    TR_ASSERT(t, ClassAt(tokens, 14) == kLanguageTokenClass::kChar);
+    TR_ASSERT(t, ClassAt(tokens, 16) == kLanguageTokenClass::kChar);
+    TR_ASSERT(t, ClassAt(tokens, 18) == kLanguageTokenClass::kOperator);
+
+    // A text block: a single '"' and keywords in it are text; it ends at its '"""'
+    auto lineTokens = TokenizeLines(*language, U"q = \"\"\"\n  select \"x\" if\n  \"\"\" + y;\nif");
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kString));
+    TR_ASSERT(t, IsAllOnLine(lineTokens, 3, kLanguageTokenClass::kKeyword));
+
+    // An unclosed "..." ends with its line
+    lineTokens = TokenizeLines(*language, U"x = \"open\nif");
     TR_ASSERT(t, IsAllOnLine(lineTokens, 1, kLanguageTokenClass::kKeyword));
     return kTR_Pass;
 }

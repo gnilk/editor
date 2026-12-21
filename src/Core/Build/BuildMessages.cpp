@@ -27,7 +27,8 @@ static bool HasPlace(const BuildMessage &message) {
 
 bool BuildMessages::IsBuildCommand(std::string_view cmdLine) {
     static const std::string_view tools[] = {"make", "gmake", "ninja", "cmake", "cc", "c++", "gcc", "g++", "clang", "clang++", "trun",
-                                             "cargo", "rustc", "python", "python3", "py", "pytest"};
+                                             "cargo", "rustc", "python", "python3", "py", "pytest", "javac", "java",
+                                             "mvn", "mvnw", "gradle", "gradlew"};
     static const std::string_view versioned[] = {"gcc-", "g++-", "clang-", "clang++-", "python3."};
     static const std::string_view prefixes[] = {"time", "env", "nice", "command"};
     // 'go' only for what builds or runs - 'go mod tidy' / 'go get' leave the last build's messages alone
@@ -360,6 +361,26 @@ std::string BuildMessages::ResolvePathLocked(const BuildMessage &message) const 
     }
     if (!projectRoot.empty()) {
         bases.push_back(projectRoot);
+    }
+    // A Java stack trace names its file by package ('com/example/App.java'): under the build's source roots - Maven's
+    // and Gradle's layout, a module's of a multi-module build, a plain 'src'
+    if (path.extension() == ".java") {
+        static const char *sourceRoots[] = {"src/main/java", "src/test/java", "src"};
+        for (auto &root : {directory, projectRoot}) {
+            if (root.empty()) {
+                continue;
+            }
+            for (auto sourceRoot : sourceRoots) {
+                bases.push_back(fs::path(root) / sourceRoot);
+            }
+            std::error_code ec;
+            for (auto &entry : fs::directory_iterator(root, ec)) {
+                if (entry.is_directory(ec)) {
+                    bases.push_back(entry.path() / "src/main/java");
+                    bases.push_back(entry.path() / "src/test/java");
+                }
+            }
+        }
     }
     for (auto &base : bases) {
         if (base.is_absolute() && isFile(base / path)) {

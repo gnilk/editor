@@ -1949,6 +1949,56 @@ def terminal_app_drag(n):
         g.kill()
 
 
+@check('#95 mouse_to_app: no - the app asks for the mouse, the tab keeps it: a drag selects, nothing reaches the app; no TERM_PROGRAM')
+def terminal_mouse_kept(n):
+    sb, work = sandbox('terminal_mouse_kept')
+    user_config(sb, 'terminal:\n  mouse_to_app: no\n')
+    log = os.path.join(work, 'mouse.log')
+    # Mouse reporting on, raw; prints two lines to select, records what it reads for 3 s
+    write(os.path.join(work, 'mouseapp.py'), (
+        'import os, sys, termios, tty, select, time\n'
+        'fd = sys.stdin.fileno()\n'
+        'old = termios.tcgetattr(fd)\n'
+        'tty.setraw(fd)\n'
+        'sys.stdout.write("\\x1b[?1002h\\x1b[?1006hfirst words here\\r\\nsecond words here\\r\\n"); sys.stdout.flush()\n'
+        'got = b""\n'
+        'end = time.time() + 3\n'
+        'while time.time() < end:\n'
+        '    if select.select([fd], [], [], 0.1)[0]:\n'
+        '        got += os.read(fd, 64)\n'
+        'sys.stdout.write("\\x1b[?1002l\\x1b[?1006l"); sys.stdout.flush()\n'
+        'termios.tcsetattr(fd, termios.TCSADRAIN, old)\n'
+        f'open({log!r}, "wb").write(got)\n'))
+    # As if started from Ghostty - the tab must not pass it on
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False, env={'TERM_PROGRAM': 'ghostty', 'GHOSTTY_BIN_DIR': '/x'})
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('echo "tp:[$TERM_PROGRAM$GHOSTTY_BIN_DIR]"', wait=0.1)
+        g.send(ENTER, 0.5)
+        n(g.wait_text('tp:[]', 3), 'the editor started from Ghostty: the tab has no TERM_PROGRAM / GHOSTTY_*')
+        g.type('python3 mouseapp.py', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_text('second words here', 4), 'the app runs, mouse reporting on')
+        start = g.screen.find('first words')
+        end = g.screen.find('second words')
+        if (start is None) or (end is None):
+            return
+        (r0, c0), (r1, c1) = start, end
+        g.send(sgr_mouse('press', c0 + 2, r0), 0.3)
+        g.send(sgr_mouse('move', c0 + 4, r0), 0.2)
+        g.send(sgr_mouse('move', c1 + 6, r1), 0.2)
+        g.send(sgr_mouse('release', c1 + 6, r1), 0.4)
+        rows = selected_rows(g)
+        n(rows == [r0, r1], f'the drag selects both rows ({rows}, want {[r0, r1]})')
+        g.wait_for(lambda g: os.path.exists(log), 5)
+        got = open(log, 'rb').read() if os.path.exists(log) else b'(no log)'
+        n(got == b'', f'the app got nothing ({got!r})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

@@ -40,6 +40,7 @@ DLL_EXPORT int test_terminalcontroller_paste(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_promote(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_focus(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_replies_to_pty(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_commit_history(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_dotcommand(ITesting *t);
@@ -1352,5 +1353,39 @@ DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t) {
     view.OnMouseEvent(plain);
     view.OnMouseDrag(event(MouseEvent::kMouseEventKind_Move, 5, 3));
     TR_ASSERT(t, sent.empty());
+    return kTR_Pass;
+}
+
+// usability §24: 'mouse_to_app: no' - the app asks for the mouse, the tab keeps it: nothing is reported (the drag is our
+// selection - drawn rows needed to see it, checks.py terminal_mouse_kept)
+DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t) {
+    auto cfg = ConfigNode::FromString(
+        "terminal:\n"
+        "  mouse_to_app: yes\n"
+        "agent:\n"
+        "  inherit: terminal\n"
+        "  mouse_to_app: no\n");
+    TR_ASSERT(t, cfg.has_value());
+    TerminalView view(Rect(40, 10));
+    auto &c = view.GetController();
+    c.SetSettings(cfg->ResolveSection("agent"));
+    c.Resize(40, 10);
+    std::string sent;
+    CaptureInput(c, sent, true);
+    FeedPty(c, "line one\r\nline two\r\n\x1b[?1002;1006h");
+
+    MouseEvent press;
+    press.kind = MouseEvent::kMouseEventKind_Press;
+    press.button = MouseEvent::kButtonLeft;
+    press.x = 0;
+    press.y = 0;
+    press.clicks = 1;
+    view.OnMouseEvent(press);
+    TR_ASSERT(t, view.KeepsDragAfterPress(press));
+    auto move = press;
+    move.kind = MouseEvent::kMouseEventKind_Move;
+    move.x = 4;
+    view.OnMouseDrag(move);
+    TR_ASSERT(t, sent.empty());     // with 'yes' the press and the move are reported (mouse_appdrag)
     return kTR_Pass;
 }

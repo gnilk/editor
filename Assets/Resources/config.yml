@@ -346,6 +346,12 @@ terminal:
   keymap: terminal_keymap
   # Number of backlog rows to scroll per mouse-wheel notch (§5.3 docs/terminal-scrollback.md)
   lines_per_scroll_wheel_notch: 3
+  # The mouse when an app in the tab asks for it (vim, htop, Claude Code full screen): 'yes' = the app gets presses, drags
+  # and the wheel (its own selection, clicks in its UI) - Shift+drag still selects here; 'no' = the tab keeps it: drag,
+  # double / triple click select and copy as with no app running, the app never sees the mouse. Per tab: set it in the
+  # tab's own section (see ai_agent below). The tab's shell never gets the variables of the terminal the editor itself
+  # runs in (TERM_PROGRAM, GHOSTTY_*, TMUX, ...) - an app draws the same however the editor was started.
+  mouse_to_app: yes
 
 # The Messages tab of the lower panel (a 'view: messages' in panel.tabs below): the last build's errors and warnings,
 # kept open - Cmd/Ctrl+F8 shows it. Its section, as 'terminal' is a terminal tab's.
@@ -380,6 +386,7 @@ ai_agent:
   output_console: no
   #bootstrap: [ "claude" ]     # run in the tab's shell when it starts - the shell's PATH, and a prompt when it quits
   #promote_target: yes         # Cmd/Ctrl+Enter in the editor sends here (the tab is shown)
+  #mouse_to_app: no            # select the agent's text with a plain drag, even when it asks for the mouse
 
 languages:
   # Defines the maximum number of lines we extend a region for the syntax parser

@@ -28,6 +28,8 @@
 #include <logger.h>
 
 #include "Core/UnicodeHelper.h"
+
+extern char **environ;
 #include "UnixPty.h"
 #include "Core/Platform.h"
 
@@ -78,6 +80,16 @@ bool UnixPty::StartShellProc(const std::string &configuredShell, const std::stri
     // No signal handlers here. The shell's end is the pty read failing (EIO) in ConsumePty. A SIGCHLD handler
     // fires for ANY child of the editor (git status, ...) and stopped the reader; SIGINT/SIGTERM are SDL's
     // (it turns them into a quit) - installing ours replaced that, on Linux only.
+    // The host terminal's variables, named before the fork - the child only unsets them
+    std::vector<std::string> hostVariables;
+    for (char **env = environ; (env != nullptr) && (*env != nullptr); env++) {
+        std::string_view entry(*env);
+        auto name = entry.substr(0, entry.find('='));
+        if (IsHostTerminalVariable(name)) {
+            hostVariables.emplace_back(name);
+        }
+    }
+
     logger->Info("Forking PTY");
     pid = forkpty(&amaster, NULL, NULL, NULL);
 
@@ -99,6 +111,9 @@ bool UnixPty::StartShellProc(const std::string &configuredShell, const std::stri
         // Set TERM so ncurses-based programs (less, vi, ...) find their
         // terminfo entry and know the terminal is capable.
         ::setenv("TERM", "xterm-256color", 1);
+        for (auto &name : hostVariables) {
+            ::unsetenv(name.c_str());
+        }
         // Nothing of the editor's but the pty: other tabs' masters (one forked between their forkpty and their
         // FD_CLOEXEC), files, pipes
         CloseInheritedFds();

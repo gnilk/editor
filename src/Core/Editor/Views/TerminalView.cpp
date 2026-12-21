@@ -156,9 +156,11 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
         appDragButton = MouseEvent::kButtonNone;
     }
     if (controller.IsAppActive()) {
-        // Shift keeps the mouse for the editor even when the app reports it (xterm's override)
+        // Shift keeps the mouse for the editor even when the app reports it (xterm's override); 'mouse_to_app: no' in the
+        // tab's section keeps it always - drag, double / triple click select, as with no app (usability §24)
         bool isShift = (mouseEvent.modifiers & (Keyboard::kMod_LeftShift | Keyboard::kMod_RightShift)) != 0;
-        if (!isShift && ForwardMouseToApp(mouseEvent)) {
+        bool isMouseToApp = controller.Settings().GetBool("mouse_to_app", true);
+        if (!isShift && isMouseToApp && ForwardMouseToApp(mouseEvent)) {
             if (mouseEvent.kind == MouseEvent::kMouseEventKind_Press) {
                 appDragButton = mouseEvent.button;
             }

@@ -168,6 +168,23 @@ std::vector<std::string> Platform::PythonCommand() {
     return {"python"};
 }
 
+std::optional<Platform::FileIdentity> Platform::FileIdentityOf(const std::filesystem::path &path) {
+    // Opened for no access, sharing everything - it doesn't get in the way of anyone using the file
+    auto handle = CreateFileW(path.wstring().c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return std::nullopt;
+    }
+    BY_HANDLE_FILE_INFORMATION info = {};
+    bool isRead = GetFileInformationByHandle(handle, &info) != 0;
+    CloseHandle(handle);
+    if (!isRead) {
+        return std::nullopt;
+    }
+    return FileIdentity{(uint64_t)info.dwVolumeSerialNumber,
+                        ((uint64_t)info.nFileIndexHigh << 32) | (uint64_t)info.nFileIndexLow};
+}
+
 bool Platform::WriteFileAtomic(const std::filesystem::path &path, const std::string &content) {
     std::filesystem::path tmpPath = path;
     tmpPath += ".tmp";

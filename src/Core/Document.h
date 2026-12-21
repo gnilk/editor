@@ -15,6 +15,7 @@
 #include "Core/DocumentViewState.h"
 #include "Core/EditState.h"
 #include "Core/LineDiff.h"
+#include "Core/Platform.h"
 
 #include <memory>
 #include <optional>
@@ -180,6 +181,10 @@ namespace gedit {
         // The file on disk against the one this document last read or wrote (docs/usability-round.md §0b): by size and
         // modification time. False when it is gone - that is the workspace's 'missing on disk' - or never read.
         bool IsChangedOnDisk();
+        // The file this document last read or wrote, as the volume knows it (follows a move, open-bugs #45)
+        std::optional<Platform::FileIdentity> GetFileIdentity() const {
+            return diskStamp.identity;
+        }
         // Take in what the file holds now: only the lines that differ are replaced, as one undo step, so the colouring
         // of the rest stays and undo steps back over what another program wrote. Clean afterwards. The cursor stays on
         // its line, clamped.
@@ -391,6 +396,7 @@ namespace gedit {
             bool isValid = false;
             uintmax_t size = 0;
             std::filesystem::file_time_type time = {};
+            std::optional<Platform::FileIdentity> identity = {};   // which file it was, to follow a move (#45)
         };
         DiskStamp diskStamp = {};
         bool isConflictOnDisk = false;

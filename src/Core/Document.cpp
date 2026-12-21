@@ -425,7 +425,7 @@ void Document::TakeDiskStamp() {
     if (error) {
         return;
     }
-    diskStamp = {true, size, time};
+    diskStamp = {true, size, time, Platform::FileIdentityOf(path)};
 }
 
 bool Document::IsChangedOnDisk() {

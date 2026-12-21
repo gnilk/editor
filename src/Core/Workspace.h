@@ -824,6 +824,10 @@ namespace gedit {
         bool PruneGoneFromDisk(Node::Ref node);
         // ReconcileFolder without the notification (ScanNode is called from inside the view's expand)
         bool DoReconcileFolder(Node::Ref node);
+        // open-bugs #45: an open document whose file left its folder, and a file that showed up in another in the
+        // same flush, are the same file when the volume says so (Platform::FileIdentityOf) - the document moves to
+        // the new node, the old one goes. A delete (no such file anywhere in the tree) stays missing, struck through.
+        bool FollowMovedDocuments();
         bool ReadFolderToNode(Node::Ref rootNode, const std::filesystem::path &folder);
         void UpdateMetaDataForNode(Node::Ref node);
         ProjectRoot::Ref GetOrAddProjectRoot(const std::filesystem::path &rootPath, const std::string &rootName);
@@ -870,6 +874,15 @@ namespace gedit {
         // The open documents (tabs) and the currently active one. Single source of truth.
         std::vector<Document::Ref> openDocuments = {};
         Document::Ref activeDocument = nullptr;
+
+        // What a reconcile saw, for FollowMovedDocuments at the end of the flush. A vanished node waits one more flush
+        // (the two halves of a move can come in two) - no longer, so an inode used again later can't take it
+        struct VanishedNode {
+            Node::Ref node;
+            int flushesLeft = 2;
+        };
+        std::vector<VanishedNode> vanishedOpenNodes = {};
+        std::vector<Node::Ref> addedFileNodes = {};
 
     };
 }

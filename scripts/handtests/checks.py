@@ -1737,6 +1737,41 @@ def tree_names(g):
     return names
 
 
+@check('open-bugs #45 A file saved with .sa in an ignored folder, then moved by the shell to another ignored folder')
+def ignored_move(n):
+    sb, work = sandbox('ignored_move')
+    git(work, 'init', '-q')
+    write(os.path.join(work, '.gitignore'), 'private/\ndocs/seeding/\n')
+    write(os.path.join(work, 'private', 'notes.txt'), 'private notes\n')
+    write(os.path.join(work, 'docs', 'seeding', 'profiles.md'), 'profiles\n')
+    write(os.path.join(work, 'docs', 'spec.md'), 'spec\n')
+
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        for folder in ('docs', 'seeding', 'private'):
+            n(tree_select(g, folder), f'tree: {folder}/ found')
+            g.send(ENTER, 0.6)
+        names = [name.split()[0] for name in tree_names(g)]
+        n('profiles.md' in names and 'notes.txt' in names, f'both expanded {names}')
+        g.send(alt('t'), 0.4)
+        g.type('.o docs/seeding/profiles.md', wait=0.1)
+        g.send(ENTER, 1.0)
+        g.type('.sa scratch.txt', wait=0.1)
+        g.send(ENTER, 1.0)
+        n(g.wait_for(lambda g: any(name.startswith('scratch.txt') for name in tree_names(g)), 3), f'.sa: scratch.txt in the tree {tree_names(g)}')
+        g.type('mv docs/seeding/scratch.txt private', wait=0.1)
+        g.send(ENTER, 0.3)
+        def moved(g):
+            names = [name.split()[0] for name in tree_names(g)]
+            return names.count('scratch.txt') == 1 and names.index('scratch.txt') > names.index('private')
+        n(g.wait_for(moved, 4), f'mv: scratch.txt only under private/ {tree_names(g)}')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('open-bugs #40 #41 An ignored folder listed in the tree is kept current (also after a restart); .o finds a file in it')
 def ignored_folders(n):
     sb, work = sandbox('ignored_folders')

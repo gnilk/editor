@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #if defined(GEDIT_MACOS)
 #include <mach-o/dyld.h>
@@ -119,6 +120,14 @@ std::optional<std::filesystem::path> Platform::FindExecutable(const std::string 
         }
     }
     return {};
+}
+
+std::optional<Platform::FileIdentity> Platform::FileIdentityOf(const std::filesystem::path &path) {
+    struct stat info = {};
+    if (stat(path.c_str(), &info) != 0) {
+        return std::nullopt;
+    }
+    return FileIdentity{(uint64_t)info.st_dev, (uint64_t)info.st_ino};
 }
 
 // Stage to <file>.tmp, fsync, then rename over the target (rename is atomic on a POSIX filesystem)

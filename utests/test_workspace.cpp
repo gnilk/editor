@@ -43,6 +43,9 @@ DLL_EXPORT int test_workspace_monitorgitignore(ITesting *t);
 DLL_EXPORT int test_workspace_ignored(ITesting *t);
 DLL_EXPORT int test_workspace_ignoredlisted(ITesting *t);
 DLL_EXPORT int test_workspace_ignoredopenfile(ITesting *t);
+DLL_EXPORT int test_workspace_ignoredmove(ITesting *t);
+DLL_EXPORT int test_workspace_ignoredmove_savedas(ITesting *t);
+DLL_EXPORT int test_workspace_movetwoflushes(ITesting *t);
 DLL_EXPORT int test_workspace_openstalefolder(ITesting *t);
 DLL_EXPORT int test_workspace_scannode_keepsopen(ITesting *t);
 DLL_EXPORT int test_workspace_reconcile(ITesting *t);
@@ -1193,6 +1196,147 @@ DLL_EXPORT int test_workspace_folderafterfile(ITesting *t) {
     TR_ASSERT(t, roots[1]->GetRootNode()->FindNodeWithPath(root / "src" / "b.txt") != nullptr);
 
     fs::current_path(cwdBefore);
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// open-bugs #45: a file moved from one listed ignored folder to another - gone from the first, in the second
+DLL_EXPORT int test_workspace_ignoredmove(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_ignoredmove");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "private");
+    fs::create_directories(root / "docs" / "seeding");
+    { std::ofstream(root / ".gitignore") << "/private/\ndocs/seeding/\n"; }
+    { std::ofstream(root / "docs" / "seeding" / "scratch.txt") << "x\n"; }
+    { std::ofstream(root / "private" / "notes.txt") << "x\n"; }
+
+    Workspace workspace;
+    FakeMonitorGlue glue;
+    glue.Wire(workspace);
+    TR_ASSERT(t, workspace.OpenFolder(root.string()));
+    auto monitor = glue.monitor;
+    auto rootNode = workspace.GetProjectRoots()[0]->GetRootNode();
+    workspace.ScanNode(rootNode->FindNodeWithPath(root / "docs" / "seeding"));
+    workspace.ScanNode(rootNode->FindNodeWithPath(root / "private"));
+    TR_ASSERT(t, rootNode->FindNodeWithPath(root / "docs" / "seeding" / "scratch.txt") != nullptr);
+
+    fs::rename(root / "docs" / "seeding" / "scratch.txt", root / "private" / "scratch.txt");
+    monitor->Event(root / "docs" / "seeding" / "scratch.txt");
+    monitor->Event(root / "private" / "scratch.txt");
+    glue.RunPosted();
+    TR_ASSERT(t, rootNode->FindNodeWithPath(root / "docs" / "seeding" / "scratch.txt") == nullptr);
+    auto moved = rootNode->FindNodeWithPath(root / "private" / "scratch.txt");
+    TR_ASSERT(t, moved != nullptr);
+    TR_ASSERT(t, moved->IsIgnored());
+
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// open-bugs #45 as found: a new buffer in an ignored folder, saved there under a name ('.sa', which renames its node),
+// still open, then moved by the shell to another listed ignored folder
+DLL_EXPORT int test_workspace_ignoredmove_savedas(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_ignoredmove_savedas");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "private");
+    fs::create_directories(root / "docs" / "seeding");
+    { std::ofstream(root / ".gitignore") << "/private/\ndocs/seeding/\n"; }
+    { std::ofstream(root / "private" / "notes.txt") << "x\n"; }
+
+    Workspace workspace;
+    FakeMonitorGlue glue;
+    glue.Wire(workspace);
+    TR_ASSERT(t, workspace.OpenFolder(root.string()));
+    auto monitor = glue.monitor;
+    auto rootNode = workspace.GetProjectRoots()[0]->GetRootNode();
+    auto seeding = rootNode->FindNodeWithPath(root / "docs" / "seeding");
+    workspace.ScanNode(seeding);
+    workspace.ScanNode(rootNode->FindNodeWithPath(root / "private"));
+
+    auto node = workspace.NewDocumentWithFileRef(seeding, root / "docs" / "seeding" / "noname.txt");
+    auto document = node->GetDocument();
+    workspace.AddOpenDocument(document);
+    document->GetTextBuffer()->AddLineUTF8("a scratch line");
+    node->SetNodePath(root / "docs" / "seeding" / "scratch.txt");     // DocumentAPI::SaveAs
+    TR_ASSERT(t, node->SaveData());
+    monitor->Event(root / "docs" / "seeding" / "scratch.txt");
+    glue.RunPosted();
+    TR_ASSERT(t, node->IsIgnored());
+
+    fs::rename(root / "docs" / "seeding" / "scratch.txt", root / "private" / "scratch.txt");
+    monitor->Event(root / "docs" / "seeding" / "scratch.txt");
+    monitor->Event(root / "private" / "scratch.txt");
+    glue.RunPosted();
+    // The open document followed the file: one node, at the new place, holding it - no struck-through leftover
+    TR_ASSERT(t, rootNode->FindNodeWithPath(root / "docs" / "seeding" / "scratch.txt") == nullptr);
+    auto moved = rootNode->FindNodeWithPath(root / "private" / "scratch.txt");
+    TR_ASSERT(t, moved != nullptr);
+    TR_ASSERT(t, moved->GetDocument() == document);
+    TR_ASSERT(t, document->GetPath() == root / "private" / "scratch.txt");
+    TR_ASSERT(t, !moved->IsMissingOnDisk());
+    TR_ASSERT(t, moved->IsIgnored());
+
+    // A delete is not a move: the open document stays, struck through
+    fs::remove(root / "private" / "scratch.txt");
+    monitor->Event(root / "private" / "scratch.txt");
+    glue.RunPosted();
+    auto deleted = rootNode->FindNodeWithPath(root / "private" / "scratch.txt");
+    TR_ASSERT(t, (deleted != nullptr) && deleted->IsMissingOnDisk());
+    TR_ASSERT(t, deleted->GetDocument() == document);
+
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// open-bugs #45: the two halves of a move in two flushes - still followed; a file showing up two flushes later is not
+DLL_EXPORT int test_workspace_movetwoflushes(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_movetwoflushes");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "a");
+    fs::create_directories(root / "b");
+    { std::ofstream(root / "a" / "x.txt") << "x\n"; }
+    { std::ofstream(root / "a" / "y.txt") << "y\n"; }
+
+    Workspace workspace;
+    FakeMonitorGlue glue;
+    glue.Wire(workspace);
+    TR_ASSERT(t, workspace.OpenFolder(root.string()));
+    auto monitor = glue.monitor;
+    auto rootNode = workspace.GetProjectRoots()[0]->GetRootNode();
+    auto open = [&](const fs::path &path) {
+        auto document = workspace.EnsureDocumentForNode(rootNode->FindNodeWithPath(path));
+        document->Load();
+        workspace.AddOpenDocument(document);
+        return document;
+    };
+    auto x = open(root / "a" / "x.txt");
+    auto y = open(root / "a" / "y.txt");
+
+    fs::rename(root / "a" / "x.txt", root / "b" / "x.txt");
+    monitor->Event(root / "a" / "x.txt");
+    glue.RunPosted();
+    monitor->Event(root / "b" / "x.txt");
+    glue.RunPosted();
+    TR_ASSERT(t, x->GetPath() == root / "b" / "x.txt");
+    TR_ASSERT(t, rootNode->FindNodeWithPath(root / "a" / "x.txt") == nullptr);
+
+    fs::rename(root / "a" / "y.txt", root / "b" / "y.txt");
+    monitor->Event(root / "a" / "y.txt");
+    glue.RunPosted();
+    { std::ofstream(root / "a" / "other.txt") << "o\n"; }
+    monitor->Event(root / "a" / "other.txt");
+    glue.RunPosted();
+    monitor->Event(root / "b" / "y.txt");
+    glue.RunPosted();
+    TR_ASSERT(t, y->GetPath() == root / "a" / "y.txt");     // too late - stays, struck through
+    TR_ASSERT(t, rootNode->FindNodeWithPath(root / "a" / "y.txt")->IsMissingOnDisk());
+
     fs::remove_all(root, ec);
     return kTR_Pass;
 }

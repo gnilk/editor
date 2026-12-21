@@ -1,3 +1,19 @@
+## 45. FIXED — a file open in the editor and moved by the shell stayed at its old place in the tree
+
+> **FIXED (2026-12-21, `fix/ignored-move-tree`).** Found 2026-12-20 (`screenshots/Moving_file_from_gitignore_not_tracked.png`:
+> `mv docs/seeding/scratch_path.txt private`, both folders `.gitignore`d and expanded). Not the ignored folders: the monitor
+> heard both halves (`foldermonitor watchignored_move`) and the tree added the file under `private/`. The file was open,
+> and a reconcile keeps an open document's node when its file vanishes (struck through, for a delete) - so the old entry
+> stayed. Now the workspace follows a move: `Platform::FileIdentityOf` (device + inode; volume serial + file index on
+> Windows) is kept in the document's disk stamp; at the end of a flush `Workspace::FollowMovedDocuments` pairs an open
+> document whose file just vanished with a file that showed up with the same identity - the document moves to the new
+> node, the old node goes. It waits one more flush for the second half of a move, no longer (an inode used again later
+> doesn't take it). A delete stays as before. Not followed: a whole folder moved (its new place is a frontier, not
+> read). Tests: `workspace ignoredmove*`, `movetwoflushes`; check `ignored_move`. The undimmed saved files in the
+> screenshot were not reproduced (a reconcile re-reads the flag) - watch for it.
+
+---
+
 ## 38. FIXED — macOS: an asset-only change (a plugin script, config.yml) didn't reach the app bundle until the binary relinked
 
 > **FIXED (2026-12-11, `728d5b18` - "the app bundle's assets mirrored on every build").** What it was:

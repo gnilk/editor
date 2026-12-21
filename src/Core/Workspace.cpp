@@ -101,6 +101,10 @@ bool Workspace::PruneGoneFromDisk(Node::Ref node) {
     }
     // A never-saved '.nb' buffer isn't on disk yet - it wasn't deleted
     if (isKept && !node->IsNewFile()) {
+        // Just now gone - a later reconcile of its folder sees it again, and must not give it a new wait
+        if (!node->IsMissingOnDisk() && !node->IsFolder() && (node->GetDocument() != nullptr)) {
+            vanishedOpenNodes.push_back({node});
+        }
         node->SetMissingOnDisk(true);
     }
     return isKept;
@@ -937,6 +941,7 @@ void Workspace::ScanNode(Node::Ref node) {
         return;
     }
     DoReconcileFolder(node);
+    FollowMovedDocuments();
     node->SetIsScanned(true);
     WatchIfIgnored(node);
 }
@@ -967,6 +972,7 @@ bool Workspace::ReconcileFolder(Node::Ref node) {
     if (!DoReconcileFolder(node)) {
         return false;
     }
+    FollowMovedDocuments();
     NotifyChangeHandler();
     return true;
 }
@@ -1032,6 +1038,8 @@ bool Workspace::DoReconcileFolder(Node::Ref node) {
         auto child = ApplyFsEntry(node, path);
         if ((child != nullptr) && (child->GetMeta<int>(Node::kMetaKey_NodeType, Node::kNodeFolder) == Node::kNodeFolder)) {
             child->SetIsScanned(false);     // a new folder is a frontier - expanded on demand
+        } else if (child != nullptr) {
+            addedFileNodes.push_back(child);
         }
         isChanged = true;
     }
@@ -1055,6 +1063,44 @@ bool Workspace::DoReconcileFolder(Node::Ref node) {
         isChanged = true;
     }
     return isChanged;
+}
+
+bool Workspace::FollowMovedDocuments() {
+    auto vanished = std::move(vanishedOpenNodes);
+    auto added = std::move(addedFileNodes);
+    vanishedOpenNodes.clear();
+    addedFileNodes.clear();
+    bool isMoved = false;
+    for (auto &entry : vanished) {
+        auto oldNode = entry.node;
+        auto document = oldNode->GetDocument();
+        if ((document == nullptr) || !oldNode->IsMissingOnDisk() || !IsDocumentOpen(document)) {
+            continue;
+        }
+        auto identity = document->GetFileIdentity();
+        if (!identity.has_value()) {
+            continue;
+        }
+        bool isFollowed = false;
+        for (auto &newNode : added) {
+            if ((newNode == nullptr) || (newNode->GetDocument() != nullptr) || (Platform::FileIdentityOf(newNode->GetNodePath()) != identity)) {
+                continue;
+            }
+            newNode->SetDocument(document);     // the document takes the new path
+            oldNode->SetDocument(nullptr);
+            if (auto parent = oldNode->GetParent(); parent != nullptr) {
+                parent->DelChild(oldNode);
+            }
+            newNode = nullptr;
+            isFollowed = true;
+            break;
+        }
+        isMoved = isMoved || isFollowed;
+        if (!isFollowed && (--entry.flushesLeft > 0)) {
+            vanishedOpenNodes.push_back(entry);
+        }
+    }
+    return isMoved;
 }
 
 // THE single filesystem->tree mutator. Maps one filesystem entry to a node under parent:
@@ -1108,6 +1154,7 @@ Workspace::ProjectRoot::Ref Workspace::GetOrAddProjectRoot(const std::filesystem
         return DoReconcileFolder(folder);
     };
     auto cbChanged = [this]() {
+        FollowMovedDocuments();
         NotifyChangeHandler();
     };
 

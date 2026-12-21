@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -70,6 +71,11 @@ namespace gedit {
 
         virtual ~PtySession() = default;
 
+        // Variables set for the shell, after the host terminal's are dropped - the tab's section's 'env:' (#98). Before Begin.
+        void SetEnvironment(std::map<std::string, std::string> newEnvironment) {
+            environment = std::move(newEnvironment);
+        }
+
         virtual bool Begin(const std::string &shell, const std::string &args, const std::vector<std::string> &initScript) = 0;
 
         // Notify the pty of the visible terminal size so programs like vi and less know how many rows and columns they
@@ -110,6 +116,7 @@ namespace gedit {
     protected:
         OutputDelegate onOutput = nullptr;
         ExitDelegate onExit = nullptr;
+        std::map<std::string, std::string> environment = {};
 
     private:
         std::atomic<State> state { State::kIdle };

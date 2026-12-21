@@ -111,6 +111,10 @@ namespace gedit {
         // Test seams: where pty bytes go (default: the shell), and the foreground-job probe (default:
         // Shell::IsForegroundJobRunning)
         void SetPtyWriter(std::function<void(std::string_view)> writer) { ptyWriter = std::move(writer); }
+        // Where an app's OSC 52 copy goes; unset: the OS pasteboard through the editor's ClipBoard, on the main thread
+        void SetClipboardWriter(std::function<void(const std::u32string &)> writer) { clipboardWriter = std::move(writer); }
+        // The most an app may copy at once (decoded) - more is dropped
+        static constexpr size_t kMaxAppCopyBytes = 1024 * 1024;
         void SetForegroundJobProbe(std::function<bool()> probe) { foregroundJobProbe = std::move(probe); }
         // For the tests: what asks the UI to redraw (default Editor::TriggerUIRedraw), and the synchronized-output cap
         void SetRedrawTrigger(std::function<void()> trigger) { redrawTrigger = std::move(trigger); }
@@ -189,6 +193,7 @@ namespace gedit {
         // gnilk::vt::ITerminalHost - called by the terminal inside HandleTerminalData, screenLock held
         void WriteToPty(std::string_view bytes) override;
         void OnSemanticPrompt(char kind, std::string_view params) override;
+        void OnClipboardWrite(std::string_view selection, std::string_view base64) override;
         void OnTitle(std::string_view newTitle) override;
 
     protected:
@@ -274,6 +279,7 @@ namespace gedit {
         std::atomic<bool> hasFocus = false;
 
         std::function<void(std::string_view)> ptyWriter;
+        std::function<void(const std::u32string &)> clipboardWriter;
         std::function<bool()> foregroundJobProbe;
 
         // Line-ownership flag - ONE of two independent dimensions that decide how a keypress is

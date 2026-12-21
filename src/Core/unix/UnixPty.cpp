@@ -114,6 +114,9 @@ bool UnixPty::StartShellProc(const std::string &configuredShell, const std::stri
         for (auto &name : hostVariables) {
             ::unsetenv(name.c_str());
         }
+        for (auto &[name, value] : environment) {
+            ::setenv(name.c_str(), value.c_str(), 1);
+        }
         // Nothing of the editor's but the pty: other tabs' masters (one forked between their forkpty and their
         // FD_CLOEXEC), files, pipes
         CloseInheritedFds();

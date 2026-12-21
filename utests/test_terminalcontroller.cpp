@@ -6,6 +6,7 @@
 #include "Core/Config/Config.h"
 #include "Core/Editor.h"
 #include "Core/ClipBoard.h"
+#include "Core/Base64.h"
 #include "Core/Plugins/PluginExecutor.h"
 #include "Core/Editor/Views/PanelView.h"
 #include "Core/Editor/Views/TerminalView.h"
@@ -42,6 +43,7 @@ DLL_EXPORT int test_terminalcontroller_mouse_focus(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_inputrows(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_osc52(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_replies_to_pty(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_commit_history(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_tab_dotcommand(ITesting *t);
@@ -1408,5 +1410,46 @@ DLL_EXPORT int test_terminalcontroller_inputrows(ITesting *t) {
     TR_ASSERT(t, (TerminalView::LayoutInputRows(2, 38, 38, 10, 3) == IR{3, 2, 0, 2}));
     // Nothing typed
     TR_ASSERT(t, (TerminalView::LayoutInputRows(0, 0, 0, 10, 20) == IR{1, 0, 0, 0}));
+    return kTR_Pass;
+}
+
+// hitlist #98: an app's own copy (OSC 52 set) - the logical text it selected, decoded; 'c' / 'p' / no parameter is
+// the clipboard, a query or another selection is not, too much is dropped
+DLL_EXPORT int test_terminalcontroller_osc52(ITesting *t) {
+    TR_ASSERT(t, Base64::Decode("aGVsbG8=") == std::optional<std::string>("hello"));
+    TR_ASSERT(t, Base64::Decode("aGVsbG8") == std::optional<std::string>("hello"));
+    TR_ASSERT(t, Base64::Decode("4oCm") == std::optional<std::string>("\xe2\x80\xa6"));
+    TR_ASSERT(t, !Base64::Decode("a$==").has_value());
+    TR_ASSERT(t, !Base64::Decode("a").has_value());
+
+    TerminalController c;
+    c.Resize(40, 10);
+    std::string sent;
+    CaptureInput(c, sent, true);
+    std::vector<std::u32string> copied;
+    c.SetClipboardWriter([&copied](const std::u32string &text) { copied.push_back(text); });
+
+    // A path longer than the panel: one string, whatever the app drew. BEL and ST endings both
+    FeedPty(c, "\x1b]52;c;L1VzZXJzL2dvYXQvYS9sb25nL3BhdGgudHh0\x07");
+    FeedPty(c, "\x1b]52;;4oCmIGVsbGlwc2lz\x1b\\");
+    FeedPty(c, "\x1b]52;p;cA==\x07");
+    TR_ASSERT(t, copied.size() == 3);
+    TR_ASSERT(t, copied[0] == U"/Users/goat/a/long/path.txt");
+    TR_ASSERT(t, copied[1] == U"\u2026 ellipsis");
+    TR_ASSERT(t, copied[2] == U"p");
+
+    // Not the clipboard, a query, garbage, empty: nothing
+    FeedPty(c, "\x1b]52;s;eA==\x07");
+    FeedPty(c, "\x1b]52;0;eA==\x07");
+    FeedPty(c, "\x1b]52;c;?\x07");
+    FeedPty(c, "\x1b]52;c;!!!!\x07");
+    FeedPty(c, "\x1b]52;c;\x07");
+    TR_ASSERT(t, copied.size() == 3);
+    TR_ASSERT(t, sent.empty());     // nothing is answered
+
+    // Over the cap: dropped whole
+    std::string big((TerminalController::kMaxAppCopyBytes / 3 + 2) * 4, 'Q');
+    FeedPty(c, "\x1b]52;c;" + big + "\x07");
+    TR_ASSERT(t, copied.size() == 3);
     return kTR_Pass;
 }

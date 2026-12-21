@@ -21,7 +21,7 @@ static const std::vector<std::pair<std::string, std::string>> deniedKeys = {
 
 // Keys that run a command - denied in EVERY section, at any depth: a configured tab hands any section to a terminal
 // ('ai_agent: { inherit: terminal, bootstrap: [claude] }'), so 'terminal' is not the only place one can sit
-static const std::vector<std::string> commandKeys = { "shell", "init", "bootstrap" };
+static const std::vector<std::string> commandKeys = { "shell", "init", "bootstrap", "env" };   // env: PATH, BASH_ENV, LD_PRELOAD run code
 
 static bool IsCommandKey(const std::string &key) {
     return std::find(commandKeys.begin(), commandKeys.end(), key) != commandKeys.end();

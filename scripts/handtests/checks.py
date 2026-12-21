@@ -2021,6 +2021,35 @@ def terminal_input_wrap(n):
         g.kill()
 
 
+@check('#98 An app\'s own copy (OSC 52) reaches the clipboard whole; a tab\'s env: is set for its shell')
+def terminal_app_copy(n):
+    sb, work = sandbox('terminal_app_copy')
+    user_config(sb, 'terminal:\n  env:\n    GOAT_TAB_ENV: from-the-tab\n')
+    longpath = '/Users/goat/' + '/'.join(['folder%02d' % i for i in range(20)]) + '/file.txt'
+    write(os.path.join(work, 'copyapp.py'),
+          'import base64, sys\n'
+          f'sys.stdout.write("\\x1b]52;c;" + base64.b64encode({longpath!r}.encode()).decode() + "\\x07COPYAPP DONE\\n")\n')
+
+    def copied():
+        found = re.findall(rb'\x1b\]52;c;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)', bytes(g.raw))
+        return base64.b64decode(found[-1]).decode('utf-8') if found else None
+
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('echo "env:[$GOAT_TAB_ENV]"', wait=0.1)
+        g.send(ENTER, 0.5)
+        n(g.wait_text('env:[from-the-tab]', 3), "the tab's env: is set in its shell")
+        g.type('python3 copyapp.py', wait=0.1)
+        g.send(ENTER, 0.3)
+        n(g.wait_text('COPYAPP DONE', 3), 'the app ran')
+        n(g.wait_for(lambda g: copied() == longpath, 3), f'its copy is on the clipboard, whole ({(copied() or "")[:40]}...)')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

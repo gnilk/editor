@@ -11,12 +11,12 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [ ] `.ll java`, `.ll .yml` - only the matching languages
 - [ ] Linux SDL2: the above
 
-## 2026-12-21 - confirmations on the status line, #86 (merged to dev 12-21)
+## 2026-12-21 - confirmations on the status line, #86 (merged to dev 12-21; ticked = passed on Linux SDL3 12-21, Mac not tried)
 
-- [ ] Cmd+S / `.s`: "Saved 'x'" after the file info on the status line, the `*` goes; nothing in the terminal; gone after ~4 s
+- [x] Cmd+S / `.s`: "Saved 'x'" after the file info on the status line, the `*` goes; nothing in the terminal; gone after ~4 s
 - [ ] `.rl`, `.fmf`, `.encoding utf-8`, `.line_endings unix`: their confirmation on the status line
-- [ ] an error (e.g. `.sa` into a folder that doesn't exist): in the console and on the status line
-- [ ] SDL window: the message disappears by itself (no key pressed, nothing else drawing)
+- [x] an error (e.g. `.sa` into a folder that doesn't exist): in the console and on the status line
+- [x] SDL window: the message disappears by itself (no key pressed, nothing else drawing)
 
 ## 2026-12-21 - an app's own copy, #98 (merged to dev 12-21, not tried yet)
 

@@ -35,7 +35,6 @@ In case of '-' or '+' there is sometimes a 'Note:' before the next item - in cas
 
 
 - [!] Starts: the window opens at the size / place it had (session), the app icon shows in the task bar / Alt+Tab
-    Size: Ok, Placement: Not ok, Icon in task-bar (old icon - macos has a newer icon - we should use it)
 - [!] Scaling: text is sharp and the size you are used to (compare with an SDL2 build if unsure); drag the window to
       another monitor if it has another scale - text keeps its size
 - [!] `Alt` UI keys: `Alt+T` / `Alt+E` / `Alt+P`, `Alt+W` / `Alt+S` / `Alt+A` / `Alt+D` resize, `Alt+1..9` tabs

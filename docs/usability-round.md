@@ -1377,6 +1377,12 @@ What follows from it:
    `TERMINFO`) are dropped, so a tab behaves the same however the editor was started.
 3. `mouse_to_app: no` for a tab whose app asks for the mouse when the tab should keep it.
 
+**Checked again 2026-12-23** (Claude Code 2.1.357, the same probe in a trusted folder): the modes have turned around -
+with no `TERM_PROGRAM` (the editor's tab) it goes full screen (`?1049h` + `?1000h` `?1002h` `?1003h` `?1006h`); with
+`TERM_PROGRAM=ghostty` it asks for neither. So `mouse_to_app: no` met a full-screen app, and the wheel was lost: not
+forwarded, and the alt screen has no scrollback. Since then the wheel on the alt screen goes to the app even with `no`;
+`no` keeps the clicks and drags (`terminalcontroller mouse_keptfromapp_wheel`).
+
 **Revised 2026-12-14 (after §26):** don't push Claude Code into its plain mode - there it lays its text out with real
 line breaks, so a long path always copies broken (a terminal can't join what the app broke). Its full-screen mode
 copies the logical text itself (OSC 52), as in Ghostty. Which mode an app runs in is the tab's choice, not a Claude Code

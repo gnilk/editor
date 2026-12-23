@@ -160,7 +160,10 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
         // tab's section keeps it always - drag, double / triple click select, as with no app (usability §24)
         bool isShift = (mouseEvent.modifiers & (Keyboard::kMod_LeftShift | Keyboard::kMod_RightShift)) != 0;
         bool isMouseToApp = controller.Settings().GetBool("mouse_to_app", true);
-        if (!isShift && isMouseToApp && ForwardMouseToApp(mouseEvent)) {
+        // The wheel on the alt screen is the app's all the same: there is no scrollback to scroll (Claude Code full
+        // screen) - 'no' keeps the clicks and drags for selecting
+        bool isAltScreenWheel = (mouseEvent.kind == MouseEvent::kMouseEventKind_Wheel) && controller.GetScreen().IsAltScreen();
+        if (!isShift && (isMouseToApp || isAltScreenWheel) && ForwardMouseToApp(mouseEvent)) {
             if (mouseEvent.kind == MouseEvent::kMouseEventKind_Press) {
                 appDragButton = mouseEvent.button;
             }

@@ -42,6 +42,7 @@ DLL_EXPORT int test_terminalcontroller_promote(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_focus(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_appdrag(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t);
+DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp_wheel(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_inputrows(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_osc52(ITesting *t);
 DLL_EXPORT int test_terminalcontroller_replies_to_pty(ITesting *t);
@@ -1390,6 +1391,51 @@ DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp(ITesting *t) {
     move.x = 4;
     view.OnMouseDrag(move);
     TR_ASSERT(t, sent.empty());     // with 'yes' the press and the move are reported (mouse_appdrag)
+    return kTR_Pass;
+}
+
+// 'mouse_to_app: no' and an app full screen (Claude Code 2.1.357 in the editor's tab: the alt screen + mouse reports):
+// the wheel still goes to the app - the alt screen has no scrollback - while a press stays ours (a selection). Off the
+// alt screen the wheel scrolls the scrollback and the app gets nothing.
+DLL_EXPORT int test_terminalcontroller_mouse_keptfromapp_wheel(ITesting *t) {
+    auto cfg = ConfigNode::FromString(
+        "agent:\n"
+        "  mouse_to_app: no\n");
+    TR_ASSERT(t, cfg.has_value());
+    TerminalView view(Rect(40, 10));
+    auto &c = view.GetController();
+    c.SetSettings(cfg->ResolveSection("agent"));
+    c.Resize(40, 10);
+    std::string sent;
+    CaptureInput(c, sent, true);
+
+    MouseEvent wheel;
+    wheel.kind = MouseEvent::kMouseEventKind_Wheel;
+    wheel.wheelDelta = 1;
+    wheel.x = 2;
+    wheel.y = 3;
+
+    // Mouse reports on, the main screen: the wheel is the scrollback's
+    FeedPty(c, "line one\r\n\x1b[?1000;1006h");
+    view.OnMouseEvent(wheel);
+    TR_ASSERT(t, sent.empty());
+
+    // Full screen: the wheel reaches the app (SGR, button 64 = wheel up)
+    FeedPty(c, "\x1b[?1049h");
+    TR_ASSERT(t, c.GetScreen().IsAltScreen());
+    view.OnMouseEvent(wheel);
+    TR_ASSERT(t, sent.find("\x1b[<64;") != std::string::npos);
+
+    // A press is still kept from it
+    sent.clear();
+    MouseEvent press;
+    press.kind = MouseEvent::kMouseEventKind_Press;
+    press.button = MouseEvent::kButtonLeft;
+    press.x = 0;
+    press.y = 0;
+    press.clicks = 1;
+    view.OnMouseEvent(press);
+    TR_ASSERT(t, sent.empty());
     return kTR_Pass;
 }
 

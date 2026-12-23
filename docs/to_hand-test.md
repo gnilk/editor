@@ -2,6 +2,12 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-23 - the wheel in a full-screen app with `mouse_to_app: no` (on dev)
+
+- [ ] the `ai_agent:` tab (`mouse_to_app: no`), Claude Code running: the wheel scrolls its conversation; a plain drag
+      still selects, Cmd+C copies
+- [ ] Linux SDL3: the above
+
 ## 2026-12-21 - Java, #102 (`feature/java-language`, merged to dev 12-21)
 
 - [ ] open a real Java project: classes / records / annotations / text blocks look right, nothing stops colouring mid-line

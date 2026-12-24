@@ -7,7 +7,7 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 The minimap is the only thing drawn through it so far (its image now goes through the screen's texture cache and is cut
 at its view's edges); the other primitives have no user until the image view (#13).
 
-- [ ] Mac SDL3: the minimap looks as before - text, change marks, the box; follows edits and scrolling
+- [x] Mac SDL3: the minimap looks as before - text, change marks, the box; follows edits and scrolling
 - [ ] the window resized several times: the minimap redrawn each time, nothing drawn outside its column
 - [ ] the window moved between a Retina and a 1x display (if at hand): the minimap sharp on both
 - [ ] Linux SDL3: the above

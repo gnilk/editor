@@ -4,7 +4,7 @@ Durable list of known defects we've chosen NOT to fix in-place yet, with enough 
 up cold. Referenced from CLAUDE.md ("Documentation") so it surfaces each session.
 
 Numbers are stable (commits, docs and notes refer to them) - a fixed bug is removed, never renumbered.
-**Next bug is #46.**
+**Next bug is #48.**
 
 ---
 
@@ -20,6 +20,34 @@ tokens in those states, pushing `in_line_comment` / `in_block_comment` - non-who
 greedy word, so a spaced `//` is found; a `//` glued to the operand (`1//x`) would still be missed. Test: the line from the
 screenshot, plus `#define X 1 /* c */`, `#include <a.h> // c`, `#ifdef X // c` - the comment's tokens are comment classes
 and the next line starts clean.
+
+The same cause reached the code index (2026-12-24, found by `archrules.py`): `CPPStructureScanner` glued the comment's
+words onto an include's path (`Core/Session/SessionState.h//DocumentSession(theserialisedform)`). Fixed there on its own -
+the path is what stands between the quotes / brackets (`codeindex struct_include_comment`); the colouring is still this
+bug.
+
+---
+
+## 47. The backends include `Editor.h` - for the theme and the clipboard
+
+Found 2026-12-24 by the rules check (`docs/architecture-rules.ini` `graphics-below-app`, `agentic-questions.md` §3.5).
+CLAUDE.md's smell test - "if a `Core/Graphics/*` file `#include`s `Core/Session/*` (or `Editor.h`), you've inverted a
+layer" - fails in 7 files: `SDL3/SDLScreen.cpp`, `SDL3/SDLWindow.cpp`, `SDL3/SDLKeyboardDriver.cpp`, their SDL2 twins and
+`Gansi/GansiScreen.cpp`. What they reach for: `Editor::Instance().GetTheme()` (window / screen colours) and
+`Editor::Instance().GetClipBoard()` (`SetOnUpdateCallback`, `CopyFromExternal` - the OS pasteboard round trip, E.18). The
+UI boundary gate (`scripts/check-ui-boundary.sh`) only looks at `src/Core/UI/`, so nothing checked this. Fix shape, as
+`WireScreenGeometry` does it: plain-data hooks on the screen (colours in, a pasteboard callback pair) wired by the
+`Editor` at setup. Or the rule is meant for the contract headers only (`ui-refactor.md` §AI-1 scoped it so) - then the
+rules file says so. The user's call; SDL2's three go away with #87 either way.
+
+## 46. `PanelView.cpp` includes a modal - only `RootView` may
+
+Found 2026-11-21 by the type-diff probe (`agentic-questions.md` §3.1, "a rule broken, unnoticed") and not filed then; found
+again 2026-12-24 by the rules check (`views-host-no-modals`). CLAUDE.md: the modal stack is hosted by `RootView` - the only
+file under `Views/` that may include `Modals/`. `src/Core/Editor/Views/PanelView.cpp:11` includes
+`Core/UI/Modals/ConfirmModal.h` to ask before closing a tab with a running job / the Editor Agent (`ConfirmModal::Create`
+at :212 and :244). Fix: ask through a seam (an `Editor` / `RootView` confirm call taking the text and the choices - the JS
+`Confirm` already goes somewhere like that), or widen the rule to "a view may ask through `ConfirmModal`". The user's call.
 
 ## 34. Intermittent: a full trun run hangs (0% CPU), once at `modal_confirmhotkey`
 

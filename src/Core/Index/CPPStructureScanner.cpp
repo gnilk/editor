@@ -320,11 +320,16 @@ void CPPStructureScanner::ScanPreprocessorLine(const std::vector<Token> &lineTok
         CodeEdge edge;
         edge.kind = kEdgeKind::kIncludes;
         edge.line = lineTokens[0].line;
+        // The path is what stands between the quotes / the brackets - a comment after them is not part of it
+        bool isOpen = false;
         for (size_t i = 2; i < lineTokens.size(); i++) {
             auto &text = lineTokens[i].text;
-            if (text == U"<") {
-                edge.isSystemInclude = true;
-            } else if ((text != U">") && (text != U"\"")) {
+            if (!isOpen && ((text == U"<") || (text == U"\""))) {
+                isOpen = true;
+                edge.isSystemInclude = (text == U"<");
+            } else if (isOpen && (text == (edge.isSystemInclude ? U">" : U"\""))) {
+                break;
+            } else if (isOpen) {
                 edge.toName += text;
             }
         }

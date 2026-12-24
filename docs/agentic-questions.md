@@ -79,7 +79,7 @@ Columns:
 | Did it add something that already existed? | me | code | | the new names against the index before the change |
 | Did it leave something dead behind? | both | code + tests | | removed callers, unreferenced functions |
 | What did this change add that no test touches? | both | tests + history | `tests_mention.py` (3.2) | the change's new functions against coverage |
-| Does the code still follow the rules we wrote down? | both | code | `typediff.py` caught one (3.1) | CLAUDE.md's layering rules as checks (`Views/` may not include `Modals/`; SDL2 and SDL3 kept in sync) |
+| Does the code still follow the rules we wrote down? | both | code | `typediff.py` caught one (3.1); `archrules.py` (3.5) - yes | CLAUDE.md's layering rules as checks (`Views/` may not include `Modals/`; SDL2 and SDL3 kept in sync) |
 | Is the why written down? | both | record | | the commit, the `#N`, the doc |
 | Was this verified, and where? | me | record | | Linux / Mac, SDL2 / SDL3, hand-tested or only unit-tested - today only the agent's notes answer it |
 
@@ -215,6 +215,36 @@ it). `--to EditorView::ReInitView` draws what reaches it; the chain ends were cl
 ran": that's runtime. Found on the way: a dead method, and that the export must cover the repo root (`main.cpp`, the tests),
 not `src/`. Noise to fix in the scanner if it moves to C++: no `virtual` / `override` in the export (every same-named method
 below counts), constructors not seen as calls, same-named classes in two backends.
+
+### 3.5 Does the code follow the rules we wrote down - `archrules.py` (2026-12-24)
+
+The written layering rules as data - `docs/architecture-rules.ini`, a section per rule, each naming where it is written
+(CLAUDE.md, `ui-refactor.md`, a header) - checked against the index export by `Tools/archrules.py`: `not-include` (an
+include, resolved to a file of the project), `not-use` (a type the files' classes hold or derive from, wherever it was
+included from), `frozen-since` (a deprecated folder: nothing changed after a revision). Ten rules: the UI toolkit's
+boundary (the CI gate `scripts/check-ui-boundary.sh`, as data, plus the same for types and for `Core/Editor/`), views
+don't include modals, graphics below the app, `KeyMapping` / `ExclusionRules` / `Core/Agent/` / gvt standing alone, SDL2
+frozen since #87.
+
+- **Two rules broken, both real against the words:** `PanelView.cpp` includes `ConfirmModal.h` - **the one §3.1 found a
+  month ago, never filed and still there** (now open-bugs #46); and 7 backend files (SDL3, SDL2, Gansi) include
+  `Editor.h` for the theme and the clipboard - CLAUDE.md's own smell test, which the CI gate never covered (it looks at
+  `Core/UI/` only) (open-bugs #47). Everything else holds, the old gate included.
+- **The type rules (`not-use`) found nothing the include rules didn't** on this tree - the toolkit is clean both ways. They
+  do fire (a check rule that must break broke 22 times); their case is a type reached through another header, which
+  this tree doesn't have today.
+- **A scanner bug on the way:** a comment after an `#include` was glued onto its path (open-bugs #43's cause, in the code
+  index) - 3 includes unresolvable, so a rule couldn't see them. Fixed in `CPPStructureScanner`, with a test. Found
+  because the rules check counts what it can't resolve: 70 of 1267 includes under `src/Core`, now 67 - libraries
+  (`logger.h`, dukglue, fmt, CoreFoundation), the generated `Version.h`, and one dead include (below).
+- Also: `TextBufferAPIWrapper.*` includes a header that no longer exists - it's out of the build (commented in
+  `CMakeLists.txt`), dead.
+
+**Verdict: yes** - cheap (a rule is three lines), exact, and it checks the words where a review notices and forgets: the
+one violation a probe found in November was still there. For an agent: run it before handing over. Open: whether the
+rules file replaces `check-ui-boundary.sh` in CI, and where a project keeps it (`docs/` here; `.goatedit/` is per machine).
+What a rule can't say yet: "only through this seam" (a view may ask for a confirmation, but through X) - today that's an
+`except:` list.
 
 ## 4. Next probes
 

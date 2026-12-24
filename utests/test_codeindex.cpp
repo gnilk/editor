@@ -136,6 +136,7 @@ extern "C" {
     DLL_EXPORT int test_codeindex_struct_enums(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_ctypedefs(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_preprocessor(ITesting *t);
+    DLL_EXPORT int test_codeindex_struct_include_comment(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_macros(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_initializers(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_balance(ITesting *t);
@@ -665,6 +666,24 @@ DLL_EXPORT int test_codeindex_struct_ctypedefs(ITesting *t) {
 
 // Includes (quoted / system), defines (with parameters), conditionals (first arm; '#if 0' takes the
 // '#else'), a multi-line #define, braces and 'class' inside comments and strings
+// The path of an include is what stands between its quotes / brackets - a comment after it is not part of it (it was
+// glued on: 'Core/Session/SessionState.h//DocumentSession(theserialisedform)', found by archrules.py)
+DLL_EXPORT int test_codeindex_struct_include_comment(ITesting *t) {
+    auto structure = ScanCPP(
+        U"#include \"Core/Session/SessionState.h\"   // DocumentSession (the serialised form)\n"
+        U"#include <vector> /* for the rows */\n"
+        U"#include \"Plain.h\"\n");
+    TR_ASSERT(t, HasEdge(structure, kEdgeKind::kIncludes, U"", U"Core/Session/SessionState.h"));
+    TR_ASSERT(t, HasEdge(structure, kEdgeKind::kIncludes, U"", U"vector"));
+    TR_ASSERT(t, HasEdge(structure, kEdgeKind::kIncludes, U"", U"Plain.h"));
+    size_t numIncludes = 0;
+    for (auto &edge : structure.edges) {
+        numIncludes += (edge.kind == kEdgeKind::kIncludes) ? 1 : 0;
+    }
+    TR_ASSERT(t, numIncludes == 3);
+    return kTR_Pass;
+}
+
 DLL_EXPORT int test_codeindex_struct_preprocessor(ITesting *t) {
     auto structure = ScanCPP(
         U"#include \"Core/Line.h\"\n"

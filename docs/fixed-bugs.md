@@ -1,3 +1,14 @@
+## 46. CLOSED — `PanelView.cpp` includes a modal (the rule was too broad)
+
+> **CLOSED (2026-12-24), no code change.** The rules check (`agentic-questions.md` §3.5) found `PanelView.cpp` including
+> `ConfirmModal.h` against CLAUDE.md's "RootView - the only file under `Views/` that may include `Modals/`" (also seen by
+> the type-diff probe on 11-21, §3.1). The sentence came from the refactor that moved the modals apart (`fc6770de`,
+> 2026-10-23) and described the state then; its reason was "so a new view is not modelled on one". `PanelView` only asks
+> a question with a `ConfirmModal`. The user's call: a view may show a modal, none derives from one - CLAUDE.md reworded,
+> the rule is `views-are-not-modals` (`not-derive`) in `scripts/architecture-rules.ini`.
+
+---
+
 ## 44. FIXED — a drag in a terminal app that reports the mouse never reached the app
 
 > **FIXED (2026-12-21, `feature/terminal-mouse`).** The press went to the app (`ForwardMouseToApp`), but `RootView` then

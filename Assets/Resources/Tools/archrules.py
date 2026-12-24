@@ -7,24 +7,29 @@
 #
 # Usage: archrules.py (--goatedit <exe> | --bench <gedit-bench> | --export <file.jsonl>) [--root <dir>]
 #                     --rules <file> [rule ...]
-#   rule: run only these (by name); default all. Exit 1 when a rule is broken.
+#   rule: run only these (by name); default all.
 #
-# The rules file is INI, a section per rule:
+# The rules file is INI, a section per rule (this project's: scripts/architecture-rules.ini):
 #
-#   [views-host-no-modals]
-#   why:         CLAUDE.md - the modal stack is hosted by RootView, the only file under Views/ that may include Modals/
-#   files:       src/Core/UI/Views/**  src/Core/Editor/Views/**
-#   except:      src/Core/UI/Views/RootView.*
-#   not-include: **/Modals/**
-#   not-use:     src/Core/Editor/**
-#   frozen-since: <git revision>
+#   [graphics-below-app]
+#   why:          CLAUDE.md - a lower layer never depends on a higher-level app service
+#   files:        src/Core/Graphics/**
+#   not-include:  src/Core/Session/** **/Editor.h
+#   not-use:      src/Core/Session/**
+#   known:        open-bugs #47
+#   known-files:  src/Core/Graphics/SDL3/**
 #
-#   files        which files the rule is about (globs, '**' any folders, '*' within one name)
-#   except       files left out of it
-#   not-include  an '#include' that resolves to a file matching one of these, or whose text as written matches one
-#   not-use      a type the files' classes hold or derive from, defined in a file matching one of these - what a grep
-#                of the includes can't see: a type reached through another header
-#   frozen-since nothing below 'files' may change after this revision (a deprecated folder)
+#   files         which files the rule is about (globs, '**' any folders, '*' within one name)
+#   except        files left out of it
+#   not-include   an '#include' that resolves to a file matching one of these, or whose text as written matches one
+#   not-use       a type the files' classes hold or derive from, defined in a file matching one of these - what a grep
+#                 of the includes can't see: a type reached through another header
+#   not-derive    the same for deriving only ('a view is not modelled on a modal' - using one is fine)
+#   frozen-since  nothing below 'files' may change after this revision (a deprecated folder)
+#   known         a known break, by its tracker entry ('open-bugs #47'): breaks in 'known-files' are reported but don't
+#   known-files   fail the run - a new one anywhere else still does. Fixed: drop both lines.
+#
+# Exit 1 when a rule is broken outside its known files.
 import argparse, configparser, os, posixpath, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -103,19 +108,8 @@ def check(project, name, rule):
             if hit:
                 found.append((edge["file"], edge["line"], f'includes "{edge["to"]}"' + (f" ({target})" if target and target != edge["to"] else "")
                               + f"  - matches {hit}"))
-    not_use = Globs(rule.get("not-use"))
-    if not_use:
-        for edge in project.uses:
-            if not in_scope(edge["file"]) or edge["from"] not in project.types.types:
-                continue
-            target = project.types.resolve(edge["to"], edge["from"])
-            if target is None:
-                continue
-            where = project.types.types[target]["file"]
-            hit = not_use.match(where)
-            if hit:
-                how = edge["edge"] + (f'({edge["own"]})' if edge.get("own") else "")
-                found.append((edge["file"], edge["line"], f'{short(edge["from"])} {how} {short(target)} ({where})  - matches {hit}'))
+    for key, kinds in (("not-use", ("inherits", "holds")), ("not-derive", ("inherits",))):
+        found += check_uses(project, in_scope, Globs(rule.get(key)), kinds)
     frozen = rule.get("frozen-since")
     if frozen:
         changed = subprocess.run(["git", "-C", project.root, "diff", "--name-only", frozen, "--", "."],
@@ -126,6 +120,25 @@ def check(project, name, rule):
             for path in changed.stdout.split():
                 if in_scope(path):
                     found.append((path, 0, f"changed since {frozen} (frozen)"))
+    return found
+
+
+# A type the files' classes hold or derive from ('kinds'), defined in a file the globs match
+def check_uses(project, in_scope, globs, kinds):
+    found = []
+    if not globs:
+        return found
+    for edge in project.uses:
+        if (edge["edge"] not in kinds) or not in_scope(edge["file"]) or (edge["from"] not in project.types.types):
+            continue
+        target = project.types.resolve(edge["to"], edge["from"])
+        if target is None:
+            continue
+        where = project.types.types[target]["file"]
+        hit = globs.match(where)
+        if hit:
+            how = edge["edge"] + (f'({edge["own"]})' if edge.get("own") else "")
+            found.append((edge["file"], edge["line"], f'{short(edge["from"])} {how} {short(target)} ({where})  - matches {hit}'))
     return found
 
 
@@ -152,17 +165,24 @@ def main():
         raise SystemExit(f"archrules: no rule {', '.join(unknown)} in {a.rules}")
     project = Project(typegraph.read_export(argparse.Namespace(export=a.export, goatedit=a.goatedit, bench=a.bench, root=a.root)), a.root)
 
-    broken = 0
+    broken = known_count = 0
     for name in rules.sections():
         if a.names and name not in a.names:
             continue
-        found = check(project, name, rules[name])
-        status = "ok" if not found else f"{len(found)} broken"
-        print(f"[{name}] {status} - {rules[name].get('why', '').strip()}")
+        rule = rules[name]
+        found = check(project, name, rule)
+        known_files = Globs(rule.get("known-files"))
+        known = [f for f in found if known_files and f[0] and known_files.match(f[0])]
+        new = [f for f in found if f not in known]
+        parts = ([f"{len(new)} broken"] if new else []) + ([f"{len(known)} known ({rule.get('known', '?').strip()})"] if known else [])
+        print(f"[{name}] {', '.join(parts) or 'ok'} - {rule.get('why', '').strip()}")
         for path, line, what in sorted(found):
-            print(f"  {path}:{line}  {what}" if line else f"  {path}  {what}")
-        broken += len(found)
-    print(f"archrules: {broken} broken" if broken else "archrules: all rules hold", file=sys.stderr)
+            mark = "known " if (path, line, what) in known else ""
+            print(f"  {mark}{path}:{line}  {what}" if line else f"  {mark}{path}  {what}")
+        broken += len(new)
+        known_count += len(known)
+    summary = f"archrules: {broken} broken" if broken else "archrules: all rules hold"
+    print(summary + (f", {known_count} known" if known_count else ""), file=sys.stderr)
     sys.exit(1 if broken else 0)
 
 

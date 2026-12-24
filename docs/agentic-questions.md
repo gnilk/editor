@@ -218,16 +218,19 @@ below counts), constructors not seen as calls, same-named classes in two backend
 
 ### 3.5 Does the code follow the rules we wrote down - `archrules.py` (2026-12-24)
 
-The written layering rules as data - `docs/architecture-rules.ini`, a section per rule, each naming where it is written
+The written layering rules as data - `scripts/architecture-rules.ini`, a section per rule, each naming where it is written
 (CLAUDE.md, `ui-refactor.md`, a header) - checked against the index export by `Tools/archrules.py`: `not-include` (an
 include, resolved to a file of the project), `not-use` (a type the files' classes hold or derive from, wherever it was
 included from), `frozen-since` (a deprecated folder: nothing changed after a revision). Ten rules: the UI toolkit's
-boundary (the CI gate `scripts/check-ui-boundary.sh`, as data, plus the same for types and for `Core/Editor/`), views
-don't include modals, graphics below the app, `KeyMapping` / `ExclusionRules` / `Core/Agent/` / gvt standing alone, SDL2
+boundary (the old CI gate `check-ui-boundary.sh`, as data, plus the same for types and for `Core/Editor/`), views
+aren't modals, graphics below the app, `KeyMapping` / `ExclusionRules` / `Core/Agent/` / gvt standing alone, SDL2
 frozen since #87.
 
 - **Two rules broken, both real against the words:** `PanelView.cpp` includes `ConfirmModal.h` - **the one §3.1 found a
-  month ago, never filed and still there** (now open-bugs #46); and 7 backend files (SDL3, SDL2, Gansi) include
+  month ago, never filed and still there** (open-bugs #46). The words turned out to be the problem: the sentence
+  described the state after the modals moved apart (`fc6770de`) - its reason was "so a new view is not modelled on one",
+  and `PanelView` only asks a question. Closed as a rule too broad; the rule is now `not-derive` (no view derives from a
+  modal). And 7 backend files (SDL3, SDL2, Gansi) include
   `Editor.h` for the theme and the clipboard - CLAUDE.md's own smell test, which the CI gate never covered (it looks at
   `Core/UI/` only) (open-bugs #47). Everything else holds, the old gate included.
 - **The type rules (`not-use`) found nothing the include rules didn't** on this tree - the toolkit is clean both ways. They
@@ -241,10 +244,14 @@ frozen since #87.
   `CMakeLists.txt`), dead.
 
 **Verdict: yes** - cheap (a rule is three lines), exact, and it checks the words where a review notices and forgets: the
-one violation a probe found in November was still there. For an agent: run it before handing over. Open: whether the
-rules file replaces `check-ui-boundary.sh` in CI, and where a project keeps it (`docs/` here; `.goatedit/` is per machine).
-What a rule can't say yet: "only through this seam" (a view may ask for a confirmation, but through X) - today that's an
-`except:` list.
+one violation a probe found in November was still there. Running it also tests the *rules*: a written sentence that
+described a moment rather than a decision showed up as a false break - `why` on the sentence (its commit) settled it.
+
+**Decided (user, 2026-12-24):** the rules check **replaces `check-ui-boundary.sh` in CI** (blocking; the checkout fetches
+the whole history for `frozen-since`). The rules file is **this project's, not shipped** - `scripts/architecture-rules.ini`,
+next to the checks; the tool ships in `Tools/` and each project writes its own file. A known break names its tracker
+entry (`known: open-bugs #47`, `known-files:`) - reported every run, not failed; a new break elsewhere still fails. What a
+rule can't say yet: "only through this seam" (a view may ask, but through X).
 
 ## 4. Next probes
 

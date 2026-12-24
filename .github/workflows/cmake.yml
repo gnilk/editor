@@ -14,6 +14,9 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
+        with:
+          # the whole history: the architecture rules' 'frozen-since' compares against an older revision
+          fetch-depth: 0
 
       - name: Install dependencies on ubuntu
         # Source deps (json/gnklog/dukglue/fmt) are fetched by CMake via FetchContent — no
@@ -31,7 +34,8 @@ jobs:
       - name: Build
         run: cmake --build --preset release --target goatedit
 
-      - name: UI boundary smell-test
-        # docs/ui-refactor.md AI-2: src/Core/UI/ must not include app-level headers. AI-6 (the last
-        # leak-closing item) landed and the leak count hit 0, so this is now a blocking gate.
-        run: ./scripts/check-ui-boundary.sh
+      - name: Architecture rules
+        # The layering rules written down (CLAUDE.md, docs), as data in scripts/architecture-rules.ini, checked against
+        # the index export (goatedit --export) - replaces the UI boundary grep (ui-refactor.md AI-2), which is one of the
+        # rules. Blocking; a known break (an open-bugs entry) is reported, not failed (agentic-questions.md 3.5).
+        run: python3 Assets/Resources/Tools/archrules.py --goatedit cmake-build-release/goatedit --rules scripts/architecture-rules.ini

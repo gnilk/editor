@@ -137,7 +137,8 @@ Modals live apart from the views, in their own `Modals/` directories, so a new v
 one: `ModalView` (overlay base - own window, deferred close, parented via `SetOverlayParent`, not a
 subview) plus the generic `ConfirmModal`, `QueryListModal`, `ListSelectionModal`, `TreeSelectionModal`
 in `src/Core/UI/Modals/`; editor-specific `FindModal` in `src/Core/Editor/Modals/`. The modal stack is
-hosted by `RootView` - the only file under `Views/` that may include `Modals/`.
+hosted by `RootView`. A view may show a modal (`PanelView` asks with a `ConfirmModal`), but no view derives from one -
+`scripts/architecture-rules.ini` checks it (`views-are-not-modals`).
 
 Real app layout (`main.cpp`): `RootView > HSplitViewStatus[ upper = VSplitView[ workspace | VStack>HStack>editor ], lower = PanelView[ terminal, ... ] ]` - the lower panel holds terminals in tabs (`PanelView`, a `TabbedView` from `src/Core/UI/Views/` - which owns the tab views, `docs/panel-tabs.md`; tabs from the session, else `panel.tabs`), registered as the `glbTerminalView` top view; its tab row shows only with two or more tabs. "The terminal" in app code is `PanelView::ActiveTerminal()`. **Landscape** (`main.layout`, hitlist #77): the upper part becomes `VSplitView[ VSplitView[workspace | editor] | right PanelView ]` for the tabs whose home is `right` (`panel_right.tabs`), top view `glbTerminalRightView`; `PanelLayout` plans which tab goes where, `PanelHost` owns both panels and switches the layout while running (`.layout`, `auto` from `RootView`'s resize hook - before the tree is laid out - and `.panel move`; tab views are handed over with `TabbedView::TakeTab`, never closed). Views can change parent: `AddView` takes a view from its old parent, the splits release the child they replace. The status line is drawn ON the HSplit splitter row (`HSplitViewStatus::DrawSplitter` at `GetSplitRow() == splitterPos`).
 
@@ -341,6 +342,10 @@ Docs live under `docs/`. Three are *active references* — check them before tou
 
 ## Debugging / verification recipes
 
+- **Architecture rules (`scripts/architecture-rules.ini`):** the layering rules written down here, as data, checked
+  over the index export by `Assets/Resources/Tools/archrules.py` - in CI (blocking), and before handing a change over:
+  `python3 Assets/Resources/Tools/archrules.py --bench cmake-build-release/gedit-bench --rules scripts/architecture-rules.ini`.
+  A new written rule gets a section there; a known break names its open-bugs entry (`known:`) and is reported, not failed.
 - **Scripted app checks (`scripts/handtests/checks.py`):** the hitlist's 'To try in the app' items, driven in a pty on
   the ANSI backend (`goatpty.py`: keys in, screen + colours out) in a sandbox HOME - never the user's config or session.
   `python3 scripts/handtests/checks.py --exe cmake-build-debug/goatedit [check ...]`, `--list` for names. Prefer adding a

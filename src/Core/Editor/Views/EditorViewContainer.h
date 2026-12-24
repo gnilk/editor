@@ -2,16 +2,18 @@
 // Created by gnilk on 09.06.26.
 //
 // EditorViewContainer — the single editing slot in the layout, and the registered *top view* for that
-// slot (focus/keymap/status hub). It holds two representations of the active document: a primary text
-// EditorView and an alternate read-only HexView, and swaps between them on a view-mode switch action
-// (HexView spike, H.4). Exactly one item is active+visible at a time; the container forwards input,
-// status and focus to that active item, so the rest of the app keeps talking to one stable top view
-// regardless of which representation is showing. This is also the seam the future buffer/window split
-// (Phase 3) hangs off — primary/alternate becomes N items.
+// slot (focus/keymap/status hub). It holds one view per view mode of the active document - the text
+// EditorView, the read-only HexView, later the ImageView (docs/image-view.md §2.5, hitlist #65) - and swaps
+// between them on a view-mode action or a document switch. Exactly one item is active+visible at a time; the
+// container forwards input, status and focus to that active item, so the rest of the app keeps talking to one
+// stable top view regardless of which representation is showing. A mode with no view (Image on a backend that
+// can't draw one) falls back to the Text view.
 //
 
 #ifndef EDITOR_EDITORVIEWCONTAINER_H
 #define EDITOR_EDITORVIEWCONTAINER_H
+
+#include <map>
 
 #include "Core/Editor.h"
 #include "Core/RuntimeConfig.h"
@@ -50,26 +52,35 @@ namespace gedit {
             SyncToActiveDocument();
         }
 
-        // The primary (text) editing item, and the initial active item. Modelled on HStackView::AddSubView:
-        // the item's layout handler is the container (which delegates resizing on up), and it becomes a
-        // regular subview so the base class drives its Initialize/Draw/Resize.
-        void SetContentView(ViewBase *view) {
-            primaryItem = view;
-            activeItem = view;
-            contentView = view;
+        // The view that shows the document in 'mode'. Modelled on HStackView::AddSubView: the item's layout handler
+        // is the container (which delegates resizing on up), and it becomes a regular subview so the base class
+        // drives its Initialize/Draw/Resize. The first view set is the active one until a switch; the others stay
+        // hidden. Setting a mode twice replaces nothing - the first view stays.
+        void SetView(DocumentViewMode mode, ViewBase *view) {
+            if ((view == nullptr) || items.contains(mode)) {
+                return;
+            }
+            items[mode] = view;
             view->SetLayoutHandler(this);
             AddView(view);
-            view->SetVisible(true);
+            view->SetVisible(activeItem == nullptr);
+            if (activeItem == nullptr) {
+                activeItem = view;
+            }
             LayoutContentView();
         }
 
-        // The alternate (hex) item — added but hidden until a view-mode switch makes it active.
-        void SetAlternateView(ViewBase *view) {
-            alternateItem = view;
-            view->SetLayoutHandler(this);
-            AddView(view);
-            view->SetVisible(false);
-            LayoutContentView();
+        // What a mode shows in: its own view, else the Text view (a mode this container has no view for)
+        ViewBase *ViewFor(DocumentViewMode mode) const {
+            auto it = items.find(mode);
+            if (it != items.end()) {
+                return it->second;
+            }
+            it = items.find(DocumentViewMode::kText);
+            return (it != items.end()) ? it->second : nullptr;
+        }
+        ViewBase *ActiveItem() const {
+            return activeItem;
         }
 
         // --- Top-view proxy. The container is registered as the top view for the editing slot, so input,
@@ -164,12 +175,12 @@ namespace gedit {
             ApplyViewMode(document->GetViewMode());
         }
 
-        // The one place the text<->hex swap happens. Flips active+visible, re-inits the now-active item
-        // (re-point at the active document + geometry; HexView rebuilds its byte stream) and installs its
-        // keymap. Focus is transferred only if the outgoing item held it — a document-switch sync runs
-        // during the view-tree re-init regardless of which view is focused, and must not steal focus.
+        // The one place the swap happens. Flips active+visible, re-inits the now-active item (re-point at the
+        // active document + geometry; HexView rebuilds its byte stream) and installs its keymap. Focus is
+        // transferred only if the outgoing item held it — a document-switch sync runs during the view-tree
+        // re-init regardless of which view is focused, and must not steal focus.
         void ApplyViewMode(DocumentViewMode mode) {
-            ViewBase *next = (mode == DocumentViewMode::kHex) ? alternateItem : primaryItem;
+            ViewBase *next = ViewFor(mode);
             if ((next == nullptr) || (next == activeItem)) {
                 return;
             }
@@ -178,7 +189,6 @@ namespace gedit {
             activeItem->SetVisible(false);
 
             activeItem = next;
-            contentView = next;
             activeItem->SetVisible(true);
             LayoutContentView();
             activeItem->Initialize();
@@ -188,25 +198,19 @@ namespace gedit {
             InvalidateAll();
         }
 
-        // Both items fill the container's content rect (only the active one is visible). When the
-        // container later holds N items this becomes a real split layout.
+        // Every item fills the container's content rect (only the active one is visible)
         void LayoutContentView() {
             if (window == nullptr) {
                 return;
             }
             auto rect = GetContentRect();
-            if (primaryItem != nullptr) {
-                primaryItem->SetViewRect(rect);
-            }
-            if (alternateItem != nullptr) {
-                alternateItem->SetViewRect(rect);
+            for (auto &[mode, item] : items) {
+                item->SetViewRect(rect);
             }
         }
 
     protected:
-        ViewBase *contentView = nullptr;    // == activeItem (kept for the LayoutContentView legacy name)
-        ViewBase *primaryItem = nullptr;    // text editor — initial active item
-        ViewBase *alternateItem = nullptr;  // hex view — hidden until switched to
+        std::map<DocumentViewMode, ViewBase *> items;     // a view per mode, not owned (the layout's)
         ViewBase *activeItem = nullptr;
     };
 }

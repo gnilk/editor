@@ -498,13 +498,12 @@ int main(int argc, const char **argv) {
     auto editorViewContainer = EditorViewContainer();
 
     hStackViewEditor.AddSubView(&gutterView, kFixed);
-    // The editor lives inside a container that takes the single editing slot. The container holds two
-    // representations of the active document — the text EditorView (primary) and the read-only HexView
-    // (alternate) — and swaps between them on a view-mode action. It is also the seam the future
-    // split/side-by-side hangs off.
+    // The editor lives inside a container that takes the single editing slot. The container holds a view per
+    // view mode of the active document - the text EditorView and the read-only HexView - and swaps between them
+    // on a view-mode action or a document switch (docs/image-view.md §2.5).
     hStackViewEditor.AddSubView(&editorViewContainer, kFill);
-    editorViewContainer.SetContentView(&editorView);
-    editorViewContainer.SetAlternateView(&hexView);
+    editorViewContainer.SetView(DocumentViewMode::kText, &editorView);
+    editorViewContainer.SetView(DocumentViewMode::kHex, &hexView);
 
     // The overview at the editor's right edge (docs/usability-round.md §7): the minimap, where the screen draws pixels.
     // The ruler for a screen that draws cells only is still to come - without pixels there is no overview yet.

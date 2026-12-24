@@ -8,13 +8,6 @@
 
 using namespace gedit;
 
-// View mode <-> readable string (the session file is meant to be inspectable / hand-editable).
-static const char *ViewModeToString(DocumentViewMode mode) {
-    return (mode == DocumentViewMode::kHex) ? "hex" : "text";
-}
-static DocumentViewMode ViewModeFromString(const std::string &s) {
-    return (s == "hex") ? DocumentViewMode::kHex : DocumentViewMode::kText;
-}
 
 static YAML::Node DocumentToNode(const DocumentSession &doc) {
     YAML::Node node;
@@ -25,7 +18,7 @@ static YAML::Node DocumentToNode(const DocumentSession &doc) {
     node["idxActiveLine"] = doc.idxActiveLine;
     node["viewTopLine"] = doc.viewTopLine;
     node["viewBottomLine"] = doc.viewBottomLine;
-    node["viewMode"] = ViewModeToString(doc.viewMode);
+    node["viewMode"] = std::string(DocumentViewModeToName(doc.viewMode));  // readable - the session file is hand-editable
 
     YAML::Node sel;
     sel["active"] = doc.selection.isActive;
@@ -46,7 +39,7 @@ static DocumentSession NodeToDocument(const YAML::Node &node) {
     doc.idxActiveLine = node["idxActiveLine"].as<std::size_t>(0);
     doc.viewTopLine = node["viewTopLine"].as<int>(0);
     doc.viewBottomLine = node["viewBottomLine"].as<int>(0);
-    doc.viewMode = ViewModeFromString(node["viewMode"].as<std::string>("text"));
+    doc.viewMode = DocumentViewModeFromName(node["viewMode"].as<std::string>("text"));
 
     const auto &sel = node["selection"];
     if (sel) {

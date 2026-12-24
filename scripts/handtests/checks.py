@@ -2084,6 +2084,40 @@ def status_confirm(n):
         g.kill()
 
 
+@check('#65 View modes: Alt+H shows the hex view, Alt+R the text again; the mode comes back with the session')
+def view_modes(n):
+    sb, work = sandbox('view_modes')
+    write(os.path.join(work, 'a.txt'), 'hello modes\n')
+    hexrow = '68 65 6C 6C 6F'
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    # A folder: the session is the project's (a file alone opens no project, so nothing is kept)
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'a.txt'), 'tree: a.txt')
+        g.send(ENTER, 0.6)
+        g.send(alt('e'), 0.5)
+        n(g.wait_for(lambda g: has(g, 'hello modes'), 3) and not has(g, hexrow), 'opens in the text view')
+        g.send(alt('h'), 0.8)
+        n(g.wait_for(lambda g: has(g, hexrow), 3) and g.view() == 'HEX', f'Alt+H: the bytes in hex ({hexrow} ..., {g.view()})')
+        g.send(alt('r'), 0.8)
+        n(g.wait_for(lambda g: has(g, 'hello modes') and not has(g, hexrow), 3) and g.view() == 'EDT',
+          f'Alt+R: the text again ({g.view()})')
+        g.send(alt('h'), 0.8)
+        n(g.wait_for(lambda g: has(g, hexrow), 3), 'hex again, then quit')
+        n(g.quit(), 'quits (the session is saved)')
+    finally:
+        g.kill()
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        n(g.wait_for(lambda g: has(g, hexrow), 4), 'restarted: a.txt is back in hex (the session kept the mode)')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

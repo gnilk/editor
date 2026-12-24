@@ -52,9 +52,9 @@ void OverviewView::DrawViewContents() {
     dc.SetColor(contentColors["foreground"], contentColors["background"]);
     dc.Clear();
 
-    // As the gutter: nothing for the hex view, its rows aren't lines
+    // As the gutter: nothing for a mode whose rows aren't lines (hex)
     auto document = Editor::Instance().GetActiveDocument();
-    if ((document == nullptr) || (document->GetViewMode() == DocumentViewMode::kHex)) {
+    if ((document == nullptr) || (document->GetViewMode() != DocumentViewMode::kText)) {
         return;
     }
     if (!UpdateGeometry()) {
@@ -204,7 +204,7 @@ bool OverviewView::OnMouseDragStart(const MouseEvent &press) {
         return false;
     }
     auto document = Editor::Instance().GetActiveDocument();
-    if ((document == nullptr) || (document->GetViewMode() == DocumentViewMode::kHex)) {
+    if ((document == nullptr) || (document->GetViewMode() != DocumentViewMode::kText)) {
         return false;
     }
     auto &lineCursor = document->GetLineCursor();

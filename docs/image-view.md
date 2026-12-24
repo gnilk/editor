@@ -122,7 +122,10 @@ and confines the "is this text?" question to the handful of places where it real
 - **Each view mode's view is its rendering engine.** `ImageView` reads the document's `ImageBuffer` (`PixelImage` for the
   Graphics layer); `HexView` and `EditorView` are unchanged.
 - **The container maps mode -> view:** `std::map<DocumentViewMode, ViewBase *>` replaces primary/alternate. So
-  `ApplyViewMode` is a lookup, and a mode with no view (Image on ANSI) falls back to a lookup too.
+  `ApplyViewMode` is a lookup, and a mode with no view (Image on ANSI) falls back to a lookup too. **Built 2026-12-24
+  (hitlist #65):** `SetView(mode, view)`, `ViewFor(mode)` - a mode with no view gives the Text view; the session's
+  names are `DOCUMENT_VIEW_MODE_NAMES` (`DocumentViewMode.h`), so Image adds a row there and a `SetView` in
+  `main.cpp`. Gutter and overview already blank for every mode but Text.
 - **The kind of a file comes from a table, not code:**
   - a `file_kinds:` section in `config.yml` maps extensions to a kind, as `languages:` does:
     `image: { extensions: [".png", ".jpg", ...], view: image, allow: [image, hex] }`;

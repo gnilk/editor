@@ -9,14 +9,45 @@
 #ifndef EDITOR_DOCUMENTVIEWMODE_H
 #define EDITOR_DOCUMENTVIEWMODE_H
 
+#include <string_view>
+
 namespace gedit {
     // The caret (lineCursor) stays in canonical text coordinates regardless; Hex mode renders the same
     // buffer as an offset|hex|ASCII projection (see HexProjection / ByteStreamReader). Per-view, so two
-    // views of one document can differ.
+    // views of one document can differ. Each mode has a view in EditorViewContainer (docs/image-view.md §2.5).
     enum class DocumentViewMode {
         kText,
         kHex,
     };
+
+    // The names the session file uses ("text", "hex") - one table, so a new mode is one line
+    struct DocumentViewModeName {
+        DocumentViewMode mode;
+        std::string_view name;
+    };
+    inline constexpr DocumentViewModeName DOCUMENT_VIEW_MODE_NAMES[] = {
+        {DocumentViewMode::kText, "text"},
+        {DocumentViewMode::kHex, "hex"},
+    };
+
+    inline std::string_view DocumentViewModeToName(DocumentViewMode mode) {
+        for (auto &entry : DOCUMENT_VIEW_MODE_NAMES) {
+            if (entry.mode == mode) {
+                return entry.name;
+            }
+        }
+        return "text";
+    }
+
+    // A name no mode has (a hand-edited session, a mode this build doesn't know) reads as Text
+    inline DocumentViewMode DocumentViewModeFromName(std::string_view name) {
+        for (auto &entry : DOCUMENT_VIEW_MODE_NAMES) {
+            if (entry.name == name) {
+                return entry.mode;
+            }
+        }
+        return DocumentViewMode::kText;
+    }
 }
 
 #endif //EDITOR_DOCUMENTVIEWMODE_H

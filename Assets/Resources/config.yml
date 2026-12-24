@@ -354,9 +354,11 @@ terminal:
   lines_per_scroll_wheel_notch: 3
   # The mouse when an app in the tab asks for it (vim, htop, Claude Code full screen): 'yes' = the app gets presses, drags
   # and the wheel (its own selection, clicks in its UI) - Shift+drag still selects here; 'no' = the tab keeps it: drag,
-  # double / triple click select and copy as with no app running, the app never sees the mouse. Per tab: set it in the
-  # tab's own section (see ai_agent below). The tab's shell never gets the variables of the terminal the editor itself
-  # runs in (TERM_PROGRAM, GHOSTTY_*, TMUX, ...) - an app draws the same however the editor was started.
+  # double / triple click select and copy as with no app running, the app never sees them (an app on the alternate screen
+  # still gets the wheel - there is no scrollback to scroll). 'yes' fits almost every app; 'no' is for one that takes
+  # the mouse and has no selection of its own. Per tab: set it in the tab's own section. The tab's shell never gets the
+  # variables of the terminal the editor itself runs in (TERM_PROGRAM, GHOSTTY_*, TMUX, ...) - an app draws the same
+  # however the editor was started.
   mouse_to_app: yes
   # Variables set for the tab's shell (after the ones above are dropped) - what an app should see, e.g. which way it draws.
   # Per tab, in its own section. Never from a project's config (a variable can run code).
@@ -396,11 +398,11 @@ ai_agent:
   output_console: no
   #bootstrap: [ "claude" ]     # run in the tab's shell when it starts - the shell's PATH, and a prompt when it quits
   #promote_target: yes         # Cmd/Ctrl+Enter in the editor sends here (the tab is shown)
-  #mouse_to_app: no            # select the agent's text with a plain drag, even when it asks for the mouse
-  # Claude Code draws one of two ways. Plain (the default here): the tab selects as in any shell, but Claude Code breaks
-  # long lines itself, so a long path copies in pieces. Full screen (it does so for TERM_PROGRAM=ghostty, checked with
-  # 2.1.347): its own selection, and it copies the whole text (OSC 52); the conversation is on the alternate screen, so
-  # the tab's scrollback, .co / .ob, don't have it. To have full screen:
+  # Claude Code (2.1.357, checked 2026-12-23) runs full screen in the tab: it asks for the mouse, so a plain drag is its
+  # own selection and it copies the whole text, a long path in one piece (OSC 52) - leave mouse_to_app at yes. The
+  # conversation is on the alternate screen: the wheel scrolls it, the tab's scrollback, .co / .ob, don't have it. Which
+  # way it draws has changed between versions (2.1.347 went full screen only for TERM_PROGRAM=ghostty, 2.1.357 does the
+  # reverse); a variable for the tab's shell picks it, if a version needs one:
   #env:
   #  TERM_PROGRAM: ghostty
 

@@ -26,8 +26,9 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 
 ## 2026-12-21 - an app's own copy, #98 (merged to dev 12-21, not tried yet)
 
-- [ ] `ai_agent:` with `env: { TERM_PROGRAM: ghostty }` - Claude Code full screen in the tab; select a long path with its
-      own drag, paste elsewhere: one line, whole
+- [x] `ai_agent:` with `env: { TERM_PROGRAM: ghostty }` - Claude Code full screen in the tab; select a long path with its
+      own drag, paste elsewhere: one line, whole (12-24: 2.1.357 is full screen with no `env:` at all, the default
+      `mouse_to_app: yes` - copies whole)
 - [ ] the status line says "Copied from the terminal (N characters)"
 - [ ] `env:` in a project's `.goatedit/config.yml` is ignored (logged as stripped)
 

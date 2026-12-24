@@ -430,11 +430,16 @@ void Editor::ParseArguments(int argc, const char **argv) {
                 if (i + 1 < argc) {
                     importThemeName = argv[++i];
                 }
-            } else if (cmdSwitch == "dump") {
+            } else if ((cmdSwitch == "dump") || (cmdSwitch == "export")) {
                 // Absolute now, like the file args - Initialize may move cwd to $HOME
                 if (i + 1 < argc) {
                     std::error_code ec;
                     dumpPath = std::filesystem::absolute(std::filesystem::path(argv[++i]), ec).lexically_normal();
+                    isDumpExport = (cmdSwitch == "export");
+                }
+            } else if (cmdSwitch == "at") {
+                if (i + 1 < argc) {
+                    dumpRevision = argv[++i];
                 }
             } else if (cmdSwitch == "force") {
                 isImportThemeForced = true;
@@ -469,6 +474,8 @@ void Editor::PrintHelpToConsole() {
     printf("  --import-theme <file> [--name <name>] [--force], convert a VS Code theme (.json) or Sublime color scheme\n");
     printf("      (.sublime-color-scheme) into <name>.theme.yml + <name>.colors.json in themes/ next to the user config, then quit\n");
     printf("  --dump <file-or-folder>, print the C/C++ structure (symbols + edges) of the files, then quit\n");
+    printf("  --export <file-or-folder>, the same as JSON lines, one fact per line (docs/index-export.md), then quit\n");
+    printf("      both: '.gitignore' and workspace.exclude honoured; --at <rev> reads the files git tracks at <rev> instead\n");
 }
 
 
@@ -1345,14 +1352,25 @@ bool Editor::ImportTheme() {
     return result.isOk;
 }
 
-// '--dump': the structure of C/C++ files as text (StructureDump), to stdout
+// '--dump' / '--export': the structure of C/C++ files as text or JSON lines (StructureDump), to stdout
 bool Editor::DumpStructure() {
+    const char *what = isDumpExport ? "--export" : "--dump";
     auto language = GetLanguageForExtension(".cpp");
-    if ((language == nullptr) || !std::filesystem::exists(dumpPath)) {
-        fprintf(stderr, "--dump: no such file or folder '%s'\n", dumpPath.c_str());
+    if (language == nullptr) {
+        fprintf(stderr, "%s: no C/C++ language - are the assets there?\n", what);
         return false;
     }
-    StructureDump::Print(stdout, dumpPath, language->Tokenizer());
+    std::vector<StructureDump::Source> sources;
+    std::string error;
+    if (!StructureDump::Collect(dumpPath, dumpRevision, workspace->CreateExclusionRules(dumpPath), sources, error)) {
+        fprintf(stderr, "%s: %s\n", what, error.c_str());
+        return false;
+    }
+    if (isDumpExport) {
+        StructureDump::Export(stdout, sources, language->Tokenizer(), dumpRevision);
+    } else {
+        StructureDump::Print(stdout, sources, language->Tokenizer());
+    }
     return true;
 }
 

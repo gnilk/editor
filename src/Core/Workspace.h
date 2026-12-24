@@ -799,6 +799,9 @@ namespace gedit {
         // Reopen one saved document: load its file into the workspace and restore its view-state. Returns
         // nullptr (entry skipped) if the file is missing/stale - never aborts the whole restore.
         Document::Ref ReopenDocument(const DocumentSession &docSession);
+        // The one place the 'workspace' config becomes rules - public for '--export', which walks a root with no
+        // workspace around it
+        ExclusionRules::Ref CreateExclusionRules(const std::filesystem::path &rootPath);
 
     protected:
         Node::Ref NewFolderNode(Node::Ref parent, const std::filesystem::path &pathName);
@@ -824,8 +827,6 @@ namespace gedit {
         void ScanPathToReference(Node::Ref startNode, const std::filesystem::path &refPath);
 
         ProjectRoot::Ref GetDefaultRoot();   // creates the CWD-based default root if needed
-        // The one place the 'workspace' config becomes rules
-        ExclusionRules::Ref CreateExclusionRules(const std::filesystem::path &rootPath);
         // The rules of the innermost root holding 'path'
         ExclusionRules::Ref ExclusionRulesFor(const std::filesystem::path &path);
         // An ignored folder just listed is watched by its root's monitor (open-bugs #40)

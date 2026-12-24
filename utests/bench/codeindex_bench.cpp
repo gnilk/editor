@@ -4,7 +4,8 @@
 //
 // Usage (from the build dir - the editor resolves its assets relative to the working directory):
 //   ./gedit-bench [path] [path...]         a file or a directory (C/C++ sources under it); default ../src
-//   ./gedit-bench --dump [path] [path...]  print the structure (symbols + edges) of each file - step 1
+//   ./gedit-bench --dump [--at <rev>] [path...]    print the structure (symbols + edges) of each file - step 1
+//   ./gedit-bench --export [--at <rev>] [path...]  the same as JSON lines (hitlist #74, docs/index-export.md)
 //   ./gedit-bench --check [path] [path...] list files whose braces don't balance - usually a lexer misread
 //   ./gedit-bench --braces <file>          brace depth after each line as the lexer sees it ('line depth') -
 //                                          diff it against a reference count to find the misread line
@@ -43,9 +44,13 @@ using namespace gedit;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
+static std::string dumpRevision;        // '--at <rev>' for --dump / --export
+static int exitCode = 0;
+
 static std::string ReadFile(const fs::path &path);
 static void Bench(const fs::path &root);
 static void Dump(const fs::path &root);
+static void Export(const fs::path &root);
 static void Check(const fs::path &root);
 static void Braces(const fs::path &root);
 static void IndexBench(const fs::path &root);
@@ -58,7 +63,14 @@ static std::vector<fs::path> SourceFiles(const fs::path &root);
 
 int main(int argc, const char **argv) {
     static const char *editorArgv[] = {"gedit-bench", "--skip-user-config", "--backend", "headless"};
-    Editor::Instance().Initialize(4, editorArgv);
+    // The editor moves a start outside $HOME to $HOME - the bench's paths are relative to where it was started
+    auto startFolder = fs::current_path();
+    if (!Editor::Instance().Initialize(4, editorArgv) || (Editor::Instance().GetLanguageForExtension(".cpp") == nullptr)) {
+        fprintf(stderr, "gedit-bench: the editor's assets weren't found (config.yml, languages) - run it from the build "
+                        "folder, after a build of goatedit has copied them to resources/\n");
+        return 1;
+    }
+    fs::current_path(startFolder);
 
     std::string mode = (argc > 1) ? argv[1] : "";
     if ((mode == "--recolour") && (argc > 3)) {
@@ -72,6 +84,8 @@ int main(int argc, const char **argv) {
     auto run = Bench;
     if (mode == "--dump") {
         run = Dump;
+    } else if (mode == "--export") {
+        run = Export;
     } else if (mode == "--check") {
         run = Check;
     } else if (mode == "--braces") {
@@ -84,13 +98,17 @@ int main(int argc, const char **argv) {
         run = Chains;
     }
     int idxFirstPath = (run == Bench) ? 1 : 2;
+    if (((run == Dump) || (run == Export)) && (argc > idxFirstPath + 1) && (std::string(argv[idxFirstPath]) == "--at")) {
+        dumpRevision = argv[idxFirstPath + 1];
+        idxFirstPath += 2;
+    }
     if (argc <= idxFirstPath) {
         run("../src");
     }
     for (int i = idxFirstPath; i < argc; i++) {
         run(argv[i]);
     }
-    return 0;
+    return exitCode;
 }
 
 // Every file below a root that ExclusionRules ignores, one per line relative to the root - to hold against
@@ -429,9 +447,32 @@ static std::string Utf8(const std::u32string &text) {
     return UnicodeHelper::utf32toascii(text);
 }
 
+// The sources as 'goatedit --dump' / '--export' read them - false (and said) when they can't be
+static bool CollectSources(const fs::path &root, std::vector<StructureDump::Source> &outSources) {
+    std::string error;
+    auto absoluteRoot = fs::absolute(root).lexically_normal();
+    if (!StructureDump::Collect(absoluteRoot, dumpRevision, Editor::Instance().GetWorkspace()->CreateExclusionRules(absoluteRoot), outSources, error)) {
+        fprintf(stderr, "gedit-bench: %s\n", error.c_str());
+        exitCode = 1;
+        return false;
+    }
+    return true;
+}
+
 // One line per symbol (indented by nesting), then the edges - the same as 'goatedit --dump'
 static void Dump(const fs::path &root) {
-    StructureDump::Print(stdout, root, Editor::Instance().GetLanguageForExtension(".cpp")->Tokenizer());
+    std::vector<StructureDump::Source> sources;
+    if (CollectSources(root, sources)) {
+        StructureDump::Print(stdout, sources, Editor::Instance().GetLanguageForExtension(".cpp")->Tokenizer());
+    }
+}
+
+// JSON lines, one fact per line - the same as 'goatedit --export'
+static void Export(const fs::path &root) {
+    std::vector<StructureDump::Source> sources;
+    if (CollectSources(root, sources)) {
+        StructureDump::Export(stdout, sources, Editor::Instance().GetLanguageForExtension(".cpp")->Tokenizer(), dumpRevision);
+    }
 }
 
 static void Braces(const fs::path &root) {

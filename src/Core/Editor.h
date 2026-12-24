@@ -341,7 +341,8 @@ namespace gedit {
         }
         bool ImportTheme();
         // '--dump <file-or-folder>': print the C/C++ structure (symbols + edges) and quit - what the shipped typediff
-        // tool reads (agent-integration.md §6.4, the start of hitlist #74); no screen is opened
+        // tool reads (agent-integration.md §6.4); '--export': the same as JSON lines (hitlist #74, index-export.md);
+        // '--at <rev>' for either. No screen is opened
         bool IsStructureDumpRequested() const {
             return !dumpPath.empty();
         }
@@ -428,7 +429,9 @@ namespace gedit {
         std::string importThemeFile;
         std::string importThemeName;        // '--name', default: from the theme's own name
         bool isImportThemeForced = false;   // '--force' - overwrite an earlier import
-        std::filesystem::path dumpPath;      // '--dump <file-or-folder>'
+        std::filesystem::path dumpPath;      // '--dump <file-or-folder>' / '--export <file-or-folder>'
+        bool isDumpExport = false;           // '--export': JSON lines
+        std::string dumpRevision;            // '--at <rev>', empty: the work tree
 
         Theme::Ref theme = nullptr;
         StartupNotices startupNotices;

@@ -91,6 +91,8 @@ cmake --build cmake-build-release --target gedit-bench`, then from `cmake-build-
 `./gedit-bench [file-or-dir ...]` (default `../src`). `./gedit-bench --dump <file-or-dir>` prints what the
 C/C++ structure pass (`src/Core/Index/CPPStructureScanner`, code index step 1) finds per file - symbols
 (nested, with extents) and edges (inherits / holds+ownership / includes) - the way to judge it on real code.
+`./gedit-bench --export [--at <rev>] <file-or-dir>` (and `goatedit --export`) is the same as JSON lines, one fact per line -
+the index export tools read (hitlist #74, `docs/index-export.md`); `--at` reads a git revision, the work tree honours `.gitignore`.
 `./gedit-bench --index <dir>` indexes a tree and times Go to symbol queries. `./gedit-bench --ignored <dir>` lists
 `ExclusionRules`' verdict per path, to hold against `git check-ignore --no-index --stdin`.
 `./gedit-bench --edges <name> <root>` asks the relationship queries (bases, derived, holds, held by) from the outside.

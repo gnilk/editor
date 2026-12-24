@@ -87,8 +87,8 @@ Columns:
 
 | Question | Asker | Source | Probe | Notes |
 |---|---|---|---|---|
-| How does this function get invoked? (`EditorView::ReInitView`) | both | runtime, code | tcov stacks (4.1) | **async, timer and event paths matter most** - static calls stop at a callback, a virtual call or a posted message (code-index §8.1) |
-| Who posts this, and when does it run? | both | runtime | tcov stacks + post breakpoint (4.1) | for an async call the stack ends at the runloop - the poster is the answer |
+| How does this function get invoked? (`EditorView::ReInitView`) | both | runtime, code | `flowgraph.py` (3.4) - yes, static; tcov stacks (4.1) | **async, timer and event paths matter most** - static calls stop at a callback, a virtual call or a posted message (code-index §8.1) |
+| Who posts this, and when does it run? | both | runtime | `flowgraph.py` deferred edges (3.4) - who; tcov stacks + post breakpoint (4.1) - when | for an async call the stack ends at the runloop - the poster is the answer |
 | Which thread runs this, and what guards it? | both | runtime + code | tcov stacks (4.1) | the pty reader / parse thread / git thread / main; `screenLock`, `linesLock` |
 | Who owns this, and when does it die? | both | code + runtime | | `holds(owns / borrows)` edges exist - the type-diff found `PanelTab` borrowing what `TabbedView::Tab` owns. The terminal-resize UAF was this shape |
 | Where does this value come from? | both | code + runtime | | data flow, not control flow: a config value from default / user / project / `inherit:`; a colour from the theme or a language token |
@@ -186,11 +186,41 @@ the merge, `#53` / `#52` and `panel-tabs.md` / `build-messages.md` - **the why w
 looked up in docs too, and common ones (`Core`, `ViewBase`) list half the docs; keep only rare names. The session link is
 coarse (§2).
 
+### 3.4 How does this get invoked - `flowgraph.py`, static (2026-12-24)
+
+The static side of the question §4 planned for tcov, on the same function: `EditorView::ReInitView`. `flowgraph.py`
+(hitlist #105) reads the index export (`index-export.md`) and the text: calls in each body, resolved through `this`,
+members, parameters, locals and return types; a call through a base reaches the overrides; **a call inside a lambda
+handed to a poster (`PostMessage`, a `Set*Handler`, a thread, a timer) is its own edge, 'deferred via <poster>'** - it runs
+later, so the method above it posts rather than calls (`ConfigAPI::ReInitializeViews` posts `Initialize`, it doesn't call
+it). `--to EditorView::ReInitView` draws what reaches it; the chain ends were classified with a throw-away script.
+
+- **The tree (export of the repo root, tests included): 777 methods reach `ReInitView`, 19 of the edges are deferred.**
+  Two routes in: `ViewBase::Initialize -> DoReInitialize` (14 callers - the splitters, the resize actions, `ShowModal`,
+  `SetActiveDocument`, the config API) and `Resize -> DoResize` (the screens' `OnSizeChanged`, `PanelHost::Relayout`).
+- **Where the static chain stops (447 ends):** 409 at `main` and the test cases - real entries, and the tests that reach
+  it are the "which tests should I run" answer for free; 19 at the JS API (`*APIWrapper`, registered with dukglue - a
+  plugin calls in, a real boundary to draw as one); 7 unresolved - `SDLScreen` is two classes of one name (SDL2 / SDL3),
+  receivers of a type the probe can't read; 12 with no caller in the text - fixtures' constructors / destructors (called
+  by a declaration, not `Name(`), `Runloop::TestLoop`, and **`TreeView::ExpandViewToWidestItem` - dead** (no caller
+  anywhere).
+- **Async did not break the chain** - the doc expected it to (§1, "static calls stop at a callback, a virtual call or a
+  posted message"). Crediting a posted lambda's calls to the poster, marked, follows it - which answers "who posts this"
+  too. What a static walk can't say is *when* the posted work runs, or which of the 777 paths ran this time: that stays
+  tcov's (§4.1).
+- **The answer is too big to read whole** at full depth; `--to X --depth 3` (25 methods) is the readable one, and `--from
+  A --to B` (the click route, #105) the sharpest - a question with two ends.
+
+**Verdict: yes, for "how can this be reached" and "who posts it"** - the deferred edges were the missing piece. Not for "what
+ran": that's runtime. Found on the way: a dead method, and that the export must cover the repo root (`main.cpp`, the tests),
+not `src/`. Noise to fix in the scanner if it moves to C++: no `virtual` / `override` in the export (every same-named method
+below counts), constructors not seen as calls, same-named classes in two backends.
+
 ## 4. Next probes
 
 | Question | Probe |
 |---|---|
-| How does this get invoked (async too)? | **tcov with a stack mode** (§4.1), on `trun` or on the editor itself. Try on `EditorView::ReInitView` |
+| How does this get invoked (async too)? | static: done (§3.4). Runtime - what actually ran: **tcov with a stack mode** (§4.1), on `trun` or on the editor itself, the same `EditorView::ReInitView` to compare |
 | Keystroke -> line, line -> screen | the same, with breakpoints along the path; output as one path with the layers named |
 | Covered by a test? How much? | **tcov as it is** (§4.1) on `libutests`, per function; against 3.2's list. clang's source-based coverage (`llvm-cov`) as a cross-check |
 | Almost identical - why? | near-duplicate runs of line hashes across the tree, then `why.py` on both |

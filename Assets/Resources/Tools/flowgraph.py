@@ -15,7 +15,9 @@
 # A probe: a call is found by its name in the text, and resolved only as far as the export allows - a receiver whose
 # type isn't known (an untyped local, a template) resolves when one method in the tree has the name, otherwise not at
 # all (counted in the title). The edges: solid - a call; dashed - a virtual call reaching an override; dotted - a guess
-# by a unique name. A label - the action that guards the call.
+# by a unique name; bold orange - deferred: the call is in a lambda handed to a poster (PostMessage, a Set*Handler, a
+# thread, a timer), labelled 'via <poster>' - it runs later, so the method above it posts rather than calls. A label on
+# a plain call - the action that guards it.
 import argparse, collections, io, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -85,7 +87,8 @@ class Flow:
         name = record["name"]
         owner, short = (name.rsplit("::", 1) if "::" in name else (None, name))
         if owner is not None:
-            owner = owner if owner in self.types.types else self.types.resolve(owner, "")
+            # a qualifier that resolves to no one type ('SDLScreen' - SDL2's and SDL3's) keeps its name as written
+            owner = owner if owner in self.types.types else (self.types.resolve(owner, "") or owner)
         if record["symbol"] == "method" and record.get("parent") in self.types.types:
             owner = record["parent"]
         key = f"{owner}::{short}" if owner else short
@@ -118,14 +121,20 @@ class Flow:
         guards = []         # (line index in the body, action)
         for match in ACTION_GUARD.finditer(body):
             guards.append((body.count("\n", 0, match.start()), match.group(2)))
+        deferred = deferred_spans(body)
         for match in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", body):
             short = match.group(1)
             if short in KEYWORDS or short == function.short and body.count("\n", 0, match.start()) == 0:
                 continue
             line = body.count("\n", 0, match.start())
             guard = next((action for at, action in reversed(guards) if 0 <= line - at <= GUARD_LINES), None)
+            # Inside a lambda handed to a poster: runs later, from wherever the poster keeps it - the edge says by whom
+            poster = next((name for begin, end, name in deferred if begin <= match.start() < end), None)
             for callee, how in self.resolve_call(body, match.start(), short, function, locals_):
-                function.calls.append((callee, how, guard))
+                if poster:
+                    function.calls.append((callee, "deferred", f"via {poster}"))
+                else:
+                    function.calls.append((callee, how, guard))
 
     # 'Type name' / 'Type &name' / 'Type::Ref name' / 'auto name = <chain>' - parameters and locals whose type a
     # name in the export gives
@@ -337,6 +346,43 @@ class Flow:
         return self.functions[key].calls if key in self.functions else []
 
 
+# A call that keeps a lambda to run later: posted to a run loop, a handler / delegate / callback set, a thread, a timer
+POSTERS = re.compile(r"^(Post\w*|Defer\w*|Invoke\w*Later|Set\w*(Handler|Delegate|Callback|Listener)|On\w+|Add\w*(Handler|Listener|Callback)|"
+                     r"thread|jthread|async|Start\w*Timer|\w*Timer|Subscribe\w*|RunAsync\w*)$")
+
+
+# The lambdas in a body passed as an argument to a poster: (begin, end, the poster's name)
+def deferred_spans(body):
+    spans = []
+    for match in re.finditer(r"\[[^\[\]]*\]\s*(\([^()]*(\([^()]*\)[^()]*)*\))?\s*(mutable\s*)?(->\s*[\w:<>&* ]+)?\s*\{", body):
+        # the call the lambda is an argument of: the nearest '(' before it that isn't closed
+        depth, i = 0, match.start() - 1
+        while i >= 0:
+            if body[i] == ")":
+                depth += 1
+            elif body[i] == "(":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif body[i] in ";{}" and depth == 0:
+                i = -1
+                break
+            i -= 1
+        if i < 0:
+            continue
+        name = re.search(r"([A-Za-z_]\w*)\s*(<[^<>]*>)?\s*$", body[:i])
+        if not name or not POSTERS.match(name.group(1)):
+            continue
+        depth, j = 0, match.end() - 1
+        while j < len(body):
+            depth += {"{": 1, "}": -1}.get(body[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        spans.append((match.start(), j, name.group(1)))
+    return spans
+
+
 # Comments and string / char literals blanked to spaces - line breaks kept, so a line number stays a line number
 def clean(text):
     out = []
@@ -439,7 +485,7 @@ def write_dot(flow, focus, nodes, edges, a, out):
         by_owner[flow.functions[key].owner if key in flow.functions else None].append(key)
     for index, (owner, keys) in enumerate(sorted(by_owner.items(), key=lambda kv: kv[0] or "")):
         if owner:
-            file = flow.types.types[owner]["file"]
+            file = flow.types.types.get(owner, {}).get("file", "?")
             out.write(f'  subgraph cluster_{index} {{ label="{owner.rsplit("::", 1)[-1]}"; tooltip="{file}"; '
                       f'fontsize=11; style="rounded"; color="#8899bb"; fontcolor="#334466";\n')
         for key in keys:
@@ -450,7 +496,8 @@ def write_dot(flow, focus, nodes, edges, a, out):
         if owner:
             out.write("  }\n")
     for source, target, how, guard in sorted(edges, key=lambda e: (e[0], e[1], e[2], e[3] or "")):
-        attrs = {"call": "", "virtual": ', style=dashed, color="#3060c0"', "guess": ', style=dotted, color="#999999"'}[how]
+        attrs = {"call": "", "virtual": ', style=dashed, color="#3060c0"', "guess": ', style=dotted, color="#999999"',
+                 "deferred": ', style="bold,dashed", color="#c05000", penwidth=1.5'}[how]
         label = f', label="{guard}", fontcolor="#a04000"' if guard else ""
         out.write(f"  {q(source)} -> {q(target)} [{attrs.lstrip(', ')}{label}];\n".replace("[, ", "["))
     out.write("}\n")

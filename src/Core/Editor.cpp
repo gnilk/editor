@@ -110,9 +110,7 @@ Editor::~Editor() {
         return;
     }
     for (auto &document : workspace->GetOpenDocuments()) {
-        if (auto textBuffer = document->GetTextBuffer()) {
-            textBuffer->Close();
-        }
+        document->GetBuffer()->Close();
     }
 }
 
@@ -1658,23 +1656,32 @@ std::string Editor::IndexPathForDocument(const Document::Ref &document) {
 
 void Editor::OnDocumentOpened(const Document::Ref &document) {
     RefreshChangeBase(document);
+    // The code index is for text
+    auto textBuffer = document->GetTextBuffer();
+    if (textBuffer == nullptr) {
+        return;
+    }
     // Not while indexing: a name's meaning isn't settled until every file is in, and each answer recolours
-    document->GetTextBuffer()->SetWorkspaceNamesSource([this]() -> WorkspaceNames::Ref {
+    textBuffer->SetWorkspaceNamesSource([this]() -> WorkspaceNames::Ref {
         return indexer->GetProgress().isIdle ? codeIndex->GetWorkspaceNames() : nullptr;
     });
     auto path = IndexPathForDocument(document);
     if (path.empty()) {
         return;
     }
-    document->GetTextBuffer()->SetStructureHandler([this, path](const FileStructure &structure) {
+    textBuffer->SetStructureHandler([this, path](const FileStructure &structure) {
         indexer->ReplaceFromBuffer(path, structure);
     });
 }
 
 void Editor::OnDocumentClosed(const Document::Ref &document) {
     document->ClearChangeBase();
-    document->GetTextBuffer()->SetWorkspaceNamesSource(nullptr);
-    document->GetTextBuffer()->SetStructureHandler(nullptr);
+    auto textBuffer = document->GetTextBuffer();
+    if (textBuffer == nullptr) {
+        return;
+    }
+    textBuffer->SetWorkspaceNamesSource(nullptr);
+    textBuffer->SetStructureHandler(nullptr);
     auto path = IndexPathForDocument(document);
     if (!path.empty()) {
         indexer->ReleaseFromBuffer(path);
@@ -2133,7 +2140,7 @@ Document::Ref Editor::LoadDocument(const std::string &filename) {
     bool bIsReadOnly = node->GetMeta<bool>(Workspace::Node::kMetaKey_ReadOnly, false);
     if (bIsReadOnly) {
         logger->Debug("File '%s' is readonly", filename.c_str());
-        node->GetDocument()->GetTextBuffer()->SetReadOnly(true);
+        node->GetDocument()->GetBuffer()->SetReadOnly(true);
     }
 
     workspace->AddOpenDocument(node->GetDocument());

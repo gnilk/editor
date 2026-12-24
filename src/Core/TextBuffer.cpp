@@ -158,7 +158,7 @@ bool TextBuffer::CanEdit() {
     // No reparse thread => we can always edit - single threaded mode...
     if (reparseThread == nullptr) return true;
     if (GetParseState() == kState_Idle) return true;
-    if (bIsReadOnly == false) return true;
+    if (isReadOnly == false) return true;
     return false;
 }
 
@@ -1275,11 +1275,6 @@ bool TextBuffer::LoadWithAttributes(const std::filesystem::path &pathName) {
     }
     ChangeBufferState(kBuffer_Loaded);
     return true;
-}
-
-void TextBuffer::ChangeBufferState(BufferState newState) {
-    bufferState = newState;
-    revision++;
 }
 
 void TextBuffer::OnLineChanged(const Line &line) {

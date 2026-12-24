@@ -350,7 +350,8 @@ std::pair<std::u32string, std::u32string> EditorView::GetStatusBarInfo() {
         return {statusCenter, statusRight};
     }
     auto activeDocument = node->GetDocument();
-    if (activeDocument == nullptr) {
+    // The text's status - another kind's view says its own
+    if ((activeDocument == nullptr) || !activeDocument->IsText()) {
         return {statusCenter, statusRight};
     }
 

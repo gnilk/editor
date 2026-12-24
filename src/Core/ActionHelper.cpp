@@ -46,7 +46,7 @@ static bool OpenAt(const std::string &path, uint32_t line, uint32_t column) {
         return false;
     }
     auto buffer = document->GetTextBuffer();
-    if (buffer->NumLines() == 0) {
+    if ((buffer == nullptr) || (buffer->NumLines() == 0)) {
         return false;
     }
     auto idxLine = std::min((size_t)line, buffer->NumLines() - 1);
@@ -206,7 +206,7 @@ void ActionHelper::ShowRelationships() {
         return;
     }
     auto &lineCursor = document->GetLineCursor();
-    auto line = document->GetTextBuffer()->LineAt(lineCursor.idxActiveLine);
+    auto line = document->LineAt(lineCursor.idxActiveLine);
     if (line == nullptr) {
         return;
     }
@@ -234,7 +234,7 @@ void ActionHelper::GoToNameAtCursor(GoToResolver::kMode mode) {
         return;
     }
     auto &lineCursor = document->GetLineCursor();
-    auto line = document->GetTextBuffer()->LineAt(lineCursor.idxActiveLine);
+    auto line = document->LineAt(lineCursor.idxActiveLine);
     if (line == nullptr) {
         return;
     }
@@ -267,7 +267,7 @@ void ActionHelper::GoToRelatedAtCursor(GoToResolver::kRelated related) {
         return;
     }
     auto &lineCursor = document->GetLineCursor();
-    auto line = document->GetTextBuffer()->LineAt(lineCursor.idxActiveLine);
+    auto line = document->LineAt(lineCursor.idxActiveLine);
     if (line == nullptr) {
         return;
     }
@@ -293,7 +293,7 @@ void ActionHelper::GoToTypeAtCursor() {
         return;
     }
     auto &lineCursor = document->GetLineCursor();
-    auto line = document->GetTextBuffer()->LineAt(lineCursor.idxActiveLine);
+    auto line = document->LineAt(lineCursor.idxActiveLine);
     if (line == nullptr) {
         return;
     }
@@ -330,6 +330,9 @@ GoToResolver::Locals ActionHelper::LocalsAtCursor(const Document::Ref &document,
         return {};
     }
     auto textBuffer = document->GetTextBuffer();
+    if (textBuffer == nullptr) {
+        return {};
+    }
     std::vector<LocalScanner::Token> tokens;
     for (auto idxLine = function->line; idxLine <= idxCursorLine; idxLine++) {
         auto line = textBuffer->LineAt(idxLine);
@@ -367,8 +370,8 @@ Line::Ref ActionHelper::SourceLine(const std::string &path, uint32_t line) {
             continue;
         }
         auto buffer = document->GetTextBuffer();
-        if (buffer->IsEmpty()) {
-            break;      // not read in yet
+        if ((buffer == nullptr) || buffer->IsEmpty()) {
+            break;      // not text, or not read in yet
         }
         auto textLine = buffer->LineAt(line);
         if (textLine == nullptr) {
@@ -446,7 +449,7 @@ bool ActionHelper::JumpTo(const std::string &path, uint32_t line, uint32_t colum
 }
 
 bool ActionHelper::GotoLine(const Document::Ref &document, size_t lineNumber) {
-    if ((document == nullptr) || (lineNumber == 0) || (document->GetTextBuffer()->NumLines() == 0)) {
+    if ((document == nullptr) || !document->IsText() || (lineNumber == 0) || (document->GetTextBuffer()->NumLines() == 0)) {
         return false;
     }
     auto idxLine = std::min(lineNumber, document->GetTextBuffer()->NumLines()) - 1;

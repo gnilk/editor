@@ -31,7 +31,8 @@ namespace gedit {
     };
     // NOTE: 'Selection' moved to DocumentViewState.h (Phase 2 - it is per-view state, not document data).
 
-    // The open document: owns its TextBuffer and file identity (path), plus the editing state that
+    // The open document: owns its buffer (BufferBase - a TextBuffer, or another kind: image-view §2.4 C) and file
+    // identity (path), plus the editing state that
     // sits between the text data and the view (cursor, selection, undo, search). The EditController
     // references this document (it does not live here). Workspace owns the lifetime of open documents.
     class Document {
@@ -40,7 +41,9 @@ namespace gedit {
 
     public:
         Document() = default;
-        Document(TextBuffer::Ref newTextBuffer) : textBuffer(newTextBuffer) {
+        explicit Document(BufferBase::Ref useBuffer) :
+            buffer(useBuffer),
+            textBuffer(TextOf(useBuffer)) {
         }
         virtual ~Document() {
             // The parse thread may be about to report to this document: no more (waits for a report under way)
@@ -48,7 +51,7 @@ namespace gedit {
                 textBuffer->SetLineHashesHandler(nullptr);
             }
         }
-        static Ref Create(TextBuffer::Ref newTextBuffer);
+        static Ref Create(BufferBase::Ref useBuffer);
 
         // FIXME: Rename this
         void OnViewInit(const Rect &rect);
@@ -58,7 +61,7 @@ namespace gedit {
         // in-memory lines - the reopen loads them from disk again. Cursor/scroll stay (reopen where you were).
         void Close() {
             ClearChangeBase();
-            textBuffer->Close();
+            buffer->Close();
             editState = EditState::Create();     // undo items point at the old lines
             CancelSelection();
             ClearSearchResults();
@@ -66,22 +69,36 @@ namespace gedit {
 
         // Edited since it was loaded/saved
         bool IsModified() {
-            return textBuffer->GetBufferState() == TextBuffer::BufferState::kBuffer_Changed;
+            return buffer->GetBufferState() == BufferBase::kBuffer_Changed;
         }
 
+        // The buffer, whatever its kind - for what every open file does (save, state, read-only)
+        BufferBase::Ref GetBuffer() {
+            return buffer;
+        }
+        // The buffer as text - null for another kind: a service that is for text asks this and stops on null
         TextBuffer::Ref GetTextBuffer() {
             return textBuffer;
         }
+        bool IsText() const {
+            return textBuffer != nullptr;
+        }
 
-        // proxies
+        // proxies - no lines (and no line) for a buffer that isn't text
         __inline const std::vector<Line::Ref> &Lines() {
+            if (textBuffer == nullptr) {
+                return NoLines();
+            }
             return textBuffer->Lines();
         }
         __inline Line::Ref LineAt(size_t idxLine) {
+            if (textBuffer == nullptr) {
+                return nullptr;
+            }
             return textBuffer->LineAt(idxLine);
         }
         __inline Line::Ref ActiveLine() {
-            return textBuffer->LineAt(documentViewState->lineCursor.idxActiveLine);
+            return LineAt(documentViewState->lineCursor.idxActiveLine);
         }
 
         void AddLineComment(size_t idxLineStart, size_t idxLineEnd, const std::u32string &lineCommentPrefix);
@@ -326,6 +343,16 @@ namespace gedit {
         void UpdateLineChanges(const std::vector<uint64_t> &hashes);
 
     protected:
+        static TextBuffer::Ref TextOf(const BufferBase::Ref &useBuffer) {
+            if ((useBuffer == nullptr) || (useBuffer->Kind() != BufferBase::kBufferKind::kText)) {
+                return nullptr;
+            }
+            return std::static_pointer_cast<TextBuffer>(useBuffer);
+        }
+        static const std::vector<Line::Ref> &NoLines() {
+            static const std::vector<Line::Ref> noLines;
+            return noLines;
+        }
         // Remember the file as it is on disk now - after a load, a save that wrote, a reload
         void TakeDiskStamp();
         void WatchLineHashes();
@@ -388,7 +415,10 @@ namespace gedit {
         // buffer will share this single EditState while keeping independent DocumentViewState cursors.
         EditState::Ref editState = EditState::Create();
 
-        TextBuffer::Ref textBuffer = nullptr;             // The document owns its buffer
+        BufferBase::Ref buffer = nullptr;                 // The document owns its buffer
+        // 'buffer' as text, set with it - null for another kind. The text editing below uses it, reached only for a
+        // text document (OnAction and the reformat entries stop on null)
+        TextBuffer::Ref textBuffer = nullptr;
         std::filesystem::path path;                       // File identity (load/save target)
 
         // The file as this document last read or wrote it

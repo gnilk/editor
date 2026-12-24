@@ -206,7 +206,8 @@ void EditorAPI::CopyToClipboard(const char *text) {
 
 TextBufferAPI::Ref EditorAPI::LoadBuffer(const char *filename) {
     auto document =  Editor::Instance().LoadDocument(filename);
-    if (document == nullptr) {
+    // The scripts' buffers are text
+    if ((document == nullptr) || !document->IsText()) {
         return nullptr;
     }
     return std::make_shared<TextBufferAPI>(document->GetTextBuffer());
@@ -224,6 +225,9 @@ std::vector<TextBufferAPI::Ref> EditorAPI::GetBuffers() {
     auto documents = Editor::Instance().GetDocuments();
     std::vector<TextBufferAPI::Ref> buffers;
     for(auto &document : documents) {
+        if (!document->IsText()) {
+            continue;
+        }
         auto bufferApi = std::make_shared<TextBufferAPI>(document->GetTextBuffer());
         buffers.push_back(bufferApi);
     }

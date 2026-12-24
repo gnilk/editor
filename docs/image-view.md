@@ -271,6 +271,21 @@ share.
 **Phase 0 - the buffer model (if 2.4 C).** `BufferBase` extracted, Document holds one buffer, the caller sweep. Text
 behaviour is unchanged: the full green set passes, plus a test per guarded site. On its own branch.
 
+**Built 2026-12-24 (hitlist #7, `feature/image-view`):**
+- `src/Core/BufferBase.h`: the four states, `Load` / `Save` / `SaveForce` / `Close` / `CanEdit` virtual, read-only, the
+  revision, and `Kind()` (`kText` / `kImage`). `TextBuffer` derives from it; nothing else in it moved - the path stays
+  the Document's.
+- **Document:** `BufferBase::Ref buffer` is the owner; `textBuffer` is the same object as text, set with it (null for
+  another kind). `GetTextBuffer()` stays the same call for its callers - no `dynamic_pointer_cast` per call on the draw
+  paths. Rather than routing the 167 internal uses through an accessor, every public entry that reaches text stops on
+  `!IsText()` (OnAction, search, select all, reformat, the line edits the scripts call, undo, paste, syntax updates);
+  `Lines()` is empty and `LineAt()` null. Load / save / close / reload go to `buffer`; a reload of another kind reads it
+  again.
+- **Callers:** on `GetBuffer()` - read-only on open (Workspace, Editor), the status markers, the Editor's close of every
+  buffer, HexView's lock marker. Null-checked as "this is for text" - the code index wiring, OpenAt / GotoLine /
+  SourceLine / the local scan, the overview, HexView's byte stream (empty for another kind until a byte buffer), the
+  encoding / line-ending API, the scripts' buffer list (another kind is left out), EditorView's status line.
+
 **Phase 1 - open and show (SDL2 + SDL3).**
 - `ImageBuffer` (the file's bytes + the decoded `PixelImage`).
 - The `file_kinds` table: the default view mode and the allowed modes set at open; Text refused for images (2.3).

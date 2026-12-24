@@ -18,6 +18,7 @@
 
 #include "logger.h"
 #include "Core/TextEncoding.h"
+#include "Core/BufferBase.h"
 
 #include "Core/Language/LanguageBase.h"
 #include "Core/Index/StructureScanner.h"
@@ -34,7 +35,7 @@
 namespace gedit {
 
 
-    class TextBuffer : public std::enable_shared_from_this<TextBuffer> {
+    class TextBuffer : public BufferBase, public std::enable_shared_from_this<TextBuffer> {
     public:
         using Ref = std::shared_ptr<TextBuffer>;
         using StructureHandler = std::function<void(const FileStructure &structure)>;
@@ -56,25 +57,21 @@ namespace gedit {
             size_t region = 0;
         } parseMetrics;
 
-
-        typedef enum {
-            kBuffer_Empty,      // Buffer has been created, but nothing commited
-            kBuffer_FileRef,    // Buffer references a file - but data is not loaded
-            kBuffer_Loaded,     // Data from file has been loaded
-            kBuffer_Changed,    // Data has been changed
-        } BufferState;
-
     public:
         explicit TextBuffer();
         virtual ~TextBuffer();
+
+        kBufferKind Kind() const override {
+            return kBufferKind::kText;
+        }
 
         static TextBuffer::Ref CreateEmptyBuffer();
         static TextBuffer::Ref CreateFileReferenceBuffer();
         static TextBuffer::Ref CreateBufferFromFile(const std::filesystem::path &fromPath);
 
-        bool Save(const std::filesystem::path &pathName);
-        bool SaveForce(const std::filesystem::path &pathName);
-        bool Load(const std::filesystem::path &pathName);
+        bool Save(const std::filesystem::path &pathName) override;
+        bool SaveForce(const std::filesystem::path &pathName) override;
+        bool Load(const std::filesystem::path &pathName) override;
         // How a file's lines end, as read (docs/windows-port.md §4.2)
         struct FileLineEndings {
             // One per line - kDefault for a last line with no newline after it
@@ -156,11 +153,7 @@ namespace gedit {
         bool SaveWithAttributes(const std::filesystem::path &pathName);
         bool LoadWithAttributes(const std::filesystem::path &pathName);
 
-        void Close();
-
-        bool IsEmpty() {
-            return ((bufferState == kBuffer_Empty) || (bufferState == kBuffer_FileRef));
-        }
+        void Close() override;
 
         void AddLine(Line::Ref newLine) {
             newLine->SetOnChangeDelegate([this](const Line &line) {
@@ -257,15 +250,7 @@ namespace gedit {
         bool HaveLanguage() { return language != nullptr; }
         LanguageBase &GetLanguage() { return *language; }
 
-        void SetReadOnly(bool newIsReadOnly) {
-            bIsReadOnly = newIsReadOnly;
-        }
-
-        bool IsReadOnly() {
-            return bIsReadOnly;
-        }
-
-        bool CanEdit();
+        bool CanEdit() override;
         void Reparse();
         Job::Ref ReparseRegion(size_t idxStartLine, size_t idxEndLine);
         const ParseMetrics &GetParseMetrics() {
@@ -273,24 +258,13 @@ namespace gedit {
         }
 
     public:
-        // Changes each time the text or its colours change - an edit, a finished parse, a recolour. For what is built from
-        // the whole buffer on the UI thread (the minimap, docs/usability-round.md §7) to know it is stale.
-        uint64_t Revision() const {
-            return revision.load();
-        }
-
         // For unit testing...
-        BufferState GetBufferState() {
-            return bufferState;
-        }
-
         ParseState GetParseState() {
             return parseState;
         }
 
     protected:
         void OnLineChanged(const Line &line);
-        void ChangeBufferState(BufferState newState);
         bool DoSave(const std::filesystem::path &pathName, bool skipChangedCheck);
     private:
         enum class ParseJobType {
@@ -362,8 +336,6 @@ namespace gedit {
         volatile ParseState parseState = kState_None;
 
         Timer::Ref autoSaveTimer = nullptr;
-        BufferState bufferState = kBuffer_Empty;
-        std::atomic<uint64_t> revision = 0;
 
         // Only the UI thread changes 'lines', and it does so under 'linesLock' - an insert/erase/growth moves every
         // Line::Ref. The parse thread never walks 'lines': it walks a copy of the Refs (SnapshotLines), each line
@@ -423,7 +395,6 @@ namespace gedit {
         std::binary_semaphore parseQueueEvent;
         SafeQueue<ParseJob::Ref> parseQueue;
 
-        bool bIsReadOnly = false;   // assume they are not
         bool bQuitReparse = false;
 
         gnilk::ILogger *logger = nullptr;

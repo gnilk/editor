@@ -211,7 +211,7 @@ Document::Ref Workspace::ReopenDocument(const DocumentSession &docSession) {
         return nullptr;
     }
     if (node->GetMeta<bool>(Workspace::Node::kMetaKey_ReadOnly, false)) {
-        document->GetTextBuffer()->SetReadOnly(true);
+        document->GetBuffer()->SetReadOnly(true);
     }
     document->FromSession(docSession);   // restore cursor/scroll/selection/view-mode
     AddOpenDocument(document);
@@ -845,10 +845,10 @@ std::string Workspace::StatusMarkers(const Document::Ref &document) {
     if (document == nullptr) {
         return markers;
     }
-    if (document->GetTextBuffer()->GetBufferState() == TextBuffer::kBuffer_Changed) {
+    if (document->GetBuffer()->GetBufferState() == BufferBase::kBuffer_Changed) {
         markers += "* ";
     }
-    if (document->GetTextBuffer()->IsReadOnly()) {
+    if (document->GetBuffer()->IsReadOnly()) {
         markers += "R ";
     }
     // Changed on disk while it had unsaved edits - kept, not reloaded (docs/usability-round.md §0b)

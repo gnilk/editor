@@ -54,7 +54,7 @@ void OverviewView::DrawViewContents() {
 
     // As the gutter: nothing for a mode whose rows aren't lines (hex)
     auto document = Editor::Instance().GetActiveDocument();
-    if ((document == nullptr) || (document->GetViewMode() != DocumentViewMode::kText)) {
+    if ((document == nullptr) || !document->IsText() || (document->GetViewMode() != DocumentViewMode::kText)) {
         return;
     }
     if (!UpdateGeometry(dc)) {
@@ -205,7 +205,7 @@ bool OverviewView::OnMouseDragStart(const MouseEvent &press) {
         return false;
     }
     auto document = Editor::Instance().GetActiveDocument();
-    if ((document == nullptr) || (document->GetViewMode() != DocumentViewMode::kText)) {
+    if ((document == nullptr) || !document->IsText() || (document->GetViewMode() != DocumentViewMode::kText)) {
         return false;
     }
     auto &lineCursor = document->GetLineCursor();

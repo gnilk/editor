@@ -44,7 +44,8 @@ void HexView::ReInitView() {
 // re-encode; HexView only ever reads bytes back out of it.
 void HexView::SetDocument(Document::Ref newDocument) {
     document = newDocument;
-    reader = (document != nullptr) ? ByteStreamReader::Create(document->GetTextBuffer()) : nullptr;
+    // Over the text only, for now - another kind's bytes need a byte buffer (image-view §7 'Later')
+    reader = ((document != nullptr) && document->IsText()) ? ByteStreamReader::Create(document->GetTextBuffer()) : nullptr;
     viewTopRow = 0;
 }
 
@@ -262,10 +263,11 @@ std::pair<std::u32string, std::u32string> HexView::GetStatusBarInfo() {
 
     statusCenter += node->GetDisplayNameU32();
     statusCenter += U" | ";
-    if (!activeDocument->GetTextBuffer()->CanEdit()) {
+    if (!activeDocument->GetBuffer()->CanEdit()) {
         statusCenter += U"[locked] | ";
     }
-    statusCenter += activeDocument->GetTextBuffer()->HaveLanguage() ? activeDocument->GetTextBuffer()->GetLanguage().Identifier() : U"none";
+    auto textBuffer = activeDocument->GetTextBuffer();
+    statusCenter += ((textBuffer != nullptr) && textBuffer->HaveLanguage()) ? textBuffer->GetLanguage().Identifier() : U"none";
 
 
     if ((activeDocument != nullptr) && (reader != nullptr)) {

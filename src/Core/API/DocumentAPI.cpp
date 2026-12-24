@@ -75,14 +75,14 @@ bool DocumentAPI::IsChangedOnDisk() {
 }
 
 const std::string DocumentAPI::GetEncoding() {
-    if ((document == nullptr) || (document->GetDocument() == nullptr)) {
+    if ((document == nullptr) || (document->GetDocument() == nullptr) || !document->GetDocument()->IsText()) {
         return {};
     }
     return TextEncoding::Name(document->GetDocument()->GetTextBuffer()->GetEncoding());
 }
 
 const std::string DocumentAPI::GetLineEndings() {
-    if ((document == nullptr) || (document->GetDocument() == nullptr)) {
+    if ((document == nullptr) || (document->GetDocument() == nullptr) || !document->GetDocument()->IsText()) {
         return {};
     }
     auto textBuffer = document->GetDocument()->GetTextBuffer();
@@ -94,7 +94,7 @@ const std::string DocumentAPI::GetLineEndings() {
 
 bool DocumentAPI::SetLineEndings(const std::string &name) {
     auto ending = LineEndings::FromName(name, Platform::Name());
-    if (!ending.has_value() || (document == nullptr) || (document->GetDocument() == nullptr)) {
+    if (!ending.has_value() || (document == nullptr) || (document->GetDocument() == nullptr) || !document->GetDocument()->IsText()) {
         return false;
     }
     document->GetDocument()->GetTextBuffer()->ConvertLineEndings(*ending);
@@ -107,7 +107,7 @@ const std::string DocumentAPI::GetPreferredLineEndings() {
 }
 
 bool DocumentAPI::IsLineEndingsQuestion() {
-    if ((document == nullptr) || (document->GetDocument() == nullptr)) {
+    if ((document == nullptr) || (document->GetDocument() == nullptr) || !document->GetDocument()->IsText()) {
         return false;
     }
     auto textBuffer = document->GetDocument()->GetTextBuffer();
@@ -116,7 +116,7 @@ bool DocumentAPI::IsLineEndingsQuestion() {
 }
 
 void DocumentAPI::KeepLineEndings() {
-    if ((document == nullptr) || (document->GetDocument() == nullptr)) {
+    if ((document == nullptr) || (document->GetDocument() == nullptr) || !document->GetDocument()->IsText()) {
         return;
     }
     document->GetDocument()->GetTextBuffer()->KeepMixedLineEndings();
@@ -124,7 +124,7 @@ void DocumentAPI::KeepLineEndings() {
 
 bool DocumentAPI::SetEncoding(const std::string &name) {
     auto newEncoding = TextEncoding::FromName(name);
-    if (!newEncoding.has_value() || (document == nullptr) || (document->GetDocument() == nullptr)) {
+    if (!newEncoding.has_value() || (document == nullptr) || (document->GetDocument() == nullptr) || !document->GetDocument()->IsText()) {
         return false;
     }
     document->GetDocument()->GetTextBuffer()->SetEncoding(*newEncoding);

@@ -74,8 +74,8 @@ namespace {
 }
 
 
-Document::Ref Document::Create(TextBuffer::Ref newTextBuffer) {
-    Document::Ref document = std::make_shared<Document>(newTextBuffer);
+Document::Ref Document::Create(BufferBase::Ref useBuffer) {
+    Document::Ref document = std::make_shared<Document>(useBuffer);
     document->Begin();
     return document;
 }
@@ -112,7 +112,9 @@ void Document::SetChangeBaseAllAdded() {
 }
 
 void Document::ClearChangeBase() {
-    textBuffer->SetLineHashesHandler(nullptr);
+    if (textBuffer != nullptr) {
+        textBuffer->SetLineHashesHandler(nullptr);
+    }
     std::lock_guard<std::mutex> guard(changesLock);
     hasChangeBase = false;
     isAllAdded = false;
@@ -122,6 +124,9 @@ void Document::ClearChangeBase() {
 
 // The buffer reports its lines to this document while it has a base; the destructor and ClearChangeBase stop it
 void Document::WatchLineHashes() {
+    if (!IsText()) {
+        return;
+    }
     textBuffer->SetLineHashesHandler([this](const std::vector<uint64_t> &hashes) {
         UpdateLineChanges(hashes);
     });
@@ -199,6 +204,10 @@ static std::u32string ToLower(std::u32string_view str) {
 }
 
 size_t Document::SearchFor(const std::u32string &searchItem, bool isCaseSensitive) {
+    if (!IsText()) {
+        searchResults.clear();
+        return 0;
+    }
 
     auto tStart = std::chrono::steady_clock::now();
 
@@ -368,12 +377,12 @@ size_t Document::GetSearchHitIndex() {
 
 bool Document::LoadData(const std::filesystem::path &pathName) {
     logger->Debug("LoadData, start: %s", pathName.string().c_str());
-    if (!textBuffer->Load(pathName)) {
+    if (!buffer->Load(pathName)) {
         return false;
     }
     TakeDiskStamp();
     logger->Debug("LoadData, ok, file loaded");
-    auto lang = Editor::Instance().GetLanguageForFile(pathName);
+    auto lang = IsText() ? Editor::Instance().GetLanguageForFile(pathName) : nullptr;
     if (lang != nullptr) {
         logger->Debug("LoadData, setting language: %s", UnicodeHelper::utf32toascii(lang->Identifier()).c_str());
         textBuffer->SetLanguage(lang);
@@ -385,7 +394,7 @@ bool Document::LoadData(const std::filesystem::path &pathName) {
 bool Document::SaveData(const std::filesystem::path &pathName) {
     // A save of an unchanged buffer writes nothing: the stamp stays, or a file rewritten meanwhile would never reload
     bool isWriting = IsModified();
-    if (!textBuffer->Save(pathName)) {
+    if (!buffer->Save(pathName)) {
         return false;
     }
     if (isWriting) {
@@ -395,7 +404,7 @@ bool Document::SaveData(const std::filesystem::path &pathName) {
     return true;
 }
 bool Document::SaveDataNoChangeCheck(const std::filesystem::path &pathName) {
-    if (!textBuffer->SaveForce(pathName)) {
+    if (!buffer->SaveForce(pathName)) {
         return false;
     }
     TakeDiskStamp();
@@ -453,6 +462,15 @@ void Document::SetConflictOnDisk(bool newIsConflict) {
 }
 
 bool Document::ReloadFromDisk() {
+    // Another kind has no lines to merge: it is read again
+    if (!IsText()) {
+        if (!buffer->Load(path)) {
+            return false;
+        }
+        TakeDiskStamp();
+        SetConflictOnDisk(false);
+        return true;
+    }
     std::vector<std::u32string> newLines;
     auto diskEncoding = TextEncoding::kEncoding::kUTF8;
     TextBuffer::FileLineEndings diskEndings;
@@ -549,6 +567,9 @@ void Document::ClampViewStateToText() {
 }
 
 void Document::SelectAll() {
+    if (!IsText()) {
+        return;
+    }
     auto numLines = textBuffer->NumLines();
     if ((numLines == 0) || ((numLines == 1) && (LineAt(0)->Length() == 0))) {
         CancelSelection();
@@ -565,6 +586,10 @@ void Document::SelectAll() {
 
 /////////
 bool Document::OnAction(const EditorAction &kpAction) {
+    // Every action here edits or moves through text
+    if (!IsText()) {
+        return false;
+    }
     if (kpAction.actionModifier == kActionModifier::kActionModifierSelection) {
         if (!IsSelectionActive()) {
             logger->Debug("Shift pressed, selection inactive - BeginSelection");
@@ -717,6 +742,9 @@ bool Document::OnActionReformatBlock() {
 }
 
 bool Document::IsReindentable() {
+    if (!IsText()) {
+        return false;
+    }
     if (!textBuffer->HaveLanguage()) {
         return false;
     }
@@ -733,6 +761,9 @@ bool Document::ReformatFile() {
 }
 
 bool Document::ReformatSelectionOrBlock() {
+    if (!IsText()) {
+        return false;
+    }
     if (!IsReindentable()) {
         return false;
     }
@@ -937,6 +968,9 @@ void Document::UpdateDocumentFromNavigation(bool updateCursor) {
 }
 
 int Document::GetTabSize() {
+    if (!IsText()) {
+        return 4;
+    }
     if (!textBuffer->HaveLanguage()) {
         return 4;
     }
@@ -944,7 +978,7 @@ int Document::GetTabSize() {
 }
 
 std::u32string Document::IndentText(int columns) {
-    auto isUsingTabs = textBuffer->HaveLanguage() && textBuffer->GetLanguage().IsIndentWithTabs();
+    auto isUsingTabs = IsText() && textBuffer->HaveLanguage() && textBuffer->GetLanguage().IsIndentWithTabs();
     return IndentEngine::IndentText(columns, GetTabSize(), isUsingTabs);
 }
 
@@ -1041,6 +1075,9 @@ bool Document::OnActionGotoBottomLine() {
 }
 
 void Document::Undo(Cursor &cursor, size_t &idxActiveLine) {
+    if (!IsText()) {
+        return;
+    }
     if (!editState->historyBuffer.HaveHistory()) {
         return;
     }
@@ -1270,16 +1307,25 @@ static void SetStringLeadingIndent(std::u32string &str, const std::u32string &in
 
 
 void Document::UpdateSyntaxForBuffer() {
+    if (!IsText()) {
+        return;
+    }
     logger->Debug("Syntax update for full bufffer");
     textBuffer->Reparse();
 }
 
 Job::Ref Document::UpdateSyntaxForRegion(size_t idxStartLine, size_t idxEndLine) {
+    if (!IsText()) {
+        return nullptr;
+    }
     logger->Debug("Syntax update for region %zu - %zu", idxStartLine, idxEndLine);
     return textBuffer->ReparseRegion(idxStartLine, idxEndLine);
 }
 
 Job::Ref Document::UpdateSyntaxForActiveLineRegion() {
+    if (!IsText()) {
+        return nullptr;
+    }
 
     auto idxActiveLine = documentViewState->lineCursor.idxActiveLine;
     size_t idxStartParse = (idxActiveLine>2)?idxActiveLine-2:0;
@@ -1305,6 +1351,9 @@ void Document::EndUndoItem(UndoHistory::UndoItem::Ref undoItem) {
 
 
 void Document::DeleteLinesNoSyntaxUpdate(size_t idxLineStart, size_t idxLineEnd) {
+    if (!IsText()) {
+        return;
+    }
     for(auto lineIndex = idxLineStart;lineIndex < idxLineEnd; lineIndex++) {
         // Delete the same line several times - as we move the lines after up..
         textBuffer->DeleteLineAt(idxLineStart);
@@ -1312,6 +1361,9 @@ void Document::DeleteLinesNoSyntaxUpdate(size_t idxLineStart, size_t idxLineEnd)
 }
 
 void Document::DeleteRange(const Point &startPos, const Point &endPos) {
+    if (!IsText()) {
+        return;
+    }
     logger->Debug("DeleteRange, startPos (x=%d, y=%d), endPos (x=%d, y=%d)",
                   startPos.x, startPos.y,
                   endPos.x, endPos.y);
@@ -1363,6 +1415,9 @@ void Document::DeleteRange(const Point &startPos, const Point &endPos) {
 
 
 void Document::DeleteSelection() {
+    if (!IsText()) {
+        return;
+    }
     auto startPos = documentViewState->currentSelection.GetStart();
     auto endPos = documentViewState->currentSelection.GetEnd();
 
@@ -1387,6 +1442,9 @@ gedit::Point Document::SelectionEndForCopy(const Selection &selection) {
 }
 
 std::u32string Document::SelectionOrLineText() {
+    if (!IsText()) {
+        return {};
+    }
     std::u32string text;
     if (IsSelectionActive()) {
         auto selection = GetSelection();
@@ -1451,6 +1509,9 @@ void Document::UnindentSelectionOrLine() {
 }
 
 void Document::AddLineComment(size_t idxLineStart, size_t idxLineEnd, const std::u32string &lineCommentPrefix) {
+    if (!IsText()) {
+        return;
+    }
 
     auto undoItem = BeginUndoFromLineRange(idxLineStart, idxLineEnd);
     undoItem->SetRestoreAction(UndoHistory::kRestoreAction::kClearAndAppend);
@@ -1470,6 +1531,9 @@ void Document::AddLineComment(size_t idxLineStart, size_t idxLineEnd, const std:
 }
 
 void Document::IndentLines(size_t idxLineStart, size_t idxLineEnd) {
+    if (!IsText()) {
+        return;
+    }
     auto undoItem = BeginUndoFromLineRange(idxLineStart, idxLineEnd);
     undoItem->SetRestoreAction(UndoHistory::kRestoreAction::kClearAndAppend);
     EndUndoItem(undoItem);
@@ -1485,6 +1549,9 @@ void Document::IndentLines(size_t idxLineStart, size_t idxLineEnd) {
 }
 
 void Document::UnindentLines(size_t idxLineStart, size_t idxLineEnd) {
+    if (!IsText()) {
+        return;
+    }
     auto undoItem = BeginUndoFromLineRange(idxLineStart, idxLineEnd);
     undoItem->SetRestoreAction(UndoHistory::kRestoreAction::kClearAndAppend);
     EndUndoItem(undoItem);
@@ -1501,6 +1568,9 @@ void Document::UnindentLines(size_t idxLineStart, size_t idxLineEnd) {
 }
 
 void Document::ReindentLineRange(size_t startY, size_t endY) {
+    if (!IsText()) {
+        return;
+    }
     if (!GetTextBuffer()->HaveLanguage()) {
         return;
     }
@@ -1589,6 +1659,9 @@ void Document::ReindentLineRange(size_t startY, size_t endY) {
 }
 
 void Document::ReplaceLineRange(size_t startY, size_t endY, const std::vector<std::u32string> &newLines) {
+    if (!IsText()) {
+        return;
+    }
     size_t numLines = textBuffer->NumLines();
     if (startY >= numLines) {
         return;
@@ -1618,6 +1691,9 @@ void Document::ReplaceLineRange(size_t startY, size_t endY, const std::vector<st
 }
 
 void Document::SurroundLineRangeWithBlock(size_t startY, size_t endY, char32_t open, char32_t close) {
+    if (!IsText()) {
+        return;
+    }
     if (!GetTextBuffer()->HaveLanguage()) {
         return;
     }
@@ -1677,6 +1753,9 @@ void Document::SurroundLineRangeWithBlock(size_t startY, size_t endY, char32_t o
 }
 
 void Document::AddTab() {
+    if (!IsText()) {
+        return;
+    }
     auto line = textBuffer->LineAt(documentViewState->lineCursor.idxActiveLine);
     auto undoItem = BeginUndoItem();
 
@@ -1687,6 +1766,9 @@ void Document::AddTab() {
 }
 
 void Document::DelTab() {
+    if (!IsText()) {
+        return;
+    }
     auto line = textBuffer->LineAt(documentViewState->lineCursor.idxActiveLine);
     auto nDel = textBuffer->GetLanguage().GetTabSize();
     if(documentViewState->lineCursor.cursor.position.x < nDel) {
@@ -1723,6 +1805,9 @@ void Document::RemoveCharFromLineNoUndo(gedit::Cursor &cursor, Line::Ref line) {
 }
 
 void Document::PasteFromClipboard() {
+    if (!IsText()) {
+        return;
+    }
     logger->Debug("Paste from clipboard");
     RuntimeConfig::Instance().GetScreen()->UpdateClipboardData();
     auto &clipboard = Editor::Instance().GetClipBoard();

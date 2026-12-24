@@ -2118,6 +2118,52 @@ def view_modes(n):
         g.kill()
 
 
+@check('#13 Image view: a .png opens as the image (here the ANSI summary), Text refused, Hex / Image switch, never written')
+def image_view(n):
+    import hashlib
+    import shutil
+    sb, work = sandbox('image_view')
+    fixture = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Assets', 'testfiles', 'image_4x3_alpha.png')
+    picture = os.path.join(work, 'pic.png')
+    shutil.copyfile(fixture, picture)
+    write(os.path.join(work, 'a.txt'), 'plain text\n')
+    digest = lambda: hashlib.sha256(open(picture, 'rb').read()).hexdigest()
+    before = digest()
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'pic.png'), 'tree: pic.png')
+        g.send(ENTER, 0.6)
+        g.send(alt('e'), 0.5)
+        n(g.wait_for(lambda g: has(g, 'PNG 4x3') and g.view() == 'IMG', 3),
+          f'opens in the image view: "PNG 4x3 ..." ({g.view()})')
+        n('PNG 4x3' in g.status_line(), f'the status line says what it is ({g.status_line().strip()[:60]})')
+        g.send(alt('h'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'HEX', 3), f'Alt+H: hex ({g.view()})')
+        g.send(alt('i'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'IMG', 3), f'Alt+I: the image again ({g.view()})')
+        g.send(alt('r'), 0.8)
+        n(g.wait_text('Not opened as text', 2) and g.view() == 'IMG', f'Alt+R: refused, stays in the image view ({g.view()})')
+        g.send(alt('h'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'HEX', 3), f'Alt+H after the refusal: hex ({g.view()})')
+        g.send(alt('i'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'IMG', 3), f'Alt+I: the image ({g.view()})')
+        g.quick('.s', 0.8)
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'a.txt'), 'tree: a.txt')
+        g.send(ENTER, 0.6)
+        g.send(alt('e'), 0.5)
+        n(g.wait_for(lambda g: has(g, 'plain text') and g.view() == 'EDT', 3), f'a.txt in the text view ({g.view()})')
+        g.send(alt('i'), 0.8)
+        n(g.wait_text('Not an image', 2) and g.view() == 'EDT', f'Alt+I on text: refused ({g.view()})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+    n(digest() == before, 'pic.png is byte for byte what it was (.s and the quit wrote nothing)')
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

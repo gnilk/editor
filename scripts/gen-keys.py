@@ -28,6 +28,7 @@ KEYMAPS = [
     ('modal_keymap', 'Dialogs (find, open, go to symbol, ...)'),
     ('openfiles_keymap', 'Open files list (Cmd+E / Ctrl+E)'),
     ('hexview_keymap', 'Hex view'),
+    ('imageview_keymap', 'Image view'),
 ]
 PLATFORMS = [('macos', 'macOS'), ('linux', 'Linux')]
 

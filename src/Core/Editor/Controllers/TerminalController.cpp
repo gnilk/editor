@@ -771,6 +771,7 @@ bool TerminalController::IsTerminalEscapeHatch(const EditorAction &kpAction) {
         case kAction::kActionSwitchToProject:
         case kAction::kActionViewModeText:
         case kAction::kActionViewModeHex:
+        case kAction::kActionViewModeImage:
         case kAction::kActionPasteFromClipboard:
             return true;
         default:

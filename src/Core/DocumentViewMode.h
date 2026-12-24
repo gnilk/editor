@@ -18,9 +18,10 @@ namespace gedit {
     enum class DocumentViewMode {
         kText,
         kHex,
+        kImage,
     };
 
-    // The names the session file uses ("text", "hex") - one table, so a new mode is one line
+    // The names the session file (and the file_kinds table) uses ("text", "hex", "image") - one table, so a new mode is one line
     struct DocumentViewModeName {
         DocumentViewMode mode;
         std::string_view name;
@@ -28,6 +29,7 @@ namespace gedit {
     inline constexpr DocumentViewModeName DOCUMENT_VIEW_MODE_NAMES[] = {
         {DocumentViewMode::kText, "text"},
         {DocumentViewMode::kHex, "hex"},
+        {DocumentViewMode::kImage, "image"},
     };
 
     inline std::string_view DocumentViewModeToName(DocumentViewMode mode) {

@@ -11,6 +11,8 @@
 #include "Core/RuntimeConfig.h"
 
 #include "Workspace.h"
+#include "Core/FileKinds.h"
+#include "Core/ImageBuffer.h"
 #include "Core/FileSystem/FolderScanner.h"
 #include "Core/PathUtil.h"
 #include "Core/Session/SessionManager.h"
@@ -588,10 +590,20 @@ Document::Ref Workspace::EnsureDocumentForNode(Node::Ref node) {
         return nullptr;
     }
 
-    auto textBuffer = TextBuffer::CreateFileReferenceBuffer();
-    textBuffer->SetLanguage(Editor::Instance().GetLanguageForFile(node->GetNodePath()));
+    // The kind of file picks the buffer - an image is never read as text (docs/image-view.md §2.3)
+    auto fileKind = FileKinds::FromEditorConfig().ForPath(node->GetNodePath());
+    BufferBase::Ref buffer = nullptr;
+    if (fileKind.bufferKind == BufferBase::kBufferKind::kImage) {
+        buffer = ImageBuffer::Create();
+    } else {
+        auto textBuffer = TextBuffer::CreateFileReferenceBuffer();
+        textBuffer->SetLanguage(Editor::Instance().GetLanguageForFile(node->GetNodePath()));
+        buffer = textBuffer;
+    }
 
-    Document::Ref document = Document::Create(textBuffer);
+    Document::Ref document = Document::Create(buffer);
+    document->SetFileKind(fileKind);
+    document->SetViewMode(fileKind.defaultMode);
     node->SetDocument(document);        // also syncs the document's path from the node
 
     return document;

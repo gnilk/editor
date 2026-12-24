@@ -62,6 +62,14 @@ namespace gedit {
             revision++;
         }
 
+        // 'newWidth' x 'newHeight' pixels of RGBA, row after row - and a new revision
+        void Assign(int newWidth, int newHeight, const uint8_t *pixels) {
+            width = (newWidth > 0) ? newWidth : 0;
+            height = (newHeight > 0) ? newHeight : 0;
+            rgba.assign(pixels, pixels + (size_t)width * (size_t)height * kBytesPerPixel);
+            revision++;
+        }
+
         void SetPixel(int x, int y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
             if ((x < 0) || (y < 0) || (x >= width) || (y >= height)) {
                 return;

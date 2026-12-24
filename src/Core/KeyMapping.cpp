@@ -89,7 +89,8 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"UISwitchToEditor",        kAction::kActionSwitchToEditor},
         {"UISwitchToProject",       kAction::kActionSwitchToProject},
         {"UIViewModeText",          kAction::kActionViewModeText},
-        {"UIViewModeHex",           kAction::kActionViewModeHex}
+        {"UIViewModeHex",           kAction::kActionViewModeHex},
+        {"UIViewModeImage",         kAction::kActionViewModeImage}
 };
 
 // Toolkit-owned actions (kUIAction, AI-4) - the shared navigation set + view management,

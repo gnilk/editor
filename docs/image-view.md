@@ -1,6 +1,6 @@
 # Image view - quick-view of images in the SDL editor
 
-Status: **plan** (2026-11-11), for review. Nothing built.
+Status: **phases 0-1 built** (2026-12-24, `feature/image-view`); phases 2-3 to come. Planned 2026-11-11.
 
 Projects carry graphical resources (icons, screenshots, sprites). Opening a `.png` today shows it as text: mangled bytes,
 and lossy (open bug #15 - the text loader is not byte-faithful). The goal is to open an image and see it, with a few
@@ -286,7 +286,7 @@ behaviour is unchanged: the full green set passes, plus a test per guarded site.
   SourceLine / the local scan, the overview, HexView's byte stream (empty for another kind until a byte buffer), the
   encoding / line-ending API, the scripts' buffer list (another kind is left out), EditorView's status line.
 
-**Phase 1 - open and show (SDL2 + SDL3).**
+**Phase 1 - open and show (SDL3 - SDL2 is deprecated, #87).**
 - `ImageBuffer` (the file's bytes + the decoded `PixelImage`).
 - The `file_kinds` table: the default view mode and the allowed modes set at open; Text refused for images (2.3).
 - The lazy text load for non-text kinds.
@@ -294,6 +294,30 @@ behaviour is unchanged: the full green set passes, plus a test per guarded site.
 - `ImageView` drawing fit-to-view, centred on the checkerboard.
 - `DrawImagePixels` and the per-image texture cache.
 - The status line.
+
+**Built 2026-12-24 (phase 1):**
+- `ImageBuffer` (`src/Core/`): Load reads the file and decodes it (stb_image, now PNG / JPEG / BMP / GIF / TGA - it was
+  PNG only, for the icon). A file that doesn't decode still loads, with `FailureReason()`; only an unreadable one fails.
+  Read-only, Save writes nothing. `FormatOf` names the format from the bytes, not the name.
+- **`file_kinds:` in `config.yml`** (§9 question 3 - next to `languages:`, as proposed; say if it should move):
+  `FileKinds` (`src/Core/`) by extension, any case. Text is never allowed for an image, whatever the table says; the
+  default mode always is. A file no kind lists is text (Text + Hex).
+- `Workspace::EnsureDocumentForNode` - the one place a document is made - makes the buffer the kind names and sets
+  the kind and default mode on the Document. **The lazy text load needed nothing more:** the load is the buffer's own
+  (`BufferBase::Load`), so an image never meets the text loader.
+- A session-stored mode the kind allows wins; one it doesn't (a `.png` kept as "text" from before) gives the kind's.
+- The container refuses a mode the document's kind doesn't allow and says so on the status line ("Not opened as text -
+  ..." / "Not an image"). `UIViewModeImage` is `Option+I` / `Alt+I`.
+- `ImageView` (`src/Core/Editor/Views/`): fit, over a checkerboard (one pixel a square, drawn stretched - not a
+  rect per square), status `pic.png | PNG 512x384 · 34 KB` + `50% (fit)`. With no pixels (ANSI) it says what the
+  image is; undecodable, why. Its keymap `imageview_keymap` (both OS dirs, **and registered in config.yml's
+  `macos:` / `linux:` / `windows:` tables** - without that the request fails and the last view's keymap stays: the
+  project tree's Alt+H toggled ignored files instead of switching to hex).
+- `ImageViewport` (`src/Core/`) - the zoom / pan maths of §8, already with zoom, the clamped centre and the power-of-two
+  steps, for phase 2.
+- Hex of an image shows no bytes yet: HexView reads the text buffer. A byte buffer is the "Later" below.
+- Tests: `imageview` (19; a 4x3 RGBA PNG and a cut copy in `Assets/testfiles/`), `viewcontainer_refused`, `bufferbase`;
+  app check `image_view` (opens, refuses Text, Hex / Image, the file is byte for byte unchanged after `.s` and a quit).
 
 **Phase 2 - zoom and pan.**
 - The keymap and actions.

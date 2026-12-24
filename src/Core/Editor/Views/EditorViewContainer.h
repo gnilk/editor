@@ -102,6 +102,10 @@ namespace gedit {
                 SwitchToViewMode(DocumentViewMode::kHex);
                 return true;
             }
+            if (kpAction.action == kAction::kActionViewModeImage) {
+                SwitchToViewMode(DocumentViewMode::kImage);
+                return true;
+            }
             if (kpAction.action == kAction::kActionCycleActiveBufferNext) {
                 ActionHelper::SwitchToNextBuffer();
                 InvalidateAll();
@@ -156,13 +160,29 @@ namespace gedit {
         }
 
         // User intent (the toggle action): record the mode on the document so it restores per-document,
-        // then apply the swap.
+        // then apply the swap. A mode the document's kind doesn't allow (Text on an image, Image on a text file) stays
+        // where it is and says so (docs/image-view.md §2.3).
         void SwitchToViewMode(DocumentViewMode mode) {
             auto document = Editor::Instance().GetActiveDocument();
             if (document != nullptr) {
+                if (!document->AllowsViewMode(mode)) {
+                    Editor::Instance().ShowStatusMessage(RefusedModeMessage(mode));
+                    return;
+                }
                 document->SetViewMode(mode);
             }
             ApplyViewMode(mode);
+        }
+
+        static std::u32string RefusedModeMessage(DocumentViewMode mode) {
+            switch (mode) {
+                case DocumentViewMode::kText:
+                    return U"Not opened as text - this kind of file is shown as Image or Hex";
+                case DocumentViewMode::kImage:
+                    return U"Not an image";
+                default:
+                    return U"Not a view mode of this file";
+            }
         }
 
         // Restore path (a document switch): read the now-active document's stored mode and apply it,

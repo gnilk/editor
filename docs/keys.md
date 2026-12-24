@@ -76,6 +76,7 @@ Every binding the shipped keymaps make, per platform. The short guide is [`usage
 | Switch to project (`UISwitchToProject`) | `Opt+P` | `Alt+P` |
 | View mode text (`UIViewModeText`) | `Opt+R` | `Alt+R` |
 | View mode hex (`UIViewModeHex`) | `Opt+H` | `Alt+H` |
+| View mode image (`UIViewModeImage`) | `Opt+I` | `Alt+I` |
 
 Mouse:
 
@@ -175,6 +176,14 @@ No bindings of its own.
 Inherits `default_keymap`.
 
 Files: `Assets/Resources/macOS/hexview_keymap.yml`, `Assets/Resources/Linux/hexview_keymap.yml`
+
+## Image view
+
+No bindings of its own.
+
+Inherits `default_keymap`.
+
+Files: `Assets/Resources/macOS/imageview_keymap.yml`, `Assets/Resources/Linux/imageview_keymap.yml`
 
 ## Commands
 

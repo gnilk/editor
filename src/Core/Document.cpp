@@ -538,6 +538,10 @@ DocumentSession Document::ToSession() const {
 void Document::FromSession(const DocumentSession &session) {
     // Path/buffer identity is owned by the reopen path; here we only restore the per-view editing state.
     documentViewState->FromSession(session);
+    // A stored mode this kind doesn't allow (a .png kept as "text" before images were known) - its kind's own
+    if (!AllowsViewMode(GetViewMode())) {
+        SetViewMode(fileKind.defaultMode);
+    }
     ClampViewStateToText();
 }
 

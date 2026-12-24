@@ -143,6 +143,7 @@ macos:
   terminal_keymap: macOS/terminal_keymap.yml
   modal_keymap: macOS/modal_keymap.yml
   hexview_keymap: macOS/hexview_keymap.yml
+  imageview_keymap: macOS/imageview_keymap.yml
   messages_keymap: macOS/messages_keymap.yml
   openfiles_keymap: macOS/openfiles_keymap.yml
 
@@ -153,6 +154,7 @@ linux:
   terminal_keymap: Linux/terminal_keymap.yml
   modal_keymap: Linux/modal_keymap.yml
   hexview_keymap: Linux/hexview_keymap.yml
+  imageview_keymap: Linux/imageview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
   openfiles_keymap: Linux/openfiles_keymap.yml
 
@@ -165,6 +167,7 @@ windows:
   terminal_keymap: Linux/terminal_keymap.yml
   modal_keymap: Linux/modal_keymap.yml
   hexview_keymap: Linux/hexview_keymap.yml
+  imageview_keymap: Linux/imageview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
   openfiles_keymap: Linux/openfiles_keymap.yml
   # Folders that may hold projects, besides your home folder (a project is a real sub-folder of one). Read from your
@@ -409,6 +412,15 @@ ai_agent:
   # reverse); a variable for the tab's shell picks it, if a version needs one:
   #env:
   #  TERM_PROGRAM: ghostty
+
+# What kind of file a path is, by its extension (docs/image-view.md §2.5): the view it opens in and the view modes it
+# allows. A file no kind lists is text (Text and Hex). Text is never allowed for an image - nothing runs it through the
+# text loader, so a save can't write mangled bytes over it.
+file_kinds:
+  image:
+    extensions: [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga"]
+    view: image
+    allow: [image, hex]
 
 languages:
   # Defines the maximum number of lines we extend a region for the syntax parser

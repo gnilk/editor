@@ -2,6 +2,20 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-24 - image view phase 1, #13 (`feature/image-view`, not merged)
+
+- [ ] Mac SDL3: open a `.png` from the tree - the image fit to the view, centred, sharp; the status line `PNG WxH · size`
+      and the zoom (`NN% (fit)`)
+- [ ] a PNG with transparency: the checkerboard shows through, only under the image
+- [ ] a small image (an icon): drawn 1:1 (`100% (fit)`), not blown up, crisp on Retina
+- [ ] a large photo (JPEG): fits, smooth (scaled down linearly)
+- [ ] resize the window / the splitters: the image refits; nothing drawn outside the editor area
+- [ ] Alt+R on the image: "Not opened as text ..." on the status line; Alt+H / Alt+I switch hex / image
+- [ ] a cut / corrupt `.png`: "Can't show this image: ..." instead of a crash
+- [ ] the minimap and gutter are blank for the image; switching to a text file brings them back
+- [ ] quit and restart with the image open: it opens as the image again
+- [ ] Linux SDL3: the above
+
 ## 2026-12-24 - pixel drawing, #66 (`feature/pixel-drawing`, not merged)
 
 The minimap is the only thing drawn through it so far (its image now goes through the screen's texture cache and is cut

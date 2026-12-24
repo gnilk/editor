@@ -1,0 +1,9 @@
+#
+# Keymap file for the (read-only) image view (docs/image-view.md §4).
+#
+# Nothing to type into: the view-mode switches and the UI keys come from default_keymap. Zoom and pan arrive in
+# phase 2.
+#
+keymap: {
+  inherit: default_keymap
+}

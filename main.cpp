@@ -287,6 +287,7 @@
 #include "Core/Editor/Views/OverviewView.h"
 #include "Core/Editor/Views/EditorView.h"
 #include "Core/Editor/Views/HexView.h"
+#include "Core/Editor/Views/ImageView.h"
 #include "Core/Editor/Views/EditorViewContainer.h"
 #include "Core/UI/Views/RootView.h"
 #include "Core/Editor/Views/PanelHost.h"
@@ -495,15 +496,17 @@ int main(int argc, const char **argv) {
 
     auto editorView = EditorView();
     auto hexView = HexView();
+    auto imageView = ImageView();
     auto editorViewContainer = EditorViewContainer();
 
     hStackViewEditor.AddSubView(&gutterView, kFixed);
     // The editor lives inside a container that takes the single editing slot. The container holds a view per
-    // view mode of the active document - the text EditorView and the read-only HexView - and swaps between them
+    // view mode of the active document - the text EditorView, the read-only HexView and ImageView - and swaps between them
     // on a view-mode action or a document switch (docs/image-view.md §2.5).
     hStackViewEditor.AddSubView(&editorViewContainer, kFill);
     editorViewContainer.SetView(DocumentViewMode::kText, &editorView);
     editorViewContainer.SetView(DocumentViewMode::kHex, &hexView);
+    editorViewContainer.SetView(DocumentViewMode::kImage, &imageView);
 
     // The overview at the editor's right edge (docs/usability-round.md §7): the minimap, where the screen draws pixels.
     // The ruler for a screen that draws cells only is still to come - without pixels there is no overview yet.

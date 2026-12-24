@@ -89,6 +89,7 @@ namespace gedit {
         kActionSwitchToProject,
         kActionViewModeText,            // default: Alt+R  - present the active document as text
         kActionViewModeHex,             // default: Alt+H  - present the active document as a hex projection
+        kActionViewModeImage,           // default: Alt+I  - present the active document as the image it is (image-view §4)
     };
 
     class ActionItem {

@@ -6,6 +6,7 @@
 #define EDITOR_DOCUMENT_H
 
 #include "Core/TextBuffer.h"
+#include "Core/FileKinds.h"
 #include "Core/Graphics/Cursor.h"
 #include "Core/KeyPress.h"
 #include "Core/VerticalNavigationViewModel.h"
@@ -236,6 +237,16 @@ namespace gedit {
             return &documentViewState->lineCursor;
         }
 
+        // The view modes this document's kind allows (FileKinds) - Text and Hex unless its kind says otherwise
+        void SetFileKind(const FileKind &newFileKind) {
+            fileKind = newFileKind;
+        }
+        const FileKind &GetFileKind() const {
+            return fileKind;
+        }
+        bool AllowsViewMode(DocumentViewMode mode) const {
+            return fileKind.Allows(mode);
+        }
         DocumentViewMode GetViewMode() const {
             return documentViewState->viewMode;
         }
@@ -415,6 +426,7 @@ namespace gedit {
         // buffer will share this single EditState while keeping independent DocumentViewState cursors.
         EditState::Ref editState = EditState::Create();
 
+        FileKind fileKind = {};                           // what kind of file - the view modes it allows
         BufferBase::Ref buffer = nullptr;                 // The document owns its buffer
         // 'buffer' as text, set with it - null for another kind. The text editing below uses it, reached only for a
         // text document (OnAction and the reformat entries stop on null)

@@ -114,9 +114,10 @@ keymap: {
     UISwitchToEditor : "UINavigationModifier + 'e'",
     UISwitchToProject : "UINavigationModifier + 'p'",
 
-    # View mode (text / hex projection)
+    # View mode (text / hex projection / image)
     UIViewModeText : "UINavigationModifier + 'r'",
-    UIViewModeHex : "UINavigationModifier + 'h'"
+    UIViewModeHex : "UINavigationModifier + 'h'",
+    UIViewModeImage : "UINavigationModifier + 'i'"
 
   },
   # Clicks that stand for an action (docs/usability-round.md §13): Click, DoubleClick, TripleClick, MiddleClick, with

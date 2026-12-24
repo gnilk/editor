@@ -23,6 +23,7 @@ extern "C" {
     DLL_EXPORT int test_viewcontainer_sync(ITesting *t);
     DLL_EXPORT int test_viewcontainer_focus(ITesting *t);
     DLL_EXPORT int test_viewcontainer_names(ITesting *t);
+    DLL_EXPORT int test_viewcontainer_refused(ITesting *t);
 }
 
 namespace {
@@ -57,11 +58,15 @@ namespace {
         EditorViewContainer container{Rect(Point(0, 0), 40, 10)};
         ViewBase textView;
         ViewBase hexView;
+        ViewBase imageView;
 
-        explicit Container(bool withHex = true) {
+        explicit Container(bool withHex = true, bool withImage = false) {
             container.SetView(DocumentViewMode::kText, &textView);
             if (withHex) {
                 container.SetView(DocumentViewMode::kHex, &hexView);
+            }
+            if (withImage) {
+                container.SetView(DocumentViewMode::kImage, &imageView);
             }
             container.Initialize();
         }
@@ -168,5 +173,36 @@ DLL_EXPORT int test_viewcontainer_names(ITesting *t) {
     TR_ASSERT(t, DocumentViewModeToName(DocumentViewMode::kHex) == "hex");
     TR_ASSERT(t, DocumentViewModeFromName("image-from-a-later-build") == DocumentViewMode::kText);
     TR_ASSERT(t, DocumentViewModeFromName("") == DocumentViewMode::kText);
+    return kTR_Pass;
+}
+
+// A mode the document's kind doesn't allow is refused - the view and the stored mode stay (image-view §2.3): Text on an
+// image, Image on a text file. An image opens in Image; Hex is allowed for both
+DLL_EXPORT int test_viewcontainer_refused(ITesting *t) {
+    {
+        ActiveDocument active("picture.png");
+        TR_ASSERT(t, active.document != nullptr);
+        TR_ASSERT(t, active.document->GetViewMode() == DocumentViewMode::kImage);
+        Container views(true, true);
+        views.container.Initialize();       // the re-init a document switch does - it takes the document's mode
+        TR_ASSERT(t, views.container.ActiveItem() == &views.imageView);
+        TR_ASSERT(t, views.container.OnAction(ModeAction(kAction::kActionViewModeText)));
+        TR_ASSERT(t, views.container.ActiveItem() == &views.imageView);
+        TR_ASSERT(t, active.document->GetViewMode() == DocumentViewMode::kImage);
+        TR_ASSERT(t, !active.document->IsText());
+        TR_ASSERT(t, views.container.OnAction(ModeAction(kAction::kActionViewModeHex)));
+        TR_ASSERT(t, views.container.ActiveItem() == &views.hexView);
+        TR_ASSERT(t, views.container.OnAction(ModeAction(kAction::kActionViewModeImage)));
+        TR_ASSERT(t, views.container.ActiveItem() == &views.imageView);
+    }
+    {
+        ActiveDocument active("notapicture.txt");
+        TR_ASSERT(t, active.document != nullptr);
+        Container views(true, true);
+        TR_ASSERT(t, views.container.ActiveItem() == &views.textView);
+        TR_ASSERT(t, views.container.OnAction(ModeAction(kAction::kActionViewModeImage)));
+        TR_ASSERT(t, views.container.ActiveItem() == &views.textView);
+        TR_ASSERT(t, active.document->GetViewMode() == DocumentViewMode::kText);
+    }
     return kTR_Pass;
 }

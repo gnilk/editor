@@ -11,12 +11,14 @@
 //#include <map>
 
 #include <atomic>
+#include <memory>
 #include <SDL3/SDL.h>
 
 #include "Core/UI/Graphics/ScreenBase.h"
 #include "Core/MouseEvent.h"
 #include "Core/UI/Graphics/WindowBase.h"
 #include "Core/Rect.h"
+#include "SDLTextureCache.h"
 #include "logger.h"
 namespace gedit::SDL3 {
     class SDLScreen : public ScreenBase {
@@ -88,6 +90,8 @@ namespace gedit::SDL3 {
         float wheelRemainder = 0;
         std::atomic<bool> isWakePending = false;
         SDL_Renderer* renderer = nullptr;
+        // The images' textures, every window's draw context's (hitlist #66) - cleared before SDL goes
+        std::unique_ptr<SDLTextureCache> textureCache;
         SDL_Texture* screenAsTexture = nullptr;
         SDL_Surface* screenAsSurface = nullptr;
 

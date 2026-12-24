@@ -2,6 +2,16 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-24 - pixel drawing, #66 (`feature/pixel-drawing`, not merged)
+
+The minimap is the only thing drawn through it so far (its image now goes through the screen's texture cache and is cut
+at its view's edges); the other primitives have no user until the image view (#13).
+
+- [ ] Mac SDL3: the minimap looks as before - text, change marks, the box; follows edits and scrolling
+- [ ] the window resized several times: the minimap redrawn each time, nothing drawn outside its column
+- [ ] the window moved between a Retina and a 1x display (if at hand): the minimap sharp on both
+- [ ] Linux SDL3: the above
+
 ## 2026-12-23 - the wheel in a full-screen app with `mouse_to_app: no` (on dev)
 
 - [x] the `ai_agent:` tab (`mouse_to_app: no`), Claude Code running: the wheel scrolls its conversation; a plain drag

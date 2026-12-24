@@ -3,7 +3,7 @@
 // small, the change marks, the search hits and the active line in a strip at its left edge, and a translucent box
 // over the part the editor shows. A click centres the view there, a drag moves it.
 //
-// Pixels: drawn only where the screen draws them (ScreenBase::CellSizeInPixels). The ruler, in cells, for the screens
+// Pixels: drawn only where the draw context draws them (DrawContext::PixelExtent). The ruler, in cells, for the screens
 // that don't is §7 step 3.
 //
 // Three layers, each rebuilt only when it changed: the text (Minimap::Render - on a buffer revision, a pause between
@@ -50,7 +50,7 @@ namespace gedit {
             bool operator==(const FrameKey &other) const = default;
         };
 
-        bool UpdateGeometry();
+        bool UpdateGeometry(const DrawContext &dc);
         void UpdateText(const Document::Ref &document);
         void ComposeFrame(const Document::Ref &document);
         void DrawMarks(const std::vector<uint8_t> &marks);

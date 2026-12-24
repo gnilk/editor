@@ -8,6 +8,18 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## Pixel drawing in DrawContext (2026-12-24) ✅
+
+**Hitlist #66** (`image-view.md` §3). The primitives the image, diff and graph views draw with, SDL3 only. **Load-bearing
+decisions:** units are the screen's pixels from the context's top left (Retina 1:1 stays 1:1), and `PixelExtent()` being
+empty is how a view knows it is on a cell backend; colour is each call's, not the fg/bg state; lines are quads
+(`SDL_RenderLine` is a logical pixel - two screen pixels on Retina); polygons convex only. Textures: one `TextureCache`
+per renderer, keyed by a new `PixelImage::Id` - the old per-context cache keyed on the address could show a freed
+image's pixels, and was re-uploaded on every relayout (a context is made again). No release call: LRU over a byte
+budget plus an idle time, so no view reaches the backend. The cache rules are tested over a fake backend (`pixels`).
+
+---
+
 ## Java: highlighting and build messages (2026-12-21) ✅
 
 **Hitlist #102** (`support-languages.md` §7 step 4, `build-messages.md` §9). **Load-bearing decisions:** nothing new in the

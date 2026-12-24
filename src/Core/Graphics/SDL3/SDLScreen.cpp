@@ -161,6 +161,7 @@ bool SDLScreen::Open() {
     }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderVSync(renderer, 1);
+    textureCache = CreateTextureCache(renderer);
 
     // Report the geometry actually realised, so a window that is never moved/resized still persists its
     // position/size.
@@ -306,6 +307,7 @@ void SDLScreen::ComputeScalingFactors() {
         font->SetCellWidth((float)widthPixels / (float)cols);
     }
     SDLTranslate::fac_y_to_rc = (float)rows / (float)heightPixels;
+    SDLTranslate::density = density;
 
     logger->Debug("Scaling factors = (%f,%f)", SDLTranslate::fac_x_to_rc, SDLTranslate::fac_y_to_rc);
 
@@ -413,6 +415,7 @@ void SDLScreen::Close() {
     SDL_StopTextInput(window);
     FreePointerShapes();
     SDLFontManager::Instance().SetActiveFont(nullptr);
+    textureCache.reset();
     SDL_Quit();
 }
 
@@ -428,6 +431,9 @@ void SDLScreen::Update() {
     SDL_SetRenderTarget(renderer, nullptr);
     SDLCursor::Instance().Draw();
     SDL_RenderPresent(renderer);
+    if (textureCache != nullptr) {
+        textureCache->Trim(TextureCacheNow());
+    }
     // SDL3: SDL_RenderReadPixels signature changed (returns SDL_Surface*, no pixel buffer args).
     // The Linux-only readback used in SDL2 is omitted here; add back if needed with the new API.
 }
@@ -465,6 +471,7 @@ void SDLScreen::EndRefreshCycle() {
 WindowBase *SDLScreen::CreateWindow(const gedit::Rect &rect, WindowBase::kWinFlags flags, WindowBase::kWinDecoration decoFlags) {
     auto win = new SDLWindow(rect);
     win->renderer = renderer;
+    win->textureCache = textureCache.get();
     win->Initialize(flags, decoFlags);
     return win;
 }

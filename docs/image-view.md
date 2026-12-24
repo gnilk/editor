@@ -194,7 +194,23 @@ the renderer for its kind of content.
   - zoomed in (>= 1:1): nearest, so pixel art stays crisp;
   - zoomed out: linear.
 - **A transparent image** is drawn over a checkerboard of two theme colours, so alpha is visible.
-- **Both backends together** (SDL2 `SDL_RenderCopyF` / SDL3 `SDL_RenderTexture`), per CLAUDE.md.
+- ~~Both backends together~~ - SDL3 only: SDL2 was deprecated after this was written (#87).
+
+**Built 2026-12-24 (hitlist #66):**
+- **Units:** the screen's pixels, floats, from the draw context's top left (`Pixels.h`), so 1:1 is one image pixel on one
+  screen pixel on a Retina display as well. `DrawContext::PixelExtent()` is the view's size in them - empty on a cell
+  backend, which is how a view knows to draw its fallback (the minimap asks it instead of the screen).
+- **`DrawImagePixels(image, src, dst, kPixelScale)`** - the scale mode is the caller's (§3's rule lives in the view);
+  `DrawImage(cellRect, image)` is the whole image over cells through it.
+- **The cache** is `TextureCache` (`src/Core/UI/Graphics/`), one per renderer, owned by `SDLScreen`: keyed by
+  `PixelImage::Id` (a copy gets a new one), not the address - a new image where a freed one was showed the old pixels.
+  Least recently drawn go over `sdl.image_cache_mb` (256), and any not drawn for `sdl.image_cache_idle_s` (30) - so
+  nothing has to tell it a document closed.
+- **Also there for the diff and graph views:** `FillRectPixels`, `DrawLinePixels` (a quad, any width),
+  `FillConvexPolygonPixels` (a fan - concave comes out wrong), `DrawTextPixels` / `MeasureTextPixels` (the active font, a
+  cell per character). All cut at the context's edges (`SDL_SetRenderClipRect`, edges rounded to the nearest logical
+  pixel so neighbours meet).
+- The checkerboard under a transparent image is the image view's (#13), not the context's.
 
 ## 4. ImageView and its keys
 

@@ -13,6 +13,7 @@
 #include "Core/TextAttributes.h"
 #include "Core/ColorRGBA.h"
 #include "Core/UI/Graphics/PixelImage.h"
+#include "Core/UI/Graphics/Pixels.h"
 
 namespace gedit {
 
@@ -114,6 +115,28 @@ namespace gedit {
         // stretched to fit - built at ScreenBase::CellSizeInPixels it fits one pixel to one. A backend that can't draw
         // pixels leaves it out; the view asks the screen first.
         virtual void DrawImage(const Rect &cellRect, const PixelImage &image) const {}
+
+        // Pixel drawing (hitlist #66): in the screen's own pixels (Pixels.h), relative to this context's top left, cut at
+        // its edges. A cell backend draws none of it - its PixelExtent is empty, and a view asks that first and draws
+        // its character fallback instead. The colour is the call's; the fg/bg colours are left as they are.
+        //
+        // This context's size in the screen's pixels; empty when it draws cells only
+        virtual PixelSize PixelExtent() const {
+            return {};
+        }
+        virtual void FillRectPixels(const PixelRect &pixelRect, const ColorRGBA &colour) const {}
+        // 'width' pixels wide, centred on the line from a to b
+        virtual void DrawLinePixels(const PixelPoint &a, const PixelPoint &b, const ColorRGBA &colour, float width = 1.0f) const {}
+        // A convex polygon (a fan from the first corner - a concave one comes out wrong); under 3 corners is nothing
+        virtual void FillConvexPolygonPixels(const std::vector<PixelPoint> &corners, const ColorRGBA &colour) const {}
+        // The text's cells' top left at 'topLeft', in the active font, no background
+        virtual void DrawTextPixels(const PixelPoint &topLeft, const std::u32string &str, const ColorRGBA &colour) const {}
+        // What DrawTextPixels covers for 'str' (a cell per character); empty when the context draws cells only
+        virtual PixelSize MeasureTextPixels(const std::u32string &str) const {
+            return {};
+        }
+        // The part 'src' of the image (its pixels) over 'dst' - zoom and pan are a src/dst pair
+        virtual void DrawImagePixels(const PixelImage &image, const PixelRect &src, const PixelRect &dst, kPixelScale scaleMode) const {}
 
         __inline void SetBGColor(const ColorRGBA &newBackgroundColor) {
             const_cast<DrawContext *>(this)->bgColor = newBackgroundColor;

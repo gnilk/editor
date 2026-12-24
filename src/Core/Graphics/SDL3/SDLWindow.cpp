@@ -82,7 +82,7 @@ void SDLWindow::CreateSDLBackBuffer() {
     if (drawContext) {
         delete drawContext;
     }
-    drawContext = new SDLDrawContext(renderer, windowBackBuffer, windowRect);
+    drawContext = new SDLDrawContext(renderer, windowBackBuffer, windowRect, textureCache);
 
     // Now the client window
     if (clientBackBuffer != nullptr) {
@@ -102,7 +102,7 @@ void SDLWindow::CreateSDLBackBuffer() {
     if (clientContext != nullptr) {
         delete clientContext;
     }
-    clientContext = new SDLDrawContext(renderer, clientBackBuffer, clientRect);
+    clientContext = new SDLDrawContext(renderer, clientBackBuffer, clientRect, textureCache);
 }
 
 DrawContext &SDLWindow::GetContentDC() {

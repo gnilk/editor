@@ -1,12 +1,14 @@
 //
 // PixelImage - pixels for DrawContext::DrawImage (docs/usability-round.md §7): RGBA bytes, row after row, top first.
 // Plain data - whoever builds it knows nothing of the backend, the backend nothing of what it shows. 'revision' changes
-// when the pixels do, so a backend keeping them in a texture uploads them only then.
+// when the pixels do, so a backend keeping them in a texture uploads them only then. 'Id' is the image's own, never
+// another's (a copy gets a new one) - what the backend keys its texture on (TextureCache), not the address.
 //
 #ifndef GEDIT_PIXELIMAGE_H
 #define GEDIT_PIXELIMAGE_H
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -24,8 +26,23 @@ namespace gedit {
         static constexpr int kBytesPerPixel = 4;
 
     public:
-        PixelImage() = default;
+        PixelImage() : id(NextId()) {
+        }
         virtual ~PixelImage() = default;
+        // A copy is another image: same pixels, its own id
+        PixelImage(const PixelImage &other) :
+            width(other.width), height(other.height), rgba(other.rgba), revision(other.revision), id(NextId()) {
+        }
+        PixelImage &operator=(const PixelImage &other) {
+            if (this != &other) {
+                width = other.width;
+                height = other.height;
+                rgba = other.rgba;
+                revision = other.revision;
+                id = NextId();
+            }
+            return *this;
+        }
 
         static Ref Create() {
             return std::make_shared<PixelImage>();
@@ -126,12 +143,22 @@ namespace gedit {
         void Touch() {
             revision++;
         }
+        uint64_t Id() const {
+            return id;
+        }
+
+    private:
+        static uint64_t NextId() {
+            static std::atomic<uint64_t> lastId = 0;
+            return ++lastId;
+        }
 
     private:
         int width = 0;
         int height = 0;
         std::vector<uint8_t> rgba;
         uint64_t revision = 0;
+        uint64_t id = 0;
     };
 
 }

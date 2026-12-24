@@ -184,6 +184,10 @@ sdl:
   text_underline_margin: 16
   # this increases the spacing between lines - it is added to the baseline of the font
   line_margin: 4
+  # The textures of drawn images (the minimap, image views) are kept between frames: at most this many MB (the least
+  # recently drawn go first), and one not drawn for this many seconds goes
+  image_cache_mb: 256
+  image_cache_idle_s: 30
   # Fonts that draw what the theme's font has no glyph for (CJK, box drawing, symbols), tried in order. A file that
   # isn't there is skipped, so the list holds both platforms' paths. Colour emoji fonts can't be used (no outlines).
   font_fallback:

@@ -66,9 +66,14 @@ namespace gedit::SDL3 {
         static float RowToYPos(int row) {
             return row / fac_y_to_rc;
         }
+        // Screen pixels per logical pixel - the pixel drawing's units (DrawContext, Pixels.h) are screen pixels
+        static float PixelDensity() {
+            return density;
+        }
     protected:
         static float fac_x_to_rc;
         static float fac_y_to_rc;
+        static float density;
     };
 }
 

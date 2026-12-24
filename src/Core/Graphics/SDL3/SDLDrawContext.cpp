@@ -2,6 +2,8 @@
 // Created by gnilk on 29.03.23.
 //
 
+#include <cmath>
+
 #include "SDLDrawContext.h"
 #include "Core/ColorRGBA.h"
 #include "Core/Config/Config.h"
@@ -13,12 +15,6 @@
 
 using namespace gedit;
 using namespace gedit::SDL3;
-
-SDLDrawContext::~SDLDrawContext() {
-    if (imageTexture != nullptr) {
-        SDL_DestroyTexture(imageTexture);
-    }
-}
 
 //
 // Consider having a special function to clear the area
@@ -302,33 +298,143 @@ void SDLDrawContext::DrawStringWithAttributesAt(int x, int y, kTextAttributes at
     }
 }
 
-// The image's own texture, kept between frames: a minimap changes far less often than it is drawn (keep in step with
+// The whole image over the cells - the cell form of DrawImagePixels (the minimap; keep in step with
 // SDL2/SDLDrawContext.cpp)
 void SDLDrawContext::DrawImage(const Rect &cellRect, const PixelImage &image) const {
     if (image.IsEmpty() || (cellRect.Width() <= 0) || (cellRect.Height() <= 0)) {
         return;
     }
-    if ((imageTexture == nullptr) || (imageTextureWidth != image.Width()) || (imageTextureHeight != image.Height())) {
-        if (imageTexture != nullptr) {
-            SDL_DestroyTexture(imageTexture);
-        }
-        imageTexture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, image.Width(), image.Height());
-        if (imageTexture == nullptr) {
-            return;
-        }
-        SDL_SetTextureBlendMode(imageTexture, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(imageTexture, SDL_SCALEMODE_NEAREST);
-        imageTextureWidth = image.Width();
-        imageTextureHeight = image.Height();
-        imageSource = nullptr;
+    auto density = SDLTranslate::PixelDensity();
+    PixelRect src = {0.0f, 0.0f, (float)image.Width(), (float)image.Height()};
+    PixelRect dst = {SDLTranslate::ColToXPos(cellRect.TopLeft().x) * density, SDLTranslate::RowToYPos(cellRect.TopLeft().y) * density,
+                     SDLTranslate::ColToXPos(cellRect.Width()) * density, SDLTranslate::RowToYPos(cellRect.Height()) * density};
+    DrawImagePixels(image, src, dst, kPixelScale::kNearest);
+}
+
+//
+// Pixel drawing (hitlist #66). The caller's units are screen pixels from this context's top left; the renderer works
+// in logical pixels (its scale is the density), so each call divides - one screen pixel stays one.
+//
+PixelSize SDLDrawContext::PixelExtent() const {
+    if (renderer == nullptr) {
+        return {};
     }
-    if ((imageSource != &image) || (imageRevision != image.Revision())) {
-        SDL_UpdateTexture(imageTexture, nullptr, image.Data(), image.Pitch());
-        imageSource = &image;
-        imageRevision = image.Revision();
+    auto density = SDLTranslate::PixelDensity();
+    return {SDLTranslate::ColToXPos(rect.Width()) * density, SDLTranslate::RowToYPos(rect.Height()) * density};
+}
+
+void SDLDrawContext::FillRectPixels(const PixelRect &pixelRect, const ColorRGBA &colour) const {
+    if ((renderer == nullptr) || pixelRect.IsEmpty()) {
+        return;
     }
     SDL_SetRenderTarget(renderer, renderTarget);
-    auto [px, py] = CoordsToScreen((float)cellRect.TopLeft().x, (float)cellRect.TopLeft().y);
-    SDL_FRect dst = {px, py, SDLTranslate::ColToXPos(cellRect.Width()), SDLTranslate::RowToYPos(cellRect.Height())};
-    SDL_RenderTexture(renderer, imageTexture, nullptr, &dst);
+    ClipToContext clip(*this);
+    SDLColor(colour).Use(renderer);
+    auto fillRect = PixelsToLogical(pixelRect);
+    SDL_RenderFillRect(renderer, &fillRect);
+}
+
+// A quad, not SDL_RenderLine: that one is a logical pixel wide - two screen pixels on a Retina display
+void SDLDrawContext::DrawLinePixels(const PixelPoint &a, const PixelPoint &b, const ColorRGBA &colour, float width) const {
+    if ((renderer == nullptr) || (width <= 0.0f)) {
+        return;
+    }
+    auto quad = LineQuad(a, b, width);
+    static const std::vector<int> quadIndices = ConvexFanIndices(4);
+    FillTriangles(quad.data(), quad.size(), quadIndices, colour);
+}
+
+void SDLDrawContext::FillConvexPolygonPixels(const std::vector<PixelPoint> &corners, const ColorRGBA &colour) const {
+    if ((renderer == nullptr) || (corners.size() < 3)) {
+        return;
+    }
+    FillTriangles(corners.data(), corners.size(), ConvexFanIndices(corners.size()), colour);
+}
+
+void SDLDrawContext::FillTriangles(const PixelPoint *corners, size_t count, const std::vector<int> &indices, const ColorRGBA &colour) const {
+    if (indices.empty()) {
+        return;
+    }
+    SDL_FColor vertexColour = {colour.R(), colour.G(), colour.B(), colour.A()};
+    std::vector<SDL_Vertex> vertices(count);
+    for (size_t i = 0; i < count; i++) {
+        vertices[i].position = PixelsToLogical(corners[i]);
+        vertices[i].color = vertexColour;
+        vertices[i].tex_coord = {0.0f, 0.0f};
+    }
+    SDL_SetRenderTarget(renderer, renderTarget);
+    ClipToContext clip(*this);
+    SDL_RenderGeometry(renderer, nullptr, vertices.data(), (int)vertices.size(), indices.data(), (int)indices.size());
+}
+
+// The glyphs land on whole screen pixels (SDLFont::GlyphDestination), wherever the pen is
+void SDLDrawContext::DrawTextPixels(const PixelPoint &topLeft, const std::u32string &str, const ColorRGBA &colour) const {
+    auto font = SDLFontManager::Instance().GetActiveFont();
+    if ((renderer == nullptr) || (font == nullptr) || str.empty()) {
+        return;
+    }
+    SDL_SetRenderTarget(renderer, renderTarget);
+    ClipToContext clip(*this);
+    SDLColor(colour).Use(renderer);
+    auto pen = PixelsToLogical(topLeft);
+    font->RenderText(pen.x, pen.y + font->Baseline(), str);
+}
+
+// A cell per character, as the text steps (SDLFont::SetCellWidth)
+PixelSize SDLDrawContext::MeasureTextPixels(const std::u32string &str) const {
+    if (renderer == nullptr) {
+        return {};
+    }
+    auto density = SDLTranslate::PixelDensity();
+    return {SDLTranslate::ColToXPos((int)str.length()) * density, SDLTranslate::RowToYPos(1) * density};
+}
+
+// The image's texture from the screen's cache - uploaded only when it is new or changed
+void SDLDrawContext::DrawImagePixels(const PixelImage &image, const PixelRect &src, const PixelRect &dst, kPixelScale scaleMode) const {
+    if ((renderer == nullptr) || (textureCache == nullptr) || image.IsEmpty() || src.IsEmpty() || dst.IsEmpty()) {
+        return;
+    }
+    auto texture = textureCache->Get(image, TextureCacheNow());
+    if (texture == nullptr) {
+        return;
+    }
+    SDL_SetTextureScaleMode(texture, (scaleMode == kPixelScale::kLinear) ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    SDL_SetRenderTarget(renderer, renderTarget);
+    ClipToContext clip(*this);
+    SDL_FRect srcRect = {src.x, src.y, src.width, src.height};
+    auto dstRect = PixelsToLogical(dst);
+    SDL_RenderTexture(renderer, texture, &srcRect, &dstRect);
+}
+
+SDL_FPoint SDLDrawContext::PixelsToLogical(const PixelPoint &point) const {
+    auto [originX, originY] = CoordsToScreen(0, 0);
+    auto density = SDLTranslate::PixelDensity();
+    return {originX + point.x / density, originY + point.y / density};
+}
+
+SDL_FRect SDLDrawContext::PixelsToLogical(const PixelRect &pixelRect) const {
+    auto topLeft = PixelsToLogical(PixelPoint{pixelRect.x, pixelRect.y});
+    auto density = SDLTranslate::PixelDensity();
+    return {topLeft.x, topLeft.y, pixelRect.width / density, pixelRect.height / density};
+}
+
+// The clip is in whole logical pixels; a context's edges are rounded to the nearest, so two side by side meet on the
+// same pixel - no gap, no overlap
+SDLDrawContext::ClipToContext::ClipToContext(const SDLDrawContext &context) : renderer(context.renderer) {
+    wasClipped = SDL_RenderClipEnabled(renderer);
+    if (wasClipped) {
+        SDL_GetRenderClipRect(renderer, &previous);
+    }
+    auto [left, top] = context.CoordsToScreen(0, 0);
+    auto [right, bottom] = context.CoordsToScreen((float)context.rect.Width(), (float)context.rect.Height());
+    SDL_Rect clipRect;
+    clipRect.x = (int)std::lround(left);
+    clipRect.y = (int)std::lround(top);
+    clipRect.w = (int)std::lround(right) - clipRect.x;
+    clipRect.h = (int)std::lround(bottom) - clipRect.y;
+    SDL_SetRenderClipRect(renderer, &clipRect);
+}
+
+SDLDrawContext::ClipToContext::~ClipToContext() {
+    SDL_SetRenderClipRect(renderer, wasClipped ? &previous : nullptr);
 }

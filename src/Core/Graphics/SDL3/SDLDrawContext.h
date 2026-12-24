@@ -10,6 +10,7 @@
 #include "Core/UI/Graphics/DrawContext.h"
 #include "Core/ColorRGBA.h"
 #include "SDLColor.h"
+#include "SDLTextureCache.h"
 #include "SDLWindow.h"
 
 namespace gedit::SDL3 {
@@ -17,12 +18,14 @@ namespace gedit::SDL3 {
         friend SDLWindow;
     public:
         SDLDrawContext() = default;
-        explicit SDLDrawContext(SDL_Renderer *sdlRenderer, SDL_Texture *sdlRenderTarget, Rect clientRect) :
+        // 'useTextureCache' is the screen's (null: no images are drawn)
+        explicit SDLDrawContext(SDL_Renderer *sdlRenderer, SDL_Texture *sdlRenderTarget, Rect clientRect, SDLTextureCache *useTextureCache = nullptr) :
         DrawContext((NativeWindow)sdlRenderTarget, clientRect),        // Pass this down as the window - sometimes this pointer is checked for validity
             renderer(sdlRenderer),
-            renderTarget(sdlRenderTarget) {
+            renderTarget(sdlRenderTarget),
+            textureCache(useTextureCache) {
         }
-        virtual ~SDLDrawContext();
+        virtual ~SDLDrawContext() = default;
 
         void Clear() const override;
         void Scroll(int nRows) const override;
@@ -40,6 +43,14 @@ namespace gedit::SDL3 {
         void DrawStringAt(int x, int y, const std::u32string &str) const override;
         void DrawStringWithAttributesAt(int x, int y, kTextAttributes attrib, const std::u32string &str) const override;
         void DrawImage(const Rect &cellRect, const PixelImage &image) const override;
+
+        PixelSize PixelExtent() const override;
+        void FillRectPixels(const PixelRect &pixelRect, const ColorRGBA &colour) const override;
+        void DrawLinePixels(const PixelPoint &a, const PixelPoint &b, const ColorRGBA &colour, float width = 1.0f) const override;
+        void FillConvexPolygonPixels(const std::vector<PixelPoint> &corners, const ColorRGBA &colour) const override;
+        void DrawTextPixels(const PixelPoint &topLeft, const std::u32string &str, const ColorRGBA &colour) const override;
+        PixelSize MeasureTextPixels(const std::u32string &str) const override;
+        void DrawImagePixels(const PixelImage &image, const PixelRect &src, const PixelRect &dst, kPixelScale scaleMode) const override;
     protected:
         void SetRenderColor() const;
         void SetRenderColor(kTextAttributes attrib) const;
@@ -58,15 +69,26 @@ namespace gedit::SDL3 {
         // Clips a run of 'width' cells starting at column 'x' to the context's width; false when nothing is left
         bool ClipX(int &x, int &width) const;
 
+        // Pixel drawing: this context's screen pixels to the renderer's logical ones (the render scale maps them back)
+        SDL_FPoint PixelsToLogical(const PixelPoint &point) const;
+        SDL_FRect PixelsToLogical(const PixelRect &pixelRect) const;
+        // Triangles of 'corners' (screen pixels, this context's) in one colour
+        void FillTriangles(const PixelPoint *corners, size_t count, const std::vector<int> &indices, const ColorRGBA &colour) const;
+        // The renderer cut at this context's edges while it lives, the clip before put back after
+        class ClipToContext {
+        public:
+            explicit ClipToContext(const SDLDrawContext &context);
+            ~ClipToContext();
+        private:
+            SDL_Renderer *renderer = nullptr;
+            bool wasClipped = false;
+            SDL_Rect previous = {};
+        };
+
     private:
         SDL_Renderer *renderer;
         SDL_Texture *renderTarget;
-        // The texture DrawImage keeps the last image in - uploaded again when the image or its revision changes
-        mutable SDL_Texture *imageTexture = nullptr;
-        mutable const PixelImage *imageSource = nullptr;
-        mutable uint64_t imageRevision = 0;
-        mutable int imageTextureWidth = 0;
-        mutable int imageTextureHeight = 0;
+        SDLTextureCache *textureCache = nullptr;
     };
 }
 

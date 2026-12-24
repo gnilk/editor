@@ -57,7 +57,7 @@ void OverviewView::DrawViewContents() {
     if ((document == nullptr) || (document->GetViewMode() != DocumentViewMode::kText)) {
         return;
     }
-    if (!UpdateGeometry()) {
+    if (!UpdateGeometry(dc)) {
         return;
     }
     auto maxPixelsPerLine = Config::Instance()["minimap"].GetInt("max_pixels_per_line", 2);
@@ -69,17 +69,18 @@ void OverviewView::DrawViewContents() {
     dc.DrawImage(Rect(Point(0, 0), viewRect.Width(), viewRect.Height()), frameImage);
 }
 
-// The column's size in the screen's pixels; false when the screen draws cells only
-bool OverviewView::UpdateGeometry() {
+// The column's size in the screen's pixels; false when the context draws cells only
+bool OverviewView::UpdateGeometry(const DrawContext &dc) {
     auto screen = RuntimeConfig::Instance().GetScreen();
-    float cellWidth = 0;
-    if (!screen->CellSizeInPixels(cellWidth, cellHeight) || (viewRect.Width() <= 0) || (viewRect.Height() <= 0)) {
+    auto extent = dc.PixelExtent();
+    if (extent.IsEmpty() || (viewRect.Width() <= 0) || (viewRect.Height() <= 0)) {
         imageWidth = 0;
         imageHeight = 0;
         return false;
     }
-    imageWidth = (int)std::lround((float)viewRect.Width() * cellWidth);
-    imageHeight = (int)std::lround((float)viewRect.Height() * cellHeight);
+    cellHeight = extent.height / (float)viewRect.Height();
+    imageWidth = (int)std::lround(extent.width);
+    imageHeight = (int)std::lround(extent.height);
     // A character a logical pixel wide
     pixelsPerChar = std::max(1, (int)std::lround(screen->PixelDensity()));
     stripWidth = kStripWidth * pixelsPerChar;

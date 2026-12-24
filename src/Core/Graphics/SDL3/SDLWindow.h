@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include "SDLScreen.h"
+#include "SDLTextureCache.h"
 #include "Core/UI/Graphics/WindowBase.h"
 #include "Core/Rect.h"
 #include "Core/Graphics/Cursor.h"
@@ -42,6 +43,7 @@ namespace gedit::SDL3 {
     protected:
         // Assigned by SDLScreen when window is created...
         SDL_Renderer *renderer = nullptr;
+        SDLTextureCache *textureCache = nullptr;
     private:
         Cursor cursor;
         DrawContext *clientContext = nullptr;

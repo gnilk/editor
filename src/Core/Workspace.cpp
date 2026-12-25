@@ -594,7 +594,12 @@ Document::Ref Workspace::EnsureDocumentForNode(Node::Ref node) {
     auto fileKind = FileKinds::FromEditorConfig().ForPath(node->GetNodePath());
     BufferBase::Ref buffer = nullptr;
     if (fileKind.bufferKind == BufferBase::kBufferKind::kImage) {
-        buffer = ImageBuffer::Create();
+        auto imageConfig = Config::Instance()["image"];
+        ImageBuffer::Limits limits;
+        limits.maxSide = imageConfig.GetInt("max_side", limits.maxSide);
+        limits.maxDecodedBytes = (uint64_t)imageConfig.GetInt("max_decoded_mb", 256) * 1024 * 1024;
+        limits.maxLoadBytes = (uint64_t)imageConfig.GetInt("max_load_mb", 1024) * 1024 * 1024;
+        buffer = ImageBuffer::Create(limits);
     } else {
         auto textBuffer = TextBuffer::CreateFileReferenceBuffer();
         textBuffer->SetLanguage(Editor::Instance().GetLanguageForFile(node->GetNodePath()));

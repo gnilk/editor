@@ -2,6 +2,14 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-25 - image view phase 3, #13 (`feature/image-view`, not merged)
+
+- [x] a 17712x12000 JPEG (`img8.jpg` blown up with `sips -z 12000 17712`; the user keeps one in their test folder): status `JPEG 17712x12000 · 24 MB · shown at 1/4`, drawn (not just the
+      checkerboard), zoom / pan as any other; `R` (1:1) shows it blocky - the copy is a quarter
+- [ ] an open image rewritten on disk (copy another image over it): the new one shows within a moment, zoom kept; a
+      different size refits / clamps
+- [ ] `image: { max_load_mb: 100 }` in the user config, then that big JPEG: "Can't show this image: too large ..."
+
 ## 2026-12-25 - image view phase 2: zoom and pan, #13 (`feature/image-view`, not merged)
 
 - [x] Mac SDL3, a large photo: `E` / `Q` zoom in / out around the view's centre, the status line `200%` ...; `F` fits

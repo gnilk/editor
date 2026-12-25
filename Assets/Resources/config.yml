@@ -413,6 +413,14 @@ ai_agent:
   #env:
   #  TERM_PROGRAM: ghostty
 
+# The image view (docs/image-view.md §5): an image larger than this is shown as a copy halved until it fits - the
+# status line says 'shown at 1/N'; zoom and pan stay in the file's pixels. One whose full decode is over max_load_mb
+# isn't shown (Hex still is).
+image:
+  max_side: 8192
+  max_decoded_mb: 256
+  max_load_mb: 1024
+
 # What kind of file a path is, by its extension (docs/image-view.md §2.5): the view it opens in and the view modes it
 # allows. A file no kind lists is text (Text and Hex). Text is never allowed for an image - nothing runs it through the
 # text loader, so a save can't write mangled bytes over it.

@@ -201,8 +201,7 @@ ImageView::Extents ImageView::CurrentExtents() {
     if ((window == nullptr) || (imageBuffer == nullptr) || !imageBuffer->IsDecoded()) {
         return extents;
     }
-    auto &image = imageBuffer->Image();
-    extents.image = {(float)image.Width(), (float)image.Height()};
+    extents.image = {(float)imageBuffer->OriginalWidth(), (float)imageBuffer->OriginalHeight()};
     extents.view = window->GetContentDC().PixelExtent();
     return extents;
 }
@@ -260,10 +259,11 @@ void ImageView::DrawViewContents() {
     DrawPixels(dc, *imageBuffer);
 }
 
-// The checkerboard under the image's own rect, then the image
+// The checkerboard under the image's own rect, then the image. Placed in the file's pixels; a copy halved to fit the
+// size cap is 1 / Reduction() of them, so its part of the image is that much smaller
 void ImageView::DrawPixels(const DrawContext &dc, const ImageBuffer &imageBuffer) {
     auto &image = imageBuffer.Image();
-    PixelSize imageSize = {(float)image.Width(), (float)image.Height()};
+    PixelSize imageSize = {(float)imageBuffer.OriginalWidth(), (float)imageBuffer.OriginalHeight()};
     auto placement = ImageViewport::Place(imageSize, dc.PixelExtent(), zoom, centre);
     if (placement.dst.IsEmpty()) {
         return;
@@ -284,7 +284,10 @@ void ImageView::DrawPixels(const DrawContext &dc, const ImageBuffer &imageBuffer
     // The last row / column of squares is cut at the image's edge
     PixelRect checkerSrc = {0.0f, 0.0f, placement.dst.width / (float)kCheckerSize, placement.dst.height / (float)kCheckerSize};
     dc.DrawImagePixels(checker, checkerSrc, placement.dst, kPixelScale::kNearest);
-    dc.DrawImagePixels(image, placement.src, placement.dst, placement.scaleMode);
+    auto copyScale = 1.0f / (float)imageBuffer.Reduction();
+    PixelRect copySrc = {placement.src.x * copyScale, placement.src.y * copyScale, placement.src.width * copyScale,
+                         placement.src.height * copyScale};
+    dc.DrawImagePixels(image, copySrc, placement.dst, placement.scaleMode);
 }
 
 void ImageView::DrawCells(const DrawContext &dc, const std::vector<std::u32string> &lines) {
@@ -319,9 +322,11 @@ std::u32string ImageView::Describe(const ImageBuffer &imageBuffer) {
     } else {
         snprintf(size, sizeof(size), "%llu bytes", (unsigned long long)bytes);
     }
-    auto &image = imageBuffer.Image();
-    if (imageBuffer.IsDecoded()) {
-        snprintf(buf, sizeof(buf), "%s %dx%d \xc2\xb7 %s", format.c_str(), image.Width(), image.Height(), size);
+    if (imageBuffer.IsDecoded() && (imageBuffer.Reduction() > 1)) {
+        snprintf(buf, sizeof(buf), "%s %dx%d \xc2\xb7 %s \xc2\xb7 shown at 1/%d", format.c_str(), imageBuffer.OriginalWidth(),
+                 imageBuffer.OriginalHeight(), size, imageBuffer.Reduction());
+    } else if (imageBuffer.IsDecoded()) {
+        snprintf(buf, sizeof(buf), "%s %dx%d \xc2\xb7 %s", format.c_str(), imageBuffer.OriginalWidth(), imageBuffer.OriginalHeight(), size);
     } else {
         snprintf(buf, sizeof(buf), "%s \xc2\xb7 %s", format.c_str(), size);
     }

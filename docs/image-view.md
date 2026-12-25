@@ -1,6 +1,6 @@
 # Image view - quick-view of images in the SDL editor
 
-Status: **phases 0-2 built** (phases 0-1 2026-12-24, phase 2 2026-12-25, `feature/image-view`); phase 3 to come. Planned 2026-11-11.
+Status: **phases 0-3 built** (phases 0-1 2026-12-24, phases 2-3 2026-12-25, `feature/image-view`); SVG and the rest of 'Later' to come. Planned 2026-11-11.
 
 Projects carry graphical resources (icons, screenshots, sprites). Opening a `.png` today shows it as text: mangled bytes,
 and lossy (open bug #15 - the text loader is not byte-faithful). The goal is to open an image and see it, with a few
@@ -365,6 +365,20 @@ behaviour is unchanged: the full green set passes, plus a test per guarded site.
 - The Gansi summary view.
 - Session persistence of the mode (`"image"`) and possibly the zoom.
 
+**Built 2026-12-25 (phase 3):**
+- **Re-decode on change on disk:** phase 0's reload already read an image again (`Document::ReloadFromDisk`, another
+  kind: `buffer->Load`), from the workspace's disk check - no conflict question (nothing in an image is edited). The
+  same buffer, so the view keeps its zoom and pan (clamped to a new size); the texture cache makes a new texture when
+  the size changes. Now tested (`imageview_reload`: a rewrite to another size and colour).
+- **The size cap:** `config.yml` `image:` - `max_side` 8192, `max_decoded_mb` 256: over either, the decode is halved
+  (`ImageBuffer::Halve`, a 2x2 alpha-weighted box) until it fits (`ReductionFor`); `OriginalWidth/Height` stay the
+  file's, and the view's zoom and pan work in them - only the drawn source rect is scaled to the copy. Status:
+  `JPEG 17712x12000 · 24 MB · shown at 1/4`. `max_load_mb` 1024: a full decode over it is refused before stb allocates
+  (`stbi_info`), the reason in the error view; Hex still shows the bytes. Limits are plain data (`ImageBuffer::Limits`,
+  read by `Workspace::EnsureDocumentForNode`). Tests `imageview_reduction`, `_halve`, `_sizecap`, `_toolarge`.
+- From phase 1 already: the decode-failure view, the ANSI summary, the mode in the session. The zoom isn't kept
+  (§9 Q4, the user: a file opens at 100 %, or scaled down to fit).
+
 **Later.** SVG (nanosvg), a raw-bytes buffer (`BufferBase` specialisation) so hex is byte-faithful for binaries, and the kitty graphics
 protocol on Gansi.
 
@@ -397,4 +411,4 @@ Headless, without SDL. The drawing itself is checked in the app.
 1. ~~2.4: C or B?~~ Decided: C (`BufferBase`), with 2.6 as the direction.
 2. ~~**Keys:** bare or `Option+` only?~~ Decided 2026-12-25: bare, a W A S D / Q E / F R cluster (§4).
 3. **The `file_kinds` table:** in `config.yml` next to `languages:`, or its own asset file?
-4. **Phase 3's zoom in the session:** worth it, or reopen at fit?
+4. ~~**Phase 3's zoom in the session?**~~ Decided 2026-12-25: no - a file opens at 100 %, or scaled down to fit.

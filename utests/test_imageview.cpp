@@ -48,6 +48,11 @@ extern "C" {
     DLL_EXPORT int test_imageview_zoomfromfit(ITesting *t);
     DLL_EXPORT int test_imageview_pan(ITesting *t);
     DLL_EXPORT int test_imageview_keymap(ITesting *t);
+    DLL_EXPORT int test_imageview_reduction(ITesting *t);
+    DLL_EXPORT int test_imageview_halve(ITesting *t);
+    DLL_EXPORT int test_imageview_sizecap(ITesting *t);
+    DLL_EXPORT int test_imageview_toolarge(ITesting *t);
+    DLL_EXPORT int test_imageview_reload(ITesting *t);
     DLL_EXPORT int test_imageview_filebytes(ITesting *t);
     DLL_EXPORT int test_imageview_bytenav(ITesting *t);
 }
@@ -68,6 +73,24 @@ namespace {
         auto path = root / name;
         fs::copy_file(fixture, path, fs::copy_options::overwrite_existing);
         return path;
+    }
+
+    // An uncompressed 32-bit TGA, top row first - stb reads it whatever the name says (it looks at the bytes)
+    std::vector<uint8_t> MakeTGA(int width, int height, uint32_t rgba) {
+        std::vector<uint8_t> bytes = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                      (uint8_t)(width & 0xff), (uint8_t)(width >> 8), (uint8_t)(height & 0xff), (uint8_t)(height >> 8),
+                                      32, 0x28};
+        for (int i = 0; i < width * height; i++) {
+            bytes.push_back((uint8_t)(rgba >> 8));      // B G R A
+            bytes.push_back((uint8_t)(rgba >> 16));
+            bytes.push_back((uint8_t)(rgba >> 24));
+            bytes.push_back((uint8_t)rgba);
+        }
+        return bytes;
+    }
+
+    void WriteBytes(const fs::path &path, const std::vector<uint8_t> &bytes) {
+        std::ofstream(path, std::ios::binary).write((const char *)bytes.data(), (std::streamsize)bytes.size());
     }
 }
 
@@ -420,6 +443,104 @@ DLL_EXPORT int test_imageview_keymap(ITesting *t) {
     up.specialKey = Keyboard::kKeyCode_UpArrow;
     auto upAction = keymap->ActionFromKeyPress(up);
     TR_ASSERT(t, upAction.has_value() && (upAction->uiAction == kUIAction::kUIActionLineUp));
+    return kTR_Pass;
+}
+
+// The power of two an image is halved by: none inside the limits; the side and the decoded bytes each force it
+DLL_EXPORT int test_imageview_reduction(ITesting *t) {
+    ImageBuffer::Limits limits;
+    TR_ASSERT(t, ImageBuffer::ReductionFor(7029, 4763, limits) == 1);       // a large photo is shown as it is
+    TR_ASSERT(t, ImageBuffer::ReductionFor(8192, 8192, limits) == 1);
+    TR_ASSERT(t, ImageBuffer::ReductionFor(8193, 100, limits) == 2);
+    TR_ASSERT(t, ImageBuffer::ReductionFor(40000, 1000, limits) == 8);      // 40000 / 8 = 5000
+    limits.maxSide = 0;                                                     // no side limit - the bytes alone
+    limits.maxDecodedBytes = 100 * 100 * 4;
+    TR_ASSERT(t, ImageBuffer::ReductionFor(100, 100, limits) == 1);
+    TR_ASSERT(t, ImageBuffer::ReductionFor(101, 100, limits) == 2);
+    TR_ASSERT(t, ImageBuffer::ReductionFor(400, 400, limits) == 4);
+    return kTR_Pass;
+}
+
+// A 2x2 box, rounded up for an odd size; a transparent pixel doesn't darken its neighbours
+DLL_EXPORT int test_imageview_halve(ITesting *t) {
+    std::vector<uint8_t> src = {
+        200, 0, 0, 255,   100, 0, 0, 255,   10, 20, 30, 255,
+        0, 0, 0, 0,       0, 0, 0, 0,       10, 20, 30, 255,
+    };
+    int width = 0;
+    int height = 0;
+    auto half = ImageBuffer::Halve(src.data(), 3, 2, width, height);
+    TR_ASSERT(t, (width == 2) && (height == 1) && (half.size() == 8));
+    TR_ASSERT(t, (half[0] == 150) && (half[1] == 0));       // the two opaque reds, not darkened by the clear ones
+    TR_ASSERT(t, half[3] == 128);                           // half covered
+    TR_ASSERT(t, (half[4] == 10) && (half[5] == 20) && (half[6] == 30) && (half[7] == 255));    // the odd column alone
+    return kTR_Pass;
+}
+
+// Over the limits: a halved copy, the file's size kept for the view
+DLL_EXPORT int test_imageview_sizecap(ITesting *t) {
+    auto path = fs::canonical(fs::temp_directory_path()) / "goatedit_imageview" / "big.tga";
+    fs::create_directories(path.parent_path());
+    WriteBytes(path, MakeTGA(9, 5, 0x204060ff));
+    ImageBuffer::Limits limits;
+    limits.maxSide = 4;
+    auto buffer = ImageBuffer::Create(limits);
+    TR_ASSERT(t, buffer->Load(path));
+    TR_ASSERT(t, buffer->IsDecoded());
+    TR_ASSERT(t, (buffer->OriginalWidth() == 9) && (buffer->OriginalHeight() == 5));
+    TR_ASSERT(t, buffer->Reduction() == 4);
+    TR_ASSERT(t, (buffer->Image().Width() == 3) && (buffer->Image().Height() == 2));
+    TR_ASSERT(t, buffer->Image().PixelAt(2, 1) == 0x204060ff);
+    TR_ASSERT(t, ImageView::Describe(*buffer).find(U"9x5") != std::u32string::npos);
+    TR_ASSERT(t, ImageView::Describe(*buffer).find(U"shown at 1/4") != std::u32string::npos);
+    // Inside them: as it is
+    auto plain = ImageBuffer::Create();
+    TR_ASSERT(t, plain->Load(kFixture));
+    TR_ASSERT(t, (plain->Reduction() == 1) && (plain->OriginalWidth() == 4) && (plain->Image().Width() == 4));
+    TR_ASSERT(t, ImageView::Describe(*plain).find(U"shown at") == std::u32string::npos);
+    return kTR_Pass;
+}
+
+// Too large to decode at all: not decoded, and the reason says why - before stb allocates it
+DLL_EXPORT int test_imageview_toolarge(ITesting *t) {
+    ImageBuffer::Limits limits;
+    limits.maxLoadBytes = 4 * 3 * 4 - 1;
+    auto buffer = ImageBuffer::Create(limits);
+    TR_ASSERT(t, buffer->Load(kFixture));
+    TR_ASSERT(t, !buffer->IsDecoded());
+    TR_ASSERT(t, buffer->FailureReason().find("too large") == 0);
+    TR_ASSERT(t, buffer->FailureReason().find("4x3") != std::string::npos);
+    TR_ASSERT(t, buffer->FileBytes() != nullptr);       // Hex still has the bytes
+    return kTR_Pass;
+}
+
+// Rewritten on disk (a tool's PNG, refreshed): the open image is read again - new pixels, a new size - by the
+// workspace's disk check, as a text file is reloaded
+DLL_EXPORT int test_imageview_reload(ITesting *t) {
+    auto path = fs::canonical(fs::temp_directory_path()) / "goatedit_imageview" / "reload.png";
+    fs::create_directories(path.parent_path());
+    WriteBytes(path, MakeTGA(4, 3, 0xff0000ff));
+    auto workspace = Editor::Instance().GetWorkspace();
+    auto node = workspace->NewDocumentWithFileRef(path);
+    TR_ASSERT(t, node != nullptr);
+    auto document = node->GetDocument();
+    TR_ASSERT(t, (document != nullptr) && node->LoadData());
+    workspace->AddOpenDocument(document);
+    auto imageBuffer = std::static_pointer_cast<ImageBuffer>(document->GetBuffer());
+    TR_ASSERT(t, imageBuffer->Image().Width() == 4);
+    auto revision = imageBuffer->Image().Revision();
+
+    WriteBytes(path, MakeTGA(6, 2, 0x00ff00ff));
+    TR_ASSERT(t, document->IsChangedOnDisk());
+    workspace->CheckOpenDocumentsOnDisk({path.parent_path()}, false);
+    // The same buffer, read again - the view and its zoom stay with the document
+    TR_ASSERT(t, document->GetBuffer() == imageBuffer);
+    TR_ASSERT(t, (imageBuffer->OriginalWidth() == 6) && (imageBuffer->OriginalHeight() == 2));
+    TR_ASSERT(t, imageBuffer->Image().PixelAt(0, 0) == 0x00ff00ff);
+    TR_ASSERT(t, imageBuffer->Image().Revision() != revision);
+    TR_ASSERT(t, !document->IsChangedOnDisk());
+    TR_ASSERT(t, !document->HasConflictOnDisk());
+    workspace->RemoveOpenDocument(document);
     return kTR_Pass;
 }
 

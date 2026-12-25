@@ -31,6 +31,8 @@ namespace gedit {
         using Ref = std::shared_ptr<ByteStreamReader>;
 
         static Ref Create(TextBuffer::Ref buffer);
+        // Over bytes as they are (a file that isn't text, BufferBase::FileBytes) - Rebuild keeps them
+        static Ref FromBytes(BinBuffer::Ref bytes);
         virtual ~ByteStreamReader() = default;
 
         // Re-materialize the byte stream from the (possibly changed) text buffer.
@@ -46,6 +48,7 @@ namespace gedit {
 
     protected:
         explicit ByteStreamReader(TextBuffer::Ref buffer);
+        explicit ByteStreamReader(BinBuffer::Ref bytes);
 
     private:
         TextBuffer::Ref textBuffer;

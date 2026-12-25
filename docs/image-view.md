@@ -315,7 +315,11 @@ behaviour is unchanged: the full green set passes, plus a test per guarded site.
   project tree's Alt+H toggled ignored files instead of switching to hex).
 - `ImageViewport` (`src/Core/`) - the zoom / pan maths of §8, already with zoom, the clamped centre and the power-of-two
   steps, for phase 2.
-- Hex of an image shows no bytes yet: HexView reads the text buffer. A byte buffer is the "Later" below.
+- **Hex of an image** (fixed 12-25, the user found it empty): `BufferBase::FileBytes()` - the file's bytes as read, kept
+  by `ImageBuffer` (null for text, whose bytes are its lines). HexView shows them through `ByteStreamReader::FromBytes`
+  and, for a document that isn't text, keeps a byte caret of its own (`ComputeByteNavTarget` - one byte a step; the
+  text path's UTF-8 snapping would jump over bytes that look like continuations). A reload's new bytes are picked up
+  at the next draw. That is the "raw-bytes buffer" of the Later list, for images.
 - Tests: `imageview` (19; a 4x3 RGBA PNG and a cut copy in `Assets/testfiles/`), `viewcontainer_refused`, `bufferbase`;
   app check `image_view` (opens, refuses Text, Hex / Image, the file is byte for byte unchanged after `.s` and a quit).
 

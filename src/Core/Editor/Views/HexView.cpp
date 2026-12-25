@@ -1,6 +1,7 @@
 //
 // Created by gnilk on 10.06.26.
 //
+#include <algorithm>
 #include <cstdio>
 
 #include "HexView.h"
@@ -43,10 +44,36 @@ void HexView::ReInitView() {
 // Re-point at a document and (re)build the byte stream over it. The reader owns the UTF-32 -> UTF-8
 // re-encode; HexView only ever reads bytes back out of it.
 void HexView::SetDocument(Document::Ref newDocument) {
+    if (newDocument != document) {
+        byteCaret = 0;
+    }
     document = newDocument;
-    // Over the text only, for now - another kind's bytes need a byte buffer (image-view §7 'Later')
-    reader = ((document != nullptr) && document->IsText()) ? ByteStreamReader::Create(document->GetTextBuffer()) : nullptr;
+    reader = nullptr;
     viewTopRow = 0;
+    if (document == nullptr) {
+        return;
+    }
+    if (document->IsText()) {
+        reader = ByteStreamReader::Create(document->GetTextBuffer());
+        return;
+    }
+    FollowFileBytes();
+}
+
+bool HexView::IsByteMode() const {
+    return (document != nullptr) && !document->IsText();
+}
+
+// A reload reads the file into new bytes; the reader is made again over them
+void HexView::FollowFileBytes() {
+    auto bytes = document->GetBuffer()->FileBytes();
+    if (bytes == nullptr) {
+        reader = nullptr;
+        return;
+    }
+    if ((reader == nullptr) || (reader->GetBuffer() != bytes)) {
+        reader = ByteStreamReader::FromBytes(bytes);
+    }
 }
 
 void HexView::OnActivate(bool isActivated) {
@@ -93,6 +120,12 @@ bool HexView::DispatchNavAction(const EditorAction &kpAction) {
             return false;
     }
 
+    if (IsByteMode()) {
+        byteCaret = ComputeByteNavTarget(Bytes().Size(), CaretByteOffset(), navAction, kBytesPerRow, RowsPerPage());
+        RefocusHexView(byteCaret);
+        InvalidateView();
+        return true;
+    }
     gedit::Point cursorPos(document->GetCursor().position.x, (int)document->GetLineCursor().idxActiveLine);
     gedit::Point target = ComputeNavTarget(Bytes(), cursorPos, navAction, kBytesPerRow, RowsPerPage());
     document->SetCursorPosition(target.y, target.x);
@@ -103,15 +136,21 @@ bool HexView::DispatchNavAction(const EditorAction &kpAction) {
 
 gedit::Point HexView::ComputeNavTarget(const BinBuffer &utf8, const gedit::Point &cursorPos,
                                 kUIAction action, int bytesPerRow, int rowsPerPage) {
-    size_t size = utf8.Size();
     size_t cur = HexProjection::TextToByteOffset(cursorPos, utf8);
+    // Step a whole char: a one-byte step into a multibyte char would snap straight back. The rest move in bytes and
+    // snap to a char on the way back (one byte left lands on the previous char's start).
+    size_t target = (action == kUIAction::kUIActionLineRight) ? HexProjection::NextCharStart(utf8, cur)
+                                                               : ComputeByteNavTarget(utf8.Size(), cur, action, bytesPerRow, rowsPerPage);
+    return HexProjection::ByteOffsetToText(target, utf8);
+}
+
+size_t HexView::ComputeByteNavTarget(size_t size, size_t cur, kUIAction action, int bytesPerRow, int rowsPerPage) {
     long long target = (long long)cur;
     long long row = (long long)(cur % (size_t)bytesPerRow);
 
     switch (action) {
         case kUIAction::kUIActionLineRight:
-            // Step a whole char: a one-byte step into a multibyte char would snap straight back.
-            target = (long long)HexProjection::NextCharStart(utf8, cur);
+            target = (long long)cur + 1;
             break;
         case kUIAction::kUIActionLineLeft:
             // One byte back snaps to the previous char's start on the way through ByteOffsetToText.
@@ -151,15 +190,25 @@ gedit::Point HexView::ComputeNavTarget(const BinBuffer &utf8, const gedit::Point
     if (target > (long long)size) {
         target = (long long)size;
     }
-    return HexProjection::ByteOffsetToText((size_t)target, utf8);
+    return (size_t)target;
 }
 
 void HexView::DrawViewContents() {
-    if ((document == nullptr) || (reader == nullptr)) {
+    if (document == nullptr) {
         return;
     }
-    // Read-only view: re-encode so the dump reflects the current buffer (cheap at spike sizes).
-    reader->Rebuild();
+    // Read-only view: re-encode so the dump reflects the current buffer (cheap at spike sizes) - or, for a file that
+    // isn't text, take its bytes again if a reload replaced them
+    if (IsByteMode()) {
+        FollowFileBytes();
+        if (reader == nullptr) {
+            return;
+        }
+    } else if (reader != nullptr) {
+        reader->Rebuild();
+    } else {
+        return;
+    }
 
     auto &theme = Editor::Instance().GetTheme();
     auto contentColors = theme->GetContentColors();
@@ -300,6 +349,9 @@ int HexView::RowsPerPage() {
 }
 
 size_t HexView::CaretByteOffset() {
+    if (IsByteMode()) {
+        return std::min(byteCaret, Bytes().Size());
+    }
     gedit::Point cursorPos(document->GetCursor().position.x, (int)document->GetLineCursor().idxActiveLine);
     return HexProjection::TextToByteOffset(cursorPos, Bytes());
 }

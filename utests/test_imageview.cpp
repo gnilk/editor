@@ -9,8 +9,10 @@
 #include <filesystem>
 #include <fstream>
 
+#include "Core/ByteStreamReader.h"
 #include "Core/Config/ConfigNode.h"
 #include "Core/Editor.h"
+#include "Core/Editor/Views/HexView.h"
 #include "Core/Editor/Views/ImageView.h"
 #include "Core/FileKinds.h"
 #include "Core/ImageBuffer.h"
@@ -40,6 +42,8 @@ extern "C" {
     DLL_EXPORT int test_imageview_zoomcentre(ITesting *t);
     DLL_EXPORT int test_imageview_panclamp(ITesting *t);
     DLL_EXPORT int test_imageview_stepzoom(ITesting *t);
+    DLL_EXPORT int test_imageview_filebytes(ITesting *t);
+    DLL_EXPORT int test_imageview_bytenav(ITesting *t);
 }
 
 namespace {
@@ -299,5 +303,48 @@ DLL_EXPORT int test_imageview_stepzoom(ITesting *t) {
     TR_ASSERT(t, IsNear(ImageViewport::StepZoom(0.3f, -1), 0.25f));
     TR_ASSERT(t, IsNear(ImageViewport::StepZoom(16, 3), ImageViewport::kMaxZoom));
     TR_ASSERT(t, IsNear(ImageViewport::StepZoom(0.25f, -5), ImageViewport::kMinZoom));
+    return kTR_Pass;
+}
+
+// What Hex shows for an image: the file's own bytes, kept by the buffer - a new set per load, none after a close; a
+// reader over them keeps them through a rebuild
+DLL_EXPORT int test_imageview_filebytes(ITesting *t) {
+    auto buffer = ImageBuffer::Create();
+    TR_ASSERT(t, buffer->FileBytes() == nullptr);
+    TR_ASSERT(t, buffer->Load(kFixture));
+    auto bytes = buffer->FileBytes();
+    TR_ASSERT(t, (bytes != nullptr) && (bytes->Size() == fs::file_size(kFixture)));
+    TR_ASSERT(t, (bytes->At(0) == 0x89) && (bytes->At(1) == 'P') && (bytes->At(2) == 'N') && (bytes->At(3) == 'G'));
+    auto reader = ByteStreamReader::FromBytes(bytes);
+    reader->Rebuild();
+    TR_ASSERT(t, reader->Size() == bytes->Size());
+    TR_ASSERT(t, buffer->Load(kFixture));
+    TR_ASSERT(t, buffer->FileBytes() != bytes);
+    buffer->Close();
+    TR_ASSERT(t, buffer->FileBytes() == nullptr);
+    TR_ASSERT(t, TextBuffer::CreateEmptyBuffer()->FileBytes() == nullptr);
+    return kTR_Pass;
+}
+
+// A byte caret moves a byte a step - bytes that would be UTF-8 continuations included - and stays in [0, size]
+DLL_EXPORT int test_imageview_bytenav(ITesting *t) {
+    auto rows = HexView::kBytesPerRow;
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 0, kUIAction::kUIActionLineRight, rows, 4) == 1);
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 0, kUIAction::kUIActionLineLeft, rows, 4) == 0);
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 3, kUIAction::kUIActionLineDown, rows, 4) == 3 + (size_t)rows);
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 3, kUIAction::kUIActionLineUp, rows, 4) == 0);
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 20, kUIAction::kUIActionLineHome, rows, 4) == 16);
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 0, kUIAction::kUIActionPageDown, rows, 4) == 4 * (size_t)rows);
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 50, kUIAction::kUIActionBufferEnd, rows, 4) == 100);
+    TR_ASSERT(t, HexView::ComputeByteNavTarget(100, 99, kUIAction::kUIActionPageDown, rows, 4) == 100);
+
+    // Over the PNG's bytes (0x89 first - a continuation-looking byte follows later): every step is one byte
+    auto buffer = ImageBuffer::Create();
+    TR_ASSERT(t, buffer->Load(kFixture));
+    size_t caret = 0;
+    for (size_t i = 0; i < buffer->FileBytes()->Size(); i++) {
+        caret = HexView::ComputeByteNavTarget(buffer->FileBytes()->Size(), caret, kUIAction::kUIActionLineRight, rows, 4);
+        TR_ASSERT(t, caret == i + 1);
+    }
     return kTR_Pass;
 }

@@ -27,6 +27,7 @@ bool ImageBuffer::Load(const std::filesystem::path &pathName) {
         return false;
     }
     fileSize = bytes.size();
+    fileBytes = BinBuffer::CreateFrom(bytes.data(), bytes.size());
     Decode(bytes.data(), bytes.size());
     ChangeBufferState(kBuffer_Loaded);
     return true;
@@ -52,6 +53,7 @@ bool ImageBuffer::Decode(const uint8_t *data, size_t size) {
 
 void ImageBuffer::Close() {
     image.Assign(0, 0, nullptr);
+    fileBytes = nullptr;
     failureReason.clear();
     if ((bufferState == kBuffer_Changed) || (bufferState == kBuffer_Loaded)) {
         ChangeBufferState(kBuffer_FileRef);

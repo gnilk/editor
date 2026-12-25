@@ -8,6 +8,9 @@
 // through Document::SetCursorPosition) so switching back to text "just works". The byte stream comes
 // from a ByteStreamReader (UTF-32 -> UTF-8 of the live buffer); HexProjection does the coord math.
 //
+// A document that isn't text (an image) has no text caret to project: its file's bytes (BufferBase::FileBytes) are
+// shown as they are, and the caret is a byte offset of the view's own - one byte a step.
+//
 
 #ifndef EDITOR_HEXVIEW_H
 #define EDITOR_HEXVIEW_H
@@ -52,6 +55,8 @@ namespace gedit {
         // a live view.
         static Point ComputeNavTarget(const BinBuffer &utf8, const Point &cursorPos,
                                       kUIAction action, int bytesPerRow, int rowsPerPage);
+        // The same moves on a byte offset into 'size' bytes - one byte a step, clamped to [0, size]
+        static size_t ComputeByteNavTarget(size_t size, size_t cur, kUIAction action, int bytesPerRow, int rowsPerPage);
 
     protected:
         void OnActivate(bool isActive) override;
@@ -60,6 +65,9 @@ namespace gedit {
     private:
         bool DispatchNavAction(const EditorAction &kpAction);
         void RefocusHexView(size_t caretOffset);
+        // A document that isn't text: its bytes, the caret in them (the reader follows a reload)
+        bool IsByteMode() const;
+        void FollowFileBytes();
         int RowsPerPage();
         size_t CaretByteOffset();
         const BinBuffer &Bytes();
@@ -68,6 +76,7 @@ namespace gedit {
         Document::Ref document;
         ByteStreamReader::Ref reader;
         int viewTopRow = 0;
+        size_t byteCaret = 0;           // the caret in byte mode
         gnilk::ILogger *logger = nullptr;
     };
 }

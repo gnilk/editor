@@ -41,6 +41,9 @@ namespace gedit {
         bool CanEdit() override {
             return false;
         }
+        BinBuffer::Ref FileBytes() const override {
+            return fileBytes;
+        }
 
         // Decoded from bytes in memory - what Load does after reading the file
         bool Decode(const uint8_t *data, size_t size);
@@ -68,6 +71,7 @@ namespace gedit {
 
     private:
         PixelImage image;
+        BinBuffer::Ref fileBytes = nullptr;     // a new one per load - the hex view notices the change
         std::string failureReason;
         std::string formatName;
         uint64_t fileSize = 0;

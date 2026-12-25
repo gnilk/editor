@@ -14,6 +14,8 @@
 #include <filesystem>
 #include <memory>
 
+#include "Core/BinBuffer.h"
+
 namespace gedit {
 
     class BufferBase {
@@ -48,6 +50,11 @@ namespace gedit {
         // The document is closed but kept: back to 'references a file', a reopen loads it again
         virtual void Close() = 0;
         virtual bool CanEdit() = 0;
+        // The file's bytes as read, for a kind that keeps them (what Hex shows for a file that isn't text); null for
+        // text - its bytes are its lines (ByteStreamReader) - and before a load
+        virtual BinBuffer::Ref FileBytes() const {
+            return nullptr;
+        }
 
         // Nothing read in yet (or never anything to read)
         bool IsEmpty() const {

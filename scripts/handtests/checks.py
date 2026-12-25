@@ -27,7 +27,7 @@ import traceback
 
 sys.dont_write_bytecode = True        # no __pycache__ in the repo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from goatpty import (Goat, fresh_dir, ESC, ENTER, BACKSPACE, DOWN, UP, END, HOME, PGDN, SHIFT_DOWN, SHIFT_END,
+from goatpty import (Goat, fresh_dir, ESC, ENTER, BACKSPACE, DOWN, UP, RIGHT, END, HOME, PGDN, SHIFT_DOWN, SHIFT_END,
                      ctrl, alt)
 
 F8, SHIFT_F8, CTRL_F8 = b'\x1b[19~', b'\x1b[19;2~', b'\x1b[19;5~'
@@ -2142,6 +2142,9 @@ def image_view(n):
         n('PNG 4x3' in g.status_line(), f'the status line says what it is ({g.status_line().strip()[:60]})')
         g.send(alt('h'), 0.8)
         n(g.wait_for(lambda g: g.view() == 'HEX', 3), f'Alt+H: hex ({g.view()})')
+        n(g.wait_for(lambda g: has(g, '89 50 4E 47 0D 0A 1A 0A'), 3), "hex shows the file's own bytes (89 50 4E 47 ...)")
+        g.send(RIGHT, 0.3)
+        n(g.wait_for(lambda g: '0x00000001' in g.status_line(), 2), 'Right: the caret one byte on (0x00000001)')
         g.send(alt('i'), 0.8)
         n(g.wait_for(lambda g: g.view() == 'IMG', 3), f'Alt+I: the image again ({g.view()})')
         g.send(alt('r'), 0.8)

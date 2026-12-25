@@ -13,12 +13,23 @@ ByteStreamReader::Ref ByteStreamReader::Create(TextBuffer::Ref buffer) {
     return std::shared_ptr<ByteStreamReader>(ptr);
 }
 
+ByteStreamReader::Ref ByteStreamReader::FromBytes(BinBuffer::Ref bytes) {
+    auto ptr = new ByteStreamReader(bytes != nullptr ? bytes : BinBuffer::Create());
+    return std::shared_ptr<ByteStreamReader>(ptr);
+}
+
+ByteStreamReader::ByteStreamReader(BinBuffer::Ref bytes) : textBuffer(nullptr), binBuffer(bytes) {
+}
+
 ByteStreamReader::ByteStreamReader(TextBuffer::Ref buffer) : textBuffer(buffer) {
     binBuffer = BinBuffer::Create();
     Rebuild();
 }
 
 void ByteStreamReader::Rebuild() {
+    if (textBuffer == nullptr) {
+        return;
+    }
     binBuffer->Clear();
 
     size_t numLines = textBuffer->NumLines();

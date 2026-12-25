@@ -90,6 +90,11 @@ namespace gedit {
         kActionViewModeText,            // default: Alt+R  - present the active document as text
         kActionViewModeHex,             // default: Alt+H  - present the active document as a hex projection
         kActionViewModeImage,           // default: Alt+I  - present the active document as the image it is (image-view §4)
+        // The image view (imageview_keymap, image-view §4) - panning is the Navigate* actions
+        kActionImageZoomIn,             // E / = / Alt+=  - twice the size, around the view's centre
+        kActionImageZoomOut,            // Q / - / Alt+-  - half the size
+        kActionImageZoomFit,            // F / 0 / Alt+0  - fit the view (a small image enlarged too)
+        kActionImageZoomActual,         // R / 1          - 1:1, one image pixel a screen pixel
     };
 
     class ActionItem {
@@ -143,6 +148,12 @@ namespace gedit {
         }
         bool IsAlt() {
             return (modiferMask & (Keyboard::kMod_LeftAlt | Keyboard::kMod_RightAlt));
+        }
+
+        // A match that ignored an Alt the press has: a character binding without Alt, the press with it - an AltGr
+        // character on Linux arrives so. ActionFromKeyPress takes it only when no binding matches the Alt too.
+        bool IsAltLenientMatch(const KeyPress &keyPress) {
+            return (asciiKeyCode != 0) && !IsAlt() && keyPress.IsAltPressed();
         }
 
         // Not sure about this one..

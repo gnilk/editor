@@ -32,6 +32,8 @@ namespace gedit {
         void InitView() override;
         void ReInitView() override;
         void DrawViewContents() override;
+        // As the gutter: only while the active document is shown as text
+        bool IsVisible() override;
 
         bool OnMouseDragStart(const MouseEvent &press) override;
         void OnMouseDrag(const MouseEvent &mouseEvent) override;

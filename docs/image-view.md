@@ -1,6 +1,6 @@
 # Image view - quick-view of images in the SDL editor
 
-Status: **phases 0-1 built** (2026-12-24, `feature/image-view`); phases 2-3 to come. Planned 2026-11-11.
+Status: **phases 0-2 built** (phases 0-1 2026-12-24, phase 2 2026-12-25, `feature/image-view`); phase 3 to come. Planned 2026-11-11.
 
 Projects carry graphical resources (icons, screenshots, sprites). Opening a `.png` today shows it as text: mangled bytes,
 and lossy (open bug #15 - the text loader is not byte-faithful). The goal is to open an image and see it, with a few
@@ -225,17 +225,25 @@ into the session.
 
 **Status line:** `PNG 512x384 · 34 KB · 200%`.
 
-**Keymap:** `imageview_keymap.yml` (both OS dirs), inheriting `default_keymap`, like `hexview_keymap.yml`. Zooming and
-panning are UI control, so they go on `UINavigationModifier` (`Option` / `Alt`).
+**Keymap:** `imageview_keymap.yml` (both OS dirs), inheriting `default_keymap`, like `hexview_keymap.yml`.
 
-| Action | Key (proposal) |
+Decided 2026-12-25 (§9 Q2): **bare keys, a left-hand cluster** - on a laptop `+` is `Shift+=` and there is no keypad,
+and the right hand is on the trackpad. Nothing is typed in the image view, so a bare letter is free; `Alt`+letter stays
+UI control (view size, mode switch) - a bare binding never takes it (`KeyMapping::ActionFromKeyPress`, two passes).
+
+| Action | Keys |
 |---|---|
-| `ImageZoomIn` / `ImageZoomOut` | `Option+=` / `Option+-` (and `+`/`-` with no modifier - nothing to type into) |
-| `ImageZoomFit` | `Option+0` (also `0`) |
-| `ImageZoomActual` (1:1) | `Option+1` (also `1`) |
-| pan | the arrows; `Shift`+arrow is a bigger step; the mouse wheel; dragging (phase 2) |
+| pan (the `Navigate*` actions) | `W` `A` `S` `D` and the arrows; `Shift`+arrow and `PgUp` / `PgDn` a bigger step |
+| `ImageZoomIn` / `ImageZoomOut` | `E` / `Q`, `=` / `-`, `Option+=` / `Option+-` |
+| `ImageZoomFit` - fit the view: the longer side fills it, a small image enlarged (nearest) | `F`, `0`, `Option+0` |
+| `ImageZoomActual` (1:1) | `R` ('real size'), `1` - not `Option+1`, that is buffer 1 |
 
-Zooming steps in powers of two around the view centre. The wheel zooms around the mouse pointer.
+The keys zoom in powers of two around the view centre. The mouse and the trackpad:
+- the wheel / two-finger scroll pans, both axes, smoothly (`MouseEvent::wheelX` / `wheelY`, the backend's fractions);
+- `Option`+wheel zooms around the pointer (a mouse has no pinch);
+- a pinch zooms around the pointer, smoothly (`SDL_EVENT_PINCH_UPDATE`, SDL 3.4+ - behind `SDL_VERSION_ATLEAST`;
+  Ubuntu's own SDL3 may be 3.2, where the keys and the wheel still work);
+- a left drag pans - the image follows the pointer.
 
 The switch: `UIViewModeImage`, next to `UIViewModeText` and `UIViewModeHex` - `Option+I` (free today; check macOS doesn't take it). On a non-image file it reports
 "not an image" and stays where it is.
@@ -328,6 +336,28 @@ behaviour is unchanged: the full green set passes, plus a test per guarded site.
 - The wheel and dragging.
 - Nearest vs linear scaling.
 
+**Built 2026-12-25 (phase 2):**
+- Keys and mouse as §4. `kActionImageZoomIn/Out/Fit/Actual`; panning reuses the `Navigate*` actions (the arrows come
+  from `default_keymap`, W A S D are the image keymap's).
+- **Keymap matching:** a bare character binding matched the same key with Alt (kept for AltGr's `[` `\` on Linux), and
+  bindings come in action-name order, a child's first - the image view's `w` took `Alt+W`. Now a binding that matches
+  the press's Alt wins; the Alt-lenient match is a second pass (`test_keymapping_altexact`).
+- `MouseEvent`: `wheelX` / `wheelY` (SDL3 sends every wheel event now, not only whole notches - `wheelDelta` stays
+  the whole notches, and the views that scroll by them ignore a 0) and `kMouseEventKind_Pinch` + `pinchScale`.
+- `ImageViewport`: `ScaleOf`, `ImagePointAt`, `ZoomAround` (the pixel under the anchor stays; from fit it starts where
+  fit showed the image), `Pan` (from the shown centre, clamped). Nearest above 1:1, linear below (phase 1's `Place`).
+- Two fits (12-25, the user: `F` on a small image gave 100 %, the same as `R`): a file **opens** at fit that never
+  enlarges (`kZoomFit`, phase 1's - an icon isn't blown up); **`F` fits the view** (`kZoomFitView`) - the longer side
+  fills it, enlarging up to 32x. Both follow a resize; the status line says `(fit)` for either.
+- **The gutter and the minimap hide** outside Text (were only blanked - the image never got their width): their
+  `IsVisible` asks the active document's mode, as the disk-change bar does; a mode switch lays the row out again
+  (`SwitchToViewMode`), a document switch already did. `HStackView` counted a hidden fixed view as a flexible one
+  (the editor got half the row) - fixed (`test_viewcontainer_hiddengutter`). Hex gets the width too.
+- The status line's percentage comes from the zoom as it is, not the last draw's (it is drawn first - it lagged a key).
+- A zoom out that the range would turn into a zoom in (a huge image fits below 1/8) does nothing.
+- Tests: `imageview_zoomaround`, `_zoomfromfit`, `_pan`, `_keymap` (the shipped keymap: bare keys, Alt+W / Alt+R /
+  Alt+E / Alt+1 still the UI's).
+
 **Phase 3 - the rest.**
 - Re-decode on change on disk.
 - The decode-failure view.
@@ -365,6 +395,6 @@ Headless, without SDL. The drawing itself is checked in the app.
 ## 9. Open for review
 
 1. ~~2.4: C or B?~~ Decided: C (`BufferBase`), with 2.6 as the direction.
-2. **Keys:** the `+` / `-` / `0` / `1` with no modifier in ImageView (nothing to type there), or `Option+` only?
+2. ~~**Keys:** bare or `Option+` only?~~ Decided 2026-12-25: bare, a W A S D / Q E / F R cluster (§4).
 3. **The `file_kinds` table:** in `config.yml` next to `languages:`, or its own asset file?
 4. **Phase 3's zoom in the session:** worth it, or reopen at fit?

@@ -11,6 +11,7 @@
 #include "Core/DocumentViewMode.h"
 #include "Core/Editor/Views/EditorViewContainer.h"
 #include "Core/UI/UIHost.h"
+#include "Core/UI/Views/HStackView.h"
 
 using namespace gedit;
 namespace fs = std::filesystem;
@@ -24,6 +25,7 @@ extern "C" {
     DLL_EXPORT int test_viewcontainer_focus(ITesting *t);
     DLL_EXPORT int test_viewcontainer_names(ITesting *t);
     DLL_EXPORT int test_viewcontainer_refused(ITesting *t);
+    DLL_EXPORT int test_viewcontainer_hiddengutter(ITesting *t);
 }
 
 namespace {
@@ -204,5 +206,29 @@ DLL_EXPORT int test_viewcontainer_refused(ITesting *t) {
         TR_ASSERT(t, views.container.ActiveItem() == &views.textView);
         TR_ASSERT(t, active.document->GetViewMode() == DocumentViewMode::kText);
     }
+    return kTR_Pass;
+}
+
+// The editor row with the gutter hidden (the image / hex view): the view in the middle gets the gutter's width too -
+// a hidden fixed view was counted as a flexible one and halved it
+DLL_EXPORT int test_viewcontainer_hiddengutter(ITesting *t) {
+    HStackView row(Rect(Point(0, 0), 40, 10));
+    ViewBase gutter;
+    ViewBase middle;
+    ViewBase minimap;
+    gutter.SetWidth(10);
+    minimap.SetWidth(5);
+    row.AddSubView(&gutter, kFixed);
+    row.AddSubView(&middle, kFill);
+    row.AddSubView(&minimap, kFixed);
+    row.Initialize();
+    TR_ASSERT(t, middle.GetViewRect().Width() == 25);
+    TR_ASSERT(t, middle.GetViewRect().TopLeft().x == 10);
+
+    gutter.SetVisible(false);
+    row.Initialize();
+    TR_ASSERT(t, middle.GetViewRect().Width() == 35);
+    TR_ASSERT(t, middle.GetViewRect().TopLeft().x == 0);
+    TR_ASSERT(t, minimap.GetViewRect().TopLeft().x == 35);
     return kTR_Pass;
 }

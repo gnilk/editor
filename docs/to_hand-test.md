@@ -2,6 +2,26 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-25 - image view phase 2: zoom and pan, #13 (`feature/image-view`, not merged)
+
+- [x] Mac SDL3, a large photo: `E` / `Q` zoom in / out around the view's centre, the status line `200%` ...; `F` fits
+      the view (`(fit)`); `R` (and `1`) 1:1 - the percentage follows each key at once
+- [x] the image (and hex) view gets the gutter's and the minimap's columns - Alt+R / Alt+H / Alt+I and switching
+      between a text file and an image bring them back / take them away, no stale strip drawn where they were
+- [x] a small icon: opens at 100 % (not enlarged); `F` fills the view along its longer side, pixels sharp; resize the
+      window - it refits
+- [ ] `=` / `-` / `0` and `Option+=` / `Option+-` / `Option+0` the same
+- [x] zoomed in: `W A S D` and the arrows pan; `Shift`+arrow / `PgUp` / `PgDn` a bigger step; stops at the edges
+- [x] two-finger scroll pans, both directions, smoothly - and the way you expect (natural scrolling)
+- [x] pinch zooms around the pointer, smoothly; `Option`+two-finger scroll zooms too
+- [x] a left drag pans - the image follows the pointer
+- [x] a small icon zoomed in: sharp pixels (nearest), not blurred
+- [x] **in the image view, `Option+W/A/S/D` still resize, `Option+R/H/I` still switch mode, `Option+E/T/P` still
+      switch view, `Option+1` still buffer 1**
+- [x] elsewhere nothing changed: the text, the terminal (shell and Claude Code full screen), the tree and the Messages
+      tab still scroll by the wheel / trackpad as before
+- [ ] Linux SDL3: the above (Ubuntu's own SDL3 may be 3.2 - no pinch there; the rest should work)
+
 ## 2026-12-24 - image view phase 1, #13 (`feature/image-view`, not merged)
 
 - [x] Mac SDL3: open a `.png` from the tree - the image fit to the view, centred, sharp; the status line `PNG WxH · size`
@@ -10,9 +30,9 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [x] a small image (an icon): drawn 1:1 (`100% (fit)`), not blown up, crisp on Retina
 - [x] a large photo (JPEG): fits, smooth (scaled down linearly)
 - [x] resize the window / the splitters: the image refits; nothing drawn outside the editor area
-- [ ] Alt+R on the image: "Not opened as text ..." on the status line; Alt+H / Alt+I switch hex / image
+- [x] Alt+R on the image: "Not opened as text ..." on the status line; Alt+H / Alt+I switch hex / image
       (12-25: Hex of an image was empty - now its file's bytes, `89 50 4E 47 ...` for a PNG; arrows step a byte)
-- [ ] a cut / corrupt `.png`: "Can't show this image: ..." instead of a crash - `Assets/testfiles/image_corrupt.png` is one
+- [x] a cut / corrupt `.png`: "Can't show this image: ..." instead of a crash (12-25: a 5 %-scrambled JPEG, the user) - `Assets/testfiles/image_corrupt.png` is one
 - [x] the minimap and gutter are blank for the image; switching to a text file brings them back
 - [x] quit and restart with the image open: it opens as the image again
 - [ ] Linux SDL3: the above

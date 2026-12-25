@@ -45,6 +45,11 @@ void OverviewView::ReInitView() {
     window = screen->UpdateWindow(window, viewRect, WindowBase::kWin_Visible, WindowBase::kWinDeco_None);
 }
 
+bool OverviewView::IsVisible() {
+    auto document = Editor::Instance().GetActiveDocument();
+    return ViewBase::IsVisible() && ((document == nullptr) || (document->GetViewMode() == DocumentViewMode::kText));
+}
+
 void OverviewView::DrawViewContents() {
     auto &dc = window->GetContentDC();
     auto theme = Editor::Instance().GetTheme();

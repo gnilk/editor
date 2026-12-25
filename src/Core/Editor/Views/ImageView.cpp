@@ -1,6 +1,7 @@
 //
 // ImageView - see ImageView.h
 //
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -50,6 +51,180 @@ void ImageView::OnActivate(bool isActivated) {
     }
 }
 
+bool ImageView::OnAction(const EditorAction &kpAction) {
+    if (OnZoomAction(kpAction.action) || OnPanAction(kpAction)) {
+        return true;
+    }
+    return ViewBase::OnAction(kpAction);
+}
+
+// The keys zoom around the view's centre: in / out a power of two, fit the view (enlarging a small image), 1:1
+bool ImageView::OnZoomAction(kAction action) {
+    auto extents = CurrentExtents();
+    auto scale = ImageViewport::ScaleOf(extents.image, extents.view, zoom);
+    switch (action) {
+        case kAction::kActionImageZoomIn:
+            ZoomTo(ImageViewport::StepZoom(scale, 1), ViewCentre(extents));
+            return true;
+        case kAction::kActionImageZoomOut:
+            ZoomTo(ImageViewport::StepZoom(scale, -1), ViewCentre(extents));
+            return true;
+        case kAction::kActionImageZoomFit:
+            ZoomTo(ImageViewport::kZoomFitView, ViewCentre(extents));
+            return true;
+        case kAction::kActionImageZoomActual:
+            ZoomTo(1.0f, ViewCentre(extents));
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The arrows and W A S D a step, with Shift a big one; PgUp / PgDn a big one up / down
+bool ImageView::OnPanAction(const EditorAction &kpAction) {
+    auto extents = CurrentExtents();
+    auto step = kpAction.keyPress.IsShiftPressed() ? kBigPanStep : kPanStep;
+    auto stepX = extents.view.width * step;
+    auto stepY = extents.view.height * step;
+    switch (kpAction.uiAction) {
+        case kUIAction::kUIActionLineUp:
+            PanBy({0.0f, -stepY});
+            return true;
+        case kUIAction::kUIActionLineDown:
+            PanBy({0.0f, stepY});
+            return true;
+        case kUIAction::kUIActionLineLeft:
+            PanBy({-stepX, 0.0f});
+            return true;
+        case kUIAction::kUIActionLineRight:
+            PanBy({stepX, 0.0f});
+            return true;
+        case kUIAction::kUIActionPageUp:
+            PanBy({0.0f, -extents.view.height * kBigPanStep});
+            return true;
+        case kUIAction::kUIActionPageDown:
+            PanBy({0.0f, extents.view.height * kBigPanStep});
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The wheel / two fingers pan (Alt: zoom around the pointer), a pinch zooms around it, a left press starts a drag
+bool ImageView::OnMouseEvent(const MouseEvent &mouseEvent) {
+    switch (mouseEvent.kind) {
+        case MouseEvent::kMouseEventKind_Wheel:
+            OnWheel(mouseEvent);
+            return true;
+        case MouseEvent::kMouseEventKind_Pinch: {
+            auto extents = CurrentExtents();
+            auto scale = ImageViewport::ScaleOf(extents.image, extents.view, zoom);
+            ZoomTo(scale * mouseEvent.pinchScale, PointerInView(mouseEvent));
+            return true;
+        }
+        case MouseEvent::kMouseEventKind_Press:
+            if (mouseEvent.button != MouseEvent::kButtonLeft) {
+                return false;
+            }
+            dragFrom = PointerInView(mouseEvent);
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The image follows the pointer
+void ImageView::OnMouseDrag(const MouseEvent &mouseEvent) {
+    if (mouseEvent.kind != MouseEvent::kMouseEventKind_Move) {
+        return;
+    }
+    auto pointer = PointerInView(mouseEvent);
+    PanBy({dragFrom.x - pointer.x, dragFrom.y - pointer.y});
+    dragFrom = pointer;
+}
+
+// A backend that knows only notches (wheelX / wheelY 0) moves by them
+void ImageView::OnWheel(const MouseEvent &mouseEvent) {
+    auto wheelX = mouseEvent.wheelX;
+    auto wheelY = mouseEvent.wheelY;
+    if ((wheelX == 0.0f) && (wheelY == 0.0f)) {
+        wheelY = (float)mouseEvent.wheelDelta;
+    }
+    bool isAlt = (mouseEvent.modifiers & (Keyboard::kMod_LeftAlt | Keyboard::kMod_RightAlt)) != 0;
+    if (isAlt) {
+        auto extents = CurrentExtents();
+        auto scale = ImageViewport::ScaleOf(extents.image, extents.view, zoom);
+        ZoomTo(scale * std::pow(kWheelZoomFactor, wheelY), PointerInView(mouseEvent));
+        return;
+    }
+    // Up / positive scrolls towards the image's top, as the text scrolls up
+    auto contentRect = GetContentRect();
+    auto extents = CurrentExtents();
+    auto cellWidth = (contentRect.Width() > 0) ? extents.view.width / (float)contentRect.Width() : 0.0f;
+    auto cellHeight = (contentRect.Height() > 0) ? extents.view.height / (float)contentRect.Height() : 0.0f;
+    PanBy({wheelX * kWheelPanCells * cellWidth, -wheelY * kWheelPanCells * cellHeight});
+}
+
+// 'newZoom' (fit, or a scale - kept inside the viewport's range) with the image pixel under 'anchor' kept where it is.
+// A zoom out the range would turn into a zoom in (a huge image fits below kMinZoom) does nothing.
+void ImageView::ZoomTo(float newZoom, const PixelPoint &anchor) {
+    auto extents = CurrentExtents();
+    if (extents.IsEmpty()) {
+        return;
+    }
+    if (!ImageViewport::IsFit(newZoom)) {
+        auto scale = ImageViewport::ScaleOf(extents.image, extents.view, zoom);
+        auto clamped = std::clamp(newZoom, ImageViewport::kMinZoom, ImageViewport::kMaxZoom);
+        if ((newZoom < scale) && (clamped > scale)) {
+            return;
+        }
+        newZoom = clamped;
+    }
+    centre = ImageViewport::ZoomAround(extents.image, extents.view, zoom, centre, newZoom, anchor);
+    zoom = newZoom;
+    InvalidateView();
+}
+
+// Panning at fit pans the scale fit came to - fit is left only by a zoom
+void ImageView::PanBy(const PixelPoint &screenDelta) {
+    auto extents = CurrentExtents();
+    if (extents.IsEmpty()) {
+        return;
+    }
+    centre = ImageViewport::Pan(extents.image, extents.view, zoom, centre, screenDelta);
+    InvalidateView();
+}
+
+ImageView::Extents ImageView::CurrentExtents() {
+    Extents extents;
+    auto imageBuffer = ImageBufferOf();
+    if ((window == nullptr) || (imageBuffer == nullptr) || !imageBuffer->IsDecoded()) {
+        return extents;
+    }
+    auto &image = imageBuffer->Image();
+    extents.image = {(float)image.Width(), (float)image.Height()};
+    extents.view = window->GetContentDC().PixelExtent();
+    return extents;
+}
+
+// The pointer in the view's screen pixels: its cell from the content's top left, and where in the cell
+PixelPoint ImageView::PointerInView(const MouseEvent &mouseEvent) {
+    auto contentRect = GetContentRect();
+    auto extents = CurrentExtents();
+    if ((contentRect.Width() <= 0) || (contentRect.Height() <= 0)) {
+        return {};
+    }
+    auto cellWidth = extents.view.width / (float)contentRect.Width();
+    auto cellHeight = extents.view.height / (float)contentRect.Height();
+    auto origin = contentRect.TopLeft();
+    return {((float)(mouseEvent.x - origin.x) + mouseEvent.subCellX) * cellWidth,
+            ((float)(mouseEvent.y - origin.y) + mouseEvent.subCellY) * cellHeight};
+}
+
+PixelPoint ImageView::ViewCentre(const Extents &extents) const {
+    return {extents.view.width / 2.0f, extents.view.height / 2.0f};
+}
+
 ImageBuffer::Ref ImageView::ImageBufferOf() const {
     if (document == nullptr) {
         return nullptr;
@@ -90,7 +265,6 @@ void ImageView::DrawPixels(const DrawContext &dc, const ImageBuffer &imageBuffer
     auto &image = imageBuffer.Image();
     PixelSize imageSize = {(float)image.Width(), (float)image.Height()};
     auto placement = ImageViewport::Place(imageSize, dc.PixelExtent(), zoom, centre);
-    lastScale = placement.scale;
     if (placement.dst.IsEmpty()) {
         return;
     }
@@ -167,9 +341,12 @@ std::pair<std::u32string, std::u32string> ImageView::GetStatusBarInfo() {
         return {statusCenter, statusRight};
     }
     statusCenter += U" | " + Describe(*imageBuffer);
-    if (imageBuffer->IsDecoded() && (lastScale > 0.0f)) {
+    // From the zoom as it is now - the status line is drawn before the view, so the last draw's scale is a step behind
+    auto extents = CurrentExtents();
+    if (!extents.IsEmpty()) {
+        auto scale = ImageViewport::ScaleOf(extents.image, extents.view, zoom);
         char buf[32];
-        snprintf(buf, sizeof(buf), "%d%%%s", (int)std::lround(lastScale * 100.0f), (zoom == ImageViewport::kZoomFit) ? " (fit)" : "");
+        snprintf(buf, sizeof(buf), "%d%%%s", (int)std::lround(scale * 100.0f), ImageViewport::IsFit(zoom) ? " (fit)" : "");
         statusRight = UnicodeHelper::utf8to32(buf);
     }
     return {statusCenter, statusRight};

@@ -172,6 +172,12 @@ namespace gedit {
                 document->SetViewMode(mode);
             }
             ApplyViewMode(mode);
+            // The gutter and the minimap show for text only (their IsVisible): the editor row is laid out again for
+            // them. A document switch needs nothing - its re-init lays the row out from the new document's mode.
+            if (RuntimeConfig::Instance().HasRootView()) {
+                RuntimeConfig::Instance().GetRootView().Initialize();
+                RuntimeConfig::Instance().GetRootView().InvalidateAll();
+            }
         }
 
         static std::u32string RefusedModeMessage(DocumentViewMode mode) {

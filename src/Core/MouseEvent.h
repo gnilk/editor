@@ -22,6 +22,7 @@ namespace gedit {
             kMouseEventKind_Move,       // with a button held: a drag; without one (kButtonNone): a modifier is held (#92)
             kMouseEventKind_Hover,      // no button nor modifier held, into another cell - only the pointer's shape follows it
             kMouseEventKind_Leave,      // RootView: the pointer left the view that got the last buttonless Move
+            kMouseEventKind_Pinch,      // a trackpad pinch (SDL 3.4+): pinchScale since the last one, at the pointer
         } kMouseEventKind;
 
         kMouseEventKind kind = kMouseEventKind_Press;
@@ -32,7 +33,12 @@ namespace gedit {
         float subCellX = 0.0f;
         float subCellY = 0.0f;
         int button = 0;         // valid for Press/Release/Move; raw backend button index, kButtonNone for none
-        int wheelDelta = 0;     // valid for Wheel; positive/negative notch count
+        int wheelDelta = 0;     // valid for Wheel; positive/negative notch count - 0 when only a fraction of one came
+        // Valid for Wheel: what the backend reported, in notches and their fractions (a trackpad's), both axes - y
+        // positive up, as wheelDelta; x positive right. A backend that only knows notches leaves them 0 (use wheelDelta).
+        float wheelX = 0.0f;
+        float wheelY = 0.0f;
+        float pinchScale = 1.0f; // valid for Pinch; > 1 zooms in, < 1 out
         int clicks = 1;         // valid for Press; 1 = single, 2 = double, 3 = triple. Default for release/wheel/move.
         uint8_t modifiers = 0;  // Keyboard::kModifierKeys mask, same as KeyPress::modifiers
     };

@@ -17,6 +17,7 @@
 #include "Core/FileKinds.h"
 #include "Core/ImageBuffer.h"
 #include "Core/ImageViewport.h"
+#include "Core/KeyMappingCache.h"
 #include "Core/Session/SessionState.h"
 
 using namespace gedit;
@@ -42,6 +43,11 @@ extern "C" {
     DLL_EXPORT int test_imageview_zoomcentre(ITesting *t);
     DLL_EXPORT int test_imageview_panclamp(ITesting *t);
     DLL_EXPORT int test_imageview_stepzoom(ITesting *t);
+    DLL_EXPORT int test_imageview_fitview(ITesting *t);
+    DLL_EXPORT int test_imageview_zoomaround(ITesting *t);
+    DLL_EXPORT int test_imageview_zoomfromfit(ITesting *t);
+    DLL_EXPORT int test_imageview_pan(ITesting *t);
+    DLL_EXPORT int test_imageview_keymap(ITesting *t);
     DLL_EXPORT int test_imageview_filebytes(ITesting *t);
     DLL_EXPORT int test_imageview_bytenav(ITesting *t);
 }
@@ -303,6 +309,117 @@ DLL_EXPORT int test_imageview_stepzoom(ITesting *t) {
     TR_ASSERT(t, IsNear(ImageViewport::StepZoom(0.3f, -1), 0.25f));
     TR_ASSERT(t, IsNear(ImageViewport::StepZoom(16, 3), ImageViewport::kMaxZoom));
     TR_ASSERT(t, IsNear(ImageViewport::StepZoom(0.25f, -5), ImageViewport::kMinZoom));
+    return kTR_Pass;
+}
+
+// Fit the view (F) fills it along the image's longer side - a small image enlarged, unlike the fit a file opens at
+DLL_EXPORT int test_imageview_fitview(ITesting *t) {
+    // Landscape into a square: the width fills it
+    auto wide = ImageViewport::Place({40, 20}, {400, 400}, ImageViewport::kZoomFitView, {});
+    TR_ASSERT(t, IsNear(wide.scale, 10) && IsNear(wide.dst.width, 400) && IsNear(wide.dst.height, 200));
+    TR_ASSERT(t, wide.scaleMode == kPixelScale::kNearest);
+    // Portrait: the height
+    auto tall = ImageViewport::Place({20, 40}, {400, 200}, ImageViewport::kZoomFitView, {});
+    TR_ASSERT(t, IsNear(tall.dst.height, 200) && IsNear(tall.dst.width, 100));
+    // A large image fits the same way either fit
+    auto large = ImageViewport::Place({800, 400}, {400, 400}, ImageViewport::kZoomFitView, {});
+    TR_ASSERT(t, IsNear(large.scale, 0.5f));
+    // Not past the zoom range
+    TR_ASSERT(t, IsNear(ImageViewport::FitScale({1, 1}, {4000, 4000}, true), ImageViewport::kMaxZoom));
+    TR_ASSERT(t, ImageViewport::IsFit(ImageViewport::kZoomFitView) && !ImageViewport::IsFit(1));
+    return kTR_Pass;
+}
+
+// Zooming around a point keeps the image pixel under it under it - the wheel and a pinch zoom at the pointer
+DLL_EXPORT int test_imageview_zoomaround(ITesting *t) {
+    PixelSize image = {1000, 1000};
+    PixelSize view = {200, 100};
+    PixelPoint centre = {500, 500};
+    PixelPoint anchor = {150, 20};
+    auto before = ImageViewport::ImagePointAt(ImageViewport::Place(image, view, 1, centre), anchor);
+    for (float newZoom : {2.0f, 4.0f, 1.5f, 0.75f}) {
+        auto newCentre = ImageViewport::ZoomAround(image, view, 1, centre, newZoom, anchor);
+        auto after = ImageViewport::ImagePointAt(ImageViewport::Place(image, view, newZoom, newCentre), anchor);
+        TR_ASSERT(t, IsNear(after.x, before.x) && IsNear(after.y, before.y));
+    }
+    // Around the view's centre the centre stays
+    auto same = ImageViewport::ZoomAround(image, view, 1, centre, 4, {100, 50});
+    TR_ASSERT(t, IsNear(same.x, 500) && IsNear(same.y, 500));
+    // Near an edge the clamp wins: no gap comes inside the view
+    auto edge = ImageViewport::ZoomAround(image, view, 2, {50, 25}, 1, {0, 0});
+    auto placement = ImageViewport::Place(image, view, 1, edge);
+    TR_ASSERT(t, placement.src.x >= 0.0f && placement.src.y >= 0.0f);
+    return kTR_Pass;
+}
+
+// From fit the first zoom starts where fit showed the image - not at its top left (fit keeps no centre)
+DLL_EXPORT int test_imageview_zoomfromfit(ITesting *t) {
+    PixelSize image = {800, 400};
+    PixelSize view = {400, 400};        // fit: 0.5, the image at y 100..300
+    auto centre = ImageViewport::ZoomAround(image, view, ImageViewport::kZoomFit, {}, 1, {200, 200});
+    TR_ASSERT(t, IsNear(centre.x, 400) && IsNear(centre.y, 200));
+    // A pointer on the image's left quarter keeps that pixel
+    auto left = ImageViewport::ZoomAround(image, view, ImageViewport::kZoomFit, {}, 1, {100, 200});
+    auto placement = ImageViewport::Place(image, view, 1, left);
+    TR_ASSERT(t, IsNear(ImageViewport::ImagePointAt(placement, {100, 200}).x, 200));
+    // Back to fit: the whole image, whatever the centre was
+    auto fit = ImageViewport::Place(image, view, ImageViewport::kZoomFit, left);
+    TR_ASSERT(t, IsNear(fit.src.width, 800) && IsNear(fit.src.x, 0));
+    return kTR_Pass;
+}
+
+// A pan moves the shown part by screen pixels / scale, from where it is shown; it stops at the edges
+DLL_EXPORT int test_imageview_pan(ITesting *t) {
+    PixelSize image = {1000, 1000};
+    PixelSize view = {200, 100};
+    auto moved = ImageViewport::Pan(image, view, 2, {500, 500}, {20, -10});
+    TR_ASSERT(t, IsNear(moved.x, 510) && IsNear(moved.y, 495));
+    // Past the edge: at the edge, and the first pan back moves at once (the centre was clamped, not kept past it)
+    auto atEdge = ImageViewport::Pan(image, view, 2, {500, 500}, {-5000, 0});
+    TR_ASSERT(t, IsNear(atEdge.x, 50));
+    auto back = ImageViewport::Pan(image, view, 2, {-9999, 500}, {20, 0});
+    TR_ASSERT(t, IsNear(back.x, 60));
+    // An image that fits doesn't move
+    auto fits = ImageViewport::Pan({100, 50}, view, ImageViewport::kZoomFit, {}, {30, 30});
+    TR_ASSERT(t, IsNear(fits.x, 50) && IsNear(fits.y, 25));
+    return kTR_Pass;
+}
+
+// The shipped image keymap: bare keys zoom and pan, Alt+letter is still the UI's (view height, mode switch), Alt+1 is
+// still buffer 1, and the arrows come from default_keymap
+DLL_EXPORT int test_imageview_keymap(ITesting *t) {
+    auto keymap = KeyMappingCache::Instance().GetOrLoad("imageview_keymap");
+    TR_ASSERT(t, keymap != nullptr);
+    auto press = [](char32_t key, uint8_t modifiers) {
+        KeyPress kp = {};
+        kp.isKeyValid = true;
+        kp.key = key;
+        kp.modifiers = modifiers;
+        return kp;
+    };
+    auto actionOf = [&](char32_t key, uint8_t modifiers) {
+        auto action = keymap->ActionFromKeyPress(press(key, modifiers));
+        return action.has_value() ? *action : EditorAction{};
+    };
+    TR_ASSERT(t, actionOf('w', 0).uiAction == kUIAction::kUIActionLineUp);
+    TR_ASSERT(t, actionOf('d', 0).uiAction == kUIAction::kUIActionLineRight);
+    TR_ASSERT(t, actionOf('e', 0).action == kAction::kActionImageZoomIn);
+    TR_ASSERT(t, actionOf('=', 0).action == kAction::kActionImageZoomIn);
+    TR_ASSERT(t, actionOf('=', Keyboard::kMod_LeftAlt).action == kAction::kActionImageZoomIn);
+    TR_ASSERT(t, actionOf('q', 0).action == kAction::kActionImageZoomOut);
+    TR_ASSERT(t, actionOf('f', 0).action == kAction::kActionImageZoomFit);
+    TR_ASSERT(t, actionOf('0', Keyboard::kMod_LeftAlt).action == kAction::kActionImageZoomFit);
+    TR_ASSERT(t, actionOf('r', 0).action == kAction::kActionImageZoomActual);
+    TR_ASSERT(t, actionOf('1', 0).action == kAction::kActionImageZoomActual);
+    TR_ASSERT(t, actionOf('w', Keyboard::kMod_LeftAlt).uiAction == kUIAction::kUIActionDecreaseViewHeight);
+    TR_ASSERT(t, actionOf('r', Keyboard::kMod_LeftAlt).action == kAction::kActionViewModeText);
+    TR_ASSERT(t, actionOf('e', Keyboard::kMod_LeftAlt).action == kAction::kActionSwitchToEditor);
+    TR_ASSERT(t, actionOf('1', Keyboard::kMod_LeftAlt).action == kAction::kActionSwitchToBuffer);
+    KeyPress up = {};
+    up.isSpecialKey = true;
+    up.specialKey = Keyboard::kKeyCode_UpArrow;
+    auto upAction = keymap->ActionFromKeyPress(up);
+    TR_ASSERT(t, upAction.has_value() && (upAction->uiAction == kUIAction::kUIActionLineUp));
     return kTR_Pass;
 }
 

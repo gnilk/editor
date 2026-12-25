@@ -79,6 +79,7 @@ namespace gedit {
         std::optional<int> ModifierMask(kActionModifier modifier) const;
 
     protected:
+        static EditorAction ActionFrom(ActionItem &actionItem, const KeyPress &keyPress);
         bool ResolveInheritance(const ConfigNode &cfgNode, const ParentResolver &resolveParent);
         bool ParseKeyPressCombinationString(const std::string &actionName, const std::string &keyPressCombo, const std::map<std::string, std::string> &keymapModifiers);
         bool ValidateModifiers(const std::map<std::string, std::string> &keymapModifiers);

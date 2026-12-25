@@ -449,6 +449,10 @@ bool WorkspaceView::OnMouseEvent(const MouseEvent &mouseEvent) {
         case MouseEvent::kMouseEventKind_Press:
             return OnMousePressedEvent(mouseEvent);
         case MouseEvent::kMouseEventKind_Wheel:
+            // Scrolls by whole notches - a fraction of one (a trackpad) moves nothing until they add up
+            if (mouseEvent.wheelDelta == 0) {
+                return true;
+            }
             treeView->MoveSelectionByRows(-mouseEvent.wheelDelta * linesPerScrollWheelNotch);
             NotifyActiveFolderNodeIfChanged(treeView);
             InvalidateAll();

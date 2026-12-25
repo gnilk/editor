@@ -573,12 +573,15 @@ void SDLScreen::PollEvents() {
                 MouseEvent me;
                 me.kind = MouseEvent::kMouseEventKind_Wheel;
                 SetMousePosition(me, event.wheel.mouse_x, event.wheel.mouse_y);
-                // A trackpad / Magic Mouse reports fractions of a notch: add them up and send whole notches, or a
-                // slow scroll does nothing and a fast one jumps
+                // A trackpad / Magic Mouse reports fractions of a notch: add them up for wheelDelta, whole notches, or a
+                // slow scroll does nothing and a fast one jumps. The fractions go too (wheelX / wheelY), for a view that
+                // moves smoothly (the image view) - a view that scrolls by notches takes nothing from a wheelDelta of 0.
                 wheelRemainder += event.wheel.y;
                 me.wheelDelta = (int)wheelRemainder;
                 wheelRemainder -= (float)me.wheelDelta;
-                if (me.wheelDelta == 0) {
+                me.wheelX = event.wheel.x;
+                me.wheelY = event.wheel.y;
+                if ((me.wheelX == 0.0f) && (me.wheelY == 0.0f)) {
                     break;
                 }
                 me.modifiers = keyDriver->TranslateModifiers(SDL_GetModState());
@@ -587,6 +590,27 @@ void SDLScreen::PollEvents() {
                 });
                 break;
             }
+
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+            // A trackpad pinch (SDL 3.4) - the image view zooms with it. The event says no position: the pointer's.
+            case SDL_EVENT_PINCH_UPDATE: {
+                MouseEvent me;
+                me.kind = MouseEvent::kMouseEventKind_Pinch;
+                float pointerX = 0.0f;
+                float pointerY = 0.0f;
+                SDL_GetMouseState(&pointerX, &pointerY);
+                SetMousePosition(me, pointerX, pointerY);
+                me.pinchScale = event.pinch.scale;
+                if ((me.pinchScale <= 0.0f) || (me.pinchScale == 1.0f)) {
+                    break;
+                }
+                me.modifiers = keyDriver->TranslateModifiers(SDL_GetModState());
+                Runloop::PostMessage(0, [me](uint32_t) {
+                    Runloop::ProcessMouseEvent(me);
+                });
+                break;
+            }
+#endif
 
             // SDL3: window sub-events are now first-class event types
             case SDL_EVENT_WINDOW_RESIZED:

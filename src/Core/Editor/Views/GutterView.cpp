@@ -41,6 +41,11 @@ void GutterView::ReInitView() {
 
 
 
+bool GutterView::IsVisible() {
+    auto document = Editor::Instance().GetActiveDocument();
+    return ViewBase::IsVisible() && ((document == nullptr) || (document->GetViewMode() == DocumentViewMode::kText));
+}
+
 void GutterView::DrawViewContents() {
 
     // Can't draw if no parent.. (as it will hold the shared data

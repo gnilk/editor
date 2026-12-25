@@ -79,17 +79,22 @@ namespace gedit {
 
             // 1) Calculate amount occupied by fixed width items
             int fixedWidth = 0;
-            int nFixed = 0;
             for(auto &view : viewStack) {
                 if (view.view->IsVisible() && (view.layout == kFixed)) {
                     fixedWidth += view.view->GetViewRect().Width();
-                    nFixed++;
                 }
             }
-            // 2) Distribute the rest amongst the flexible width items..
+            // 2) Distribute the rest amongst the visible flexible width items - a hidden fixed one is neither (it was
+            //    counted as flexible, halving the editor when the gutter hides, image-view phase 2)
+            int nFlexible = 0;
+            for (auto &view : viewStack) {
+                if ((view.layout != kFixed) && view.view->IsVisible()) {
+                    nFlexible++;
+                }
+            }
             int flexWidth = 0;
-            if ((viewStack.size() - nFixed) > 0) {
-                flexWidth = (GetContentRect().Width() - fixedWidth) / (viewStack.size() - nFixed);
+            if (nFlexible > 0) {
+                flexWidth = (GetContentRect().Width() - fixedWidth) / nFlexible;
             }
 
             // All subwindows are full height (enforced)

@@ -1,9 +1,23 @@
 #
 # Keymap file for the (read-only) image view (docs/image-view.md §4).
 #
-# Nothing to type into: the view-mode switches and the UI keys come from default_keymap. Zoom and pan arrive in
-# phase 2.
+# Nothing to type into, so the zoom and pan keys need no modifier - a cluster under the left hand (the right one is on
+# the trackpad or the mouse): W A S D pan (as the arrows; Shift+arrow or PgUp / PgDn a bigger step), E / Q zoom in /
+# out, F fits, R is 1:1 ('real size'). '=' '-' '0' '1' too (no Shift on a US layout), and Alt+= / Alt+- / Alt+0. Not
+# Alt+1: that is buffer 1 (default_keymap). Alt+letter stays UI control - a bare letter here never takes it.
+#
+# The wheel / two fingers pan, Alt+wheel and a pinch zoom around the pointer, a drag pans (ImageView).
 #
 keymap: {
-  inherit: default_keymap
+  inherit: default_keymap,
+  actions: {
+    NavigateLineUp: "'w'",
+    NavigateLineDown: "'s'",
+    NavigateLeft: "'a'",
+    NavigateRight: "'d'",
+    ImageZoomIn: ["'e'", "'='", "KeyCode_Alt + '='"],
+    ImageZoomOut: ["'q'", "'-'", "KeyCode_Alt + '-'"],
+    ImageZoomFit: ["'f'", "'0'", "KeyCode_Alt + '0'"],
+    ImageZoomActual: ["'r'", "'1'"],
+  }
 }

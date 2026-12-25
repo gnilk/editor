@@ -47,7 +47,7 @@ ImageViewport::Placement ImageViewport::Place(const PixelSize &image, const Pixe
     if (image.IsEmpty() || view.IsEmpty()) {
         return placement;
     }
-    placement.scale = (zoom <= kZoomFit) ? FitScale(image, view) : std::clamp(zoom, kMinZoom, kMaxZoom);
+    placement.scale = ScaleOf(image, view, zoom);
     auto x = PlaceAxis(image.width, view.width, placement.scale, centre.x);
     auto y = PlaceAxis(image.height, view.height, placement.scale, centre.y);
     placement.src = {x.srcStart, y.srcStart, x.srcLength, y.srcLength};
@@ -56,11 +56,12 @@ ImageViewport::Placement ImageViewport::Place(const PixelSize &image, const Pixe
     return placement;
 }
 
-float ImageViewport::FitScale(const PixelSize &image, const PixelSize &view) {
+float ImageViewport::FitScale(const PixelSize &image, const PixelSize &view, bool isEnlarging) {
     if (image.IsEmpty() || view.IsEmpty()) {
         return 1.0f;
     }
-    return std::min({1.0f, view.width / image.width, view.height / image.height});
+    auto scale = std::min(view.width / image.width, view.height / image.height);
+    return std::min(scale, isEnlarging ? kMaxZoom : 1.0f);
 }
 
 float ImageViewport::StepZoom(float scale, int steps) {
@@ -78,4 +79,41 @@ PixelPoint ImageViewport::ClampCentre(const PixelSize &image, const PixelSize &v
         return centre;
     }
     return {ClampAxis(image.width, view.width / scale, centre.x), ClampAxis(image.height, view.height / scale, centre.y)};
+}
+
+float ImageViewport::ScaleOf(const PixelSize &image, const PixelSize &view, float zoom) {
+    if (IsFit(zoom)) {
+        return FitScale(image, view, zoom == kZoomFitView);
+    }
+    return std::clamp(zoom, kMinZoom, kMaxZoom);
+}
+
+PixelPoint ImageViewport::ImagePointAt(const Placement &placement, const PixelPoint &viewPoint) {
+    if (placement.scale <= 0.0f) {
+        return {};
+    }
+    return {placement.src.x + (viewPoint.x - placement.dst.x) / placement.scale,
+            placement.src.y + (viewPoint.y - placement.dst.y) / placement.scale};
+}
+
+PixelPoint ImageViewport::ZoomAround(const PixelSize &image, const PixelSize &view, float zoom, const PixelPoint &centre,
+                                     float newZoom, const PixelPoint &anchor) {
+    if (image.IsEmpty() || view.IsEmpty()) {
+        return centre;
+    }
+    auto pinned = ImagePointAt(Place(image, view, zoom, centre), anchor);
+    auto newScale = ScaleOf(image, view, newZoom);
+    PixelPoint newCentre = {pinned.x - (anchor.x - view.width / 2.0f) / newScale,
+                            pinned.y - (anchor.y - view.height / 2.0f) / newScale};
+    return ClampCentre(image, view, newScale, newCentre);
+}
+
+PixelPoint ImageViewport::Pan(const PixelSize &image, const PixelSize &view, float zoom, const PixelPoint &centre,
+                              const PixelPoint &screenDelta) {
+    if (image.IsEmpty() || view.IsEmpty()) {
+        return centre;
+    }
+    auto scale = ScaleOf(image, view, zoom);
+    auto shown = ClampCentre(image, view, scale, centre);
+    return ClampCentre(image, view, scale, {shown.x + screenDelta.x / scale, shown.y + screenDelta.y / scale});
 }

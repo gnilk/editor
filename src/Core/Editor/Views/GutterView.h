@@ -25,6 +25,9 @@ namespace gedit {
         void InitView() override;
         void ReInitView() override;
         void DrawViewContents() override;
+        // Text-editor chrome: only while the active document is shown as text - the editor row's stack leaves no
+        // column for it otherwise (the hex and image views get the width)
+        bool IsVisible() override;
 
         // Where the change mark goes: between the line number ('%6zu') and the active line's '*'
         static constexpr int CHANGE_MARK_COLUMN = 6;

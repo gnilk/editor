@@ -179,7 +179,16 @@ Files: `Assets/Resources/macOS/hexview_keymap.yml`, `Assets/Resources/Linux/hexv
 
 ## Image view
 
-No bindings of its own.
+| Action | macOS | Linux / terminal |
+|---|---|---|
+| Navigate line up (`NavigateLineUp`) | `w` | `w` |
+| Navigate line down (`NavigateLineDown`) | `s` | `s` |
+| Navigate left (`NavigateLeft`) | `a` | `a` |
+| Navigate right (`NavigateRight`) | `d` | `d` |
+| Image zoom in (`ImageZoomIn`) | `e`, `=`, `Opt+=` | `e`, `=`, `Alt+=` |
+| Image zoom out (`ImageZoomOut`) | `q`, `-`, `Opt+-` | `q`, `-`, `Alt+-` |
+| Image zoom fit (`ImageZoomFit`) | `f`, `0`, `Opt+0` | `f`, `0`, `Alt+0` |
+| Image zoom actual (`ImageZoomActual`) | `r`, `1` | `r`, `1` |
 
 Inherits `default_keymap`.
 

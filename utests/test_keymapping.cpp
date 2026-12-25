@@ -34,6 +34,7 @@ DLL_EXPORT int test_keymapping_mouse_errors(ITesting *t);
 DLL_EXPORT int test_keymapping_mouse_notinherited(ITesting *t);
 DLL_EXPORT int test_keymapping_section(ITesting *t);
 DLL_EXPORT int test_keymapping_usability_gaps(ITesting *t);
+DLL_EXPORT int test_keymapping_altexact(ITesting *t);
 }
 
 //
@@ -715,5 +716,30 @@ DLL_EXPORT int test_keymapping_altgrtext(ITesting *t) {
     TR_ASSERT(t, !Keyboard::IsAltGrText(Keyboard::kMod_LeftAlt | Keyboard::kMod_RightAlt, true));
     TR_ASSERT(t, !Keyboard::IsAltGrText(Keyboard::kMod_RightAlt | Keyboard::kMod_LeftCommand, true));
     TR_ASSERT(t, !Keyboard::IsAltGrText(0, true));
+    return kTR_Pass;
+}
+
+// A bare letter binding (the image view's 'w' pans) doesn't take Alt+that letter from an Alt binding (Alt+W, view height)
+// that comes after it - bindings come in action-name order and a child's before its parent's. Alt with a character no
+// binding asks Alt for (AltGr's '[' on Linux) still reaches the plain one.
+DLL_EXPORT int test_keymapping_altexact(ITesting *t) {
+    KeyMapping keyMapping;
+    auto cfgNode = ConfigNode::FromString("{ actions: { ImageZoomIn: \"'w'\", UIDecreaseViewHeight: \"KeyCode_Alt + 'w'\", "
+                                          "             StartSearch: \"'['\" } }");
+    TR_ASSERT(t, cfgNode.has_value());
+    TR_ASSERT(t, keyMapping.Initialize(cfgNode.value()));
+    auto press = [](char32_t key, uint8_t modifiers) {
+        KeyPress kp = {};
+        kp.isKeyValid = true;
+        kp.key = key;
+        kp.modifiers = modifiers;
+        return kp;
+    };
+    auto action = keyMapping.ActionFromKeyPress(press('w', 0));
+    TR_ASSERT(t, action.has_value() && (action->action == kAction::kActionImageZoomIn));
+    action = keyMapping.ActionFromKeyPress(press('w', Keyboard::kMod_LeftAlt));
+    TR_ASSERT(t, action.has_value() && (action->uiAction == kUIAction::kUIActionDecreaseViewHeight));
+    action = keyMapping.ActionFromKeyPress(press('[', Keyboard::kMod_RightAlt));
+    TR_ASSERT(t, action.has_value() && (action->action == kAction::kActionStartSearch));
     return kTR_Pass;
 }

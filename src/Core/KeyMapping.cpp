@@ -90,7 +90,11 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"UISwitchToProject",       kAction::kActionSwitchToProject},
         {"UIViewModeText",          kAction::kActionViewModeText},
         {"UIViewModeHex",           kAction::kActionViewModeHex},
-        {"UIViewModeImage",         kAction::kActionViewModeImage}
+        {"UIViewModeImage",         kAction::kActionViewModeImage},
+        {"ImageZoomIn",             kAction::kActionImageZoomIn},
+        {"ImageZoomOut",            kAction::kActionImageZoomOut},
+        {"ImageZoomFit",            kAction::kActionImageZoomFit},
+        {"ImageZoomActual",         kAction::kActionImageZoomActual}
 };
 
 // Toolkit-owned actions (kUIAction, AI-4) - the shared navigation set + view management,
@@ -300,21 +304,29 @@ kAction KeyMapping::ActionFromName(const std::string &strAction) {
 
 
 // Translate from KeyPress to Action..
+// Two passes: a binding that matches the press's Alt first, then one that ignores it (IsAltLenientMatch) - a bare 'w'
+// (the image view's pan) must not take Alt+W from the view-height binding after it, while AltGr's '[' still reaches '['
 std::optional<EditorAction> KeyMapping::ActionFromKeyPress(const KeyPress &keyPress) {
-    auto logger = gnilk::Logger::GetLogger("KeyMapping");
-    for (auto &actionItem: actionItems) {
-        if (actionItem->MatchKeyPress(keyPress)) {
-            logger->Debug("ActionItem found - %s", actionItem->Name().c_str());
-            EditorAction kpAction;
-            kpAction.action = actionItem->GetAction();
-            kpAction.uiAction = actionItem->GetUIAction();
-            kpAction.modifierMask = keyPress.modifiers; // redundant..
-            kpAction.actionModifier = actionItem->GetActionModifier();
-            kpAction.keyPress = keyPress;
-            return kpAction;
+    for (bool isLenientPass : {false, true}) {
+        for (auto &actionItem: actionItems) {
+            if ((actionItem->IsAltLenientMatch(keyPress) == isLenientPass) && actionItem->MatchKeyPress(keyPress)) {
+                return ActionFrom(*actionItem, keyPress);
+            }
         }
     }
     return {};
+}
+
+EditorAction KeyMapping::ActionFrom(ActionItem &actionItem, const KeyPress &keyPress) {
+    auto logger = gnilk::Logger::GetLogger("KeyMapping");
+    logger->Debug("ActionItem found - %s", actionItem.Name().c_str());
+    EditorAction kpAction;
+    kpAction.action = actionItem.GetAction();
+    kpAction.uiAction = actionItem.GetUIAction();
+    kpAction.modifierMask = keyPress.modifiers; // redundant..
+    kpAction.actionModifier = actionItem.GetActionModifier();
+    kpAction.keyPress = keyPress;
+    return kpAction;
 }
 
 namespace {

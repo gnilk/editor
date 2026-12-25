@@ -223,6 +223,10 @@ bool EditorView::OnMouseEvent(const MouseEvent &mouseEvent) {
         case MouseEvent::kMouseEventKind_Press:
             return OnMousePressedEvent(mouseEvent);
         case MouseEvent::kMouseEventKind_Wheel:
+            // Scrolls by whole notches - a fraction of one (a trackpad) moves nothing until they add up
+            if (mouseEvent.wheelDelta == 0) {
+                return true;
+            }
             document->MoveCursorByLines(-mouseEvent.wheelDelta * linesPerScrollWheelNotch);
             InvalidateView();
             return true;

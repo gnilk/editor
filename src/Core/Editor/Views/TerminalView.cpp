@@ -151,6 +151,11 @@ bool TerminalView::OnMouseEvent(const MouseEvent &mouseEvent) {
         ClearUnderline();
         return true;
     }
+    // The terminal scrolls - and tells an app - by whole notches: a trackpad's fraction of one does nothing until they
+    // add up
+    if ((mouseEvent.kind == MouseEvent::kMouseEventKind_Wheel) && (mouseEvent.wheelDelta == 0)) {
+        return true;
+    }
     if (mouseEvent.kind == MouseEvent::kMouseEventKind_Press) {
         // A new press: an app drag before it is over (its release was lost)
         appDragButton = MouseEvent::kButtonNone;
@@ -423,6 +428,7 @@ bool TerminalView::ForwardMouseToApp(const MouseEvent &mouseEvent) {
         case MouseEvent::kMouseEventKind_Hover:
             return controller.ForwardMouse(MouseButton::kNone, MouseAction::kMotion, x, y, modifiers);
         case MouseEvent::kMouseEventKind_Leave:
+        case MouseEvent::kMouseEventKind_Pinch:
             return false;
         case MouseEvent::kMouseEventKind_Wheel: {
             auto wheel = (mouseEvent.wheelDelta > 0) ? MouseButton::kWheelUp : MouseButton::kWheelDown;

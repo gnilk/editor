@@ -159,6 +159,10 @@ bool MessagesView::OnMouseEvent(const MouseEvent &mouseEvent) {
     if ((mouseEvent.kind != MouseEvent::kMouseEventKind_Wheel) && (mouseEvent.kind != MouseEvent::kMouseEventKind_Press)) {
         return false;
     }
+    // Whole notches only - a trackpad's fraction of one moves nothing until they add up
+    if ((mouseEvent.kind == MouseEvent::kMouseEventKind_Wheel) && (mouseEvent.wheelDelta == 0)) {
+        return true;
+    }
     Refresh();
     if (mouseEvent.kind == MouseEvent::kMouseEventKind_Wheel) {
         MoveSelection(-mouseEvent.wheelDelta);

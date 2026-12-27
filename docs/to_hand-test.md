@@ -2,6 +2,14 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-27 - Cmd+W closes the active file (`feature/close-file-key`, not merged; the `close_file` check covers the Linux keys on ANSI)
+
+- [x] SDL window, Mac: Cmd+W in the editor closes the active file; with unsaved changes (autosave off, or quick) it asks
+      Save / Discard / Cancel first
+- [x] Cmd+W in the image view and in the hex view closes that file too
+- [x] Cmd+W in a terminal tab still closes the tab (not a file); in the open-files list (Cmd+E) the selected file
+- [ ] Linux SDL3: Ctrl+W in the editor closes the file; in a terminal at the prompt it deletes a word, Ctrl+Shift+W the tab
+
 ## 2026-12-27 - Go to definition on a bare call, open-bugs #48 (on dev 30cdb22a)
 
 - [x] in `ImageView.cpp`, Go to definition on the bare `SetDocument(` (line 27): straight to `ImageView::SetDocument` -

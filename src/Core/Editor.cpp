@@ -938,6 +938,9 @@ void Editor::HandleGlobalAction(const EditorAction &kpAction) {
         } else if (kpAction.action == kAction::kActionSave) {
             // The '.s' path, so a file changed on disk still asks first (hitlist #58)
             PluginExecutor::Execute("save");
+        } else if (kpAction.action == kAction::kActionCloseFile) {
+            // The '.cb' path: unsaved changes ask Save / Discard / Cancel, as the open-files list does
+            PluginExecutor::Execute("closeactive");
         } else if (kpAction.action == kAction::kActionFind) {
             ActionHelper::ShowFind();
         } else if (kpAction.action == kAction::kActionGotoSymbol) {

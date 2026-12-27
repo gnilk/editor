@@ -272,6 +272,10 @@ def resolved_modifiers(name, files, cache):
     return mods
 
 
+# A child keymap's 'Unbound: <key>' - the key its parent binds goes to the view as a key press
+UNBOUND_TEXT = 'Not bound here - to the view (the shell)'
+
+
 def humanize(action):
     words = re.sub(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' ', action).split()
     if words and words[0] == 'UI':
@@ -373,8 +377,10 @@ def generate():
         if order:
             lines += ['| Action | macOS | Linux / terminal |', '|---|---|---|']
             for action in order:
-                cells = [', '.join(per[action].get(p, [])) or ('*inherited*' if inherit[p] else '-') for p, _ in PLATFORMS]
-                lines.append(f'| {humanize(action)} (`{action}`) | {cells[0]} | {cells[1]} |')
+                # 'Unbound' gives a key the inherited keymap binds back to the view - nothing to inherit where it is missing
+                missing = lambda p: '*inherited*' if (inherit[p] and action != 'Unbound') else '-'
+                cells = [', '.join(per[action].get(p, [])) or missing(p) for p, _ in PLATFORMS]
+                lines.append(f'| {UNBOUND_TEXT if action == "Unbound" else humanize(action)} (`{action}`) | {cells[0]} | {cells[1]} |')
             lines.append('')
         else:
             lines += ['No bindings of its own.', '']

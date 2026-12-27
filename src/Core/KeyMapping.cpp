@@ -84,6 +84,7 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"NewTerminal",             kAction::kActionNewTerminal},
         {"CloseTerminal",           kAction::kActionCloseTerminal},
         {"CloseFile",               kAction::kActionCloseFile},
+        {"Unbound",                 kAction::kActionUnbound},
         {"ShellCompletion",         kAction::kActionShellCompletion},
         {"UISwitchToTerminal",      kAction::kActionSwitchToTerminal},
         {"UISwitchToEditor",        kAction::kActionSwitchToEditor},
@@ -310,6 +311,10 @@ std::optional<EditorAction> KeyMapping::ActionFromKeyPress(const KeyPress &keyPr
     for (bool isLenientPass : {false, true}) {
         for (auto &actionItem: actionItems) {
             if ((actionItem->IsAltLenientMatch(keyPress) == isLenientPass) && actionItem->MatchKeyPress(keyPress)) {
+                // A child's 'Unbound' is found before the parent's binding: no action - the key press goes to the view
+                if (actionItem->GetAction() == kAction::kActionUnbound) {
+                    return {};
+                }
                 return ActionFrom(*actionItem, keyPress);
             }
         }

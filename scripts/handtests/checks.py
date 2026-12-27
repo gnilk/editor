@@ -2266,6 +2266,45 @@ open(out, "wb").write(b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack(">I
         g.kill()
 
 
+@check('Cmd/Ctrl+W closes the active file (asks when unsaved, as .cb); in the terminal Ctrl+W stays the shell\'s delete-word')
+def close_file(n):
+    sb, work = sandbox('close_file')
+    # No autosave: it would save the edit before the second Ctrl+W, which then rightly closes at once
+    user_config(sb, "main:\n  autosave_timeout_ms: 0\n")
+    write(os.path.join(work, 'a.txt'), 'first file\n')
+    write(os.path.join(work, 'b.txt'), 'second file\n')
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    tab_row = lambda g: g.screen.lines()[0]
+    g = Goat(sb, ['a.txt', 'b.txt'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('e'), 0.4)
+        n(g.wait_for(lambda g: 'a.txt' in tab_row(g) and 'b.txt' in tab_row(g), 3), f'two files open ({tab_row(g).strip()[:60]!r})')
+        active = 'b.txt' if has(g, 'second file') else 'a.txt'
+        other = 'a.txt' if active == 'b.txt' else 'b.txt'
+        # Unsaved: the question, Cancel keeps it
+        g.type('x', wait=0.3)
+        g.send(ctrl('w'), 0.6)
+        n(g.wait_text('has changes not yet saved', 3), 'unsaved: Ctrl+W asks first')
+        g.send(b'c', 0.6)
+        n(active in tab_row(g), f'... Cancel keeps it open ({tab_row(g).strip()[:60]!r})')
+        g.send(ctrl('w'), 0.6)
+        n(g.wait_text('has changes not yet saved', 3), 'Ctrl+W again: asks again')
+        g.send(b'd', 0.8)
+        n(g.wait_for(lambda g: active not in tab_row(g) and other in tab_row(g), 3), f'Discard: {active} closed ({tab_row(g).strip()[:60]!r})')
+
+        # The terminal: the shell's delete-word, the open file stays
+        g.send(alt('t'), 0.4)
+        g.type('echo kept gone', wait=0.3)
+        g.send(ctrl('w'), 0.6)
+        g.send(ENTER, 0.8)
+        n(g.wait_text('kept', 3) and not has(g, 'kept gone'), "in the terminal Ctrl+W deletes the word before the cursor ('echo kept gone' -> kept)")
+        n(other in tab_row(g), f'... and closes no file ({tab_row(g).strip()[:60]!r})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

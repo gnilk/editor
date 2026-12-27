@@ -18,6 +18,8 @@ keymap: {
     # Terminal tabs in the lower panel (docs/panel-tabs.md §6) - the terminal standard
     NewTerminal: KeyCode_Ctrl + KeyCode_Shift + 't',
     CloseTerminal: KeyCode_Ctrl + KeyCode_Shift + 'w',
+    # Ctrl+W is the shell's (delete the word before the cursor) - not default_keymap's close-the-file
+    Unbound: KeyCode_Ctrl + 'w',
     # Ctrl+C is the interrupt here, as in any terminal - copy and paste take Shift too (Ctrl+V pastes as well)
     CopyToClipboard: KeyCode_Ctrl + KeyCode_Shift + 'c',
     PasteFromClipboard: KeyCode_Ctrl + KeyCode_Shift + 'v',

@@ -76,6 +76,8 @@ keymap: {
     # (terminal.promote_sends_enter). A prompt written in a document, sent to a chat running in the terminal.
     PromoteToTerminal: CopyPasteModifier + KeyCode_Return,
     Save: "CopyPasteModifier + 's'",
+    # The active file, as '.cb' (asks when it has unsaved changes). The terminal binds its own close (its tab) first.
+    CloseFile: "CopyPasteModifier + 'w'",
 
     # Find in the active document (a dialog listing the hits) - Cmd+F / Ctrl+F
     Find: "CopyPasteModifier + 'f'",

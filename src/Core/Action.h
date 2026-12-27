@@ -79,7 +79,8 @@ namespace gedit {
         kActionSave,                    // default: Cmd/Ctrl+S - save the active buffer, as '.s' (asks when changed on disk)
         kActionNewTerminal,             // terminal: Cmd+T (Mac) / Ctrl+Shift+T (Linux) - a new terminal tab in the lower panel
         kActionCloseTerminal,           // terminal: Cmd+W (Mac) / Ctrl+Shift+W (Linux) - close the shown terminal tab
-        kActionCloseFile,               // open-files list: Cmd+W (Mac) / Ctrl+W (Linux) - close the selected file
+        kActionCloseFile,               // Cmd+W (Mac) / Ctrl+W (Linux) - the active file (asks when unsaved, as '.cb'); the open-files list: the selected one
+        kActionUnbound,                 // 'Unbound: <key>' in a child keymap gives a key its parent binds back: the view gets the key press (the Linux terminal: Ctrl+W to the shell)
 
         // Terminal actions
         kActionShellCompletion,

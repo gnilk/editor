@@ -35,6 +35,7 @@ DLL_EXPORT int test_keymapping_mouse_notinherited(ITesting *t);
 DLL_EXPORT int test_keymapping_section(ITesting *t);
 DLL_EXPORT int test_keymapping_usability_gaps(ITesting *t);
 DLL_EXPORT int test_keymapping_altexact(ITesting *t);
+DLL_EXPORT int test_keymapping_closefile(ITesting *t);
 }
 
 //
@@ -741,5 +742,47 @@ DLL_EXPORT int test_keymapping_altexact(ITesting *t) {
     TR_ASSERT(t, action.has_value() && (action->uiAction == kUIAction::kUIActionDecreaseViewHeight));
     action = keyMapping.ActionFromKeyPress(press('[', Keyboard::kMod_RightAlt));
     TR_ASSERT(t, action.has_value() && (action->action == kAction::kActionStartSearch));
+    return kTR_Pass;
+}
+
+// Cmd+W (macOS) / Ctrl+W (Linux) closes the active file in the editor and the views that inherit default_keymap; the
+// terminal and the messages tab close their tab with their own binding first. On Linux the terminal gives Ctrl+W back
+// ('Unbound') - it is the shell's delete-word - and Ctrl+Shift+W closes the tab.
+DLL_EXPORT int test_keymapping_closefile(ITesting *t) {
+    auto osSection = KeyMapping::ConfigSection();
+    struct Section { const char *name; uint8_t functionModifier; };
+    const Section sections[] = {{"macos", Keyboard::kMod_LeftCommand}, {"linux", Keyboard::kMod_LeftCtrl}};
+    for (auto &section : sections) {
+        KeyMapping::SetConfigSection(section.name);
+        KeyMappingCache::Instance().Clear();
+        auto w = LetterPress(U'w', section.functionModifier);
+        for (auto name : {"default_keymap", "workspace_keymap", "imageview_keymap", "hexview_keymap"}) {
+            auto keymap = KeyMappingCache::Instance().GetOrLoad(name);
+            TR_ASSERT(t, keymap != nullptr);
+            auto action = keymap->ActionFromKeyPress(w);
+            if (!action.has_value() || (action->action != kAction::kActionCloseFile)) {
+                fprintf(stderr, "%s %s: the close key isn't CloseFile\n", section.name, name);
+                TR_ASSERT(t, false);
+            }
+        }
+        auto terminal = KeyMappingCache::Instance().GetOrLoad("terminal_keymap");
+        TR_ASSERT(t, terminal != nullptr);
+        auto inTerminal = terminal->ActionFromKeyPress(w);
+        bool isLinux = std::string(section.name) == "linux";
+        if (isLinux) {
+            TR_ASSERT(t, !inTerminal.has_value());
+            auto shiftW = terminal->ActionFromKeyPress(LetterPress(U'w', Keyboard::kMod_LeftCtrl | Keyboard::kMod_LeftShift));
+            TR_ASSERT(t, shiftW.has_value() && (shiftW->action == kAction::kActionCloseTerminal));
+        } else {
+            TR_ASSERT(t, inTerminal.has_value() && (inTerminal->action == kAction::kActionCloseTerminal));
+        }
+        // The open-files list keeps its own: the selected file
+        auto openFiles = KeyMappingCache::Instance().GetOrLoad("openfiles_keymap");
+        TR_ASSERT(t, openFiles != nullptr);
+        auto inList = openFiles->ActionFromKeyPress(w);
+        TR_ASSERT(t, inList.has_value() && (inList->action == kAction::kActionCloseFile));
+    }
+    KeyMapping::SetConfigSection(osSection);
+    KeyMappingCache::Instance().Clear();
     return kTR_Pass;
 }

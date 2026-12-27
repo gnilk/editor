@@ -81,13 +81,17 @@ class EdgeChange:
 # A member that left one type and came to another (the same name and type): pulled up into a base, pushed down into a
 # derived type, or moved to a type the two aren't related through
 class Move:
-    def __init__(self, member, source, target, how):
-        self.member = member            # 'revision: std::atomic<uint64_t>', 'GetBufferState()'
+    def __init__(self, member, source, target, how, nested=None):
+        self.member = member            # 'revision: std::atomic<uint64_t>', 'GetBufferState()', 'enum BufferState'
         self.source, self.target = source, target
         self.how = how                  # 'pulled up' | 'pushed down' | 'moved'
+        self.nested = nested            # a nested type's (old, new) qualified names; None for a member
 
     def record(self):
-        return {"kind": "move", "member": self.member, "from": self.source, "to": self.target, "how": self.how}
+        out = {"kind": "move", "member": self.member, "from": self.source, "to": self.target, "how": self.how}
+        if self.nested:
+            out["type_from"], out["type_to"] = self.nested
+        return out
 
 
 # A member renamed - in its type ('source' == 'target'), or on the way to another (a move as well)
@@ -125,14 +129,63 @@ class StructDiff:
         self.includes_removed = sorted(base_includes - now_includes)
         base_members, now_members = members_of(base_records, self.base), members_of(now_records, self.now)
         self.base_files, self.now_files = type_files(base_records), type_files(now_records)
+        # A nested type that moved to another type, old name -> new (find_nested_moves): one type, not a removal and an
+        # addition - its edges compared under the new name
+        self.nested_moved = self.find_nested_moves(base_members, now_members)
         self.compare_edges()
         self.compare_types(base_members, now_members)
+        self.add_nested_moves()
         self.find_moves()
         self.find_renames()
 
+    # A type nested in one type at the base and in another now ('TextBuffer::BufferState' -> 'BufferBase::BufferState'):
+    # the same short name and kind, the only such pair, and the two outer types linked - one derives from the other, a
+    # member moved between them - or its contents the same. A nested type moved out to a namespace is not looked for.
+    def find_nested_moves(self, base_members, now_members):
+        def nested(model, names):
+            out = collections.defaultdict(list)
+            for name in names:
+                outer = name.rsplit("::", 1)[0] if "::" in name else None
+                if (outer is not None) and (outer in model.types):
+                    out[(name.rsplit("::", 1)[1], model.types[name]["symbol"])].append((name, outer))
+            return out
+        removed = nested(self.base, self.base.types.keys() - self.now.types.keys())
+        added = nested(self.now, self.now.types.keys() - self.base.types.keys())
+        out = {}
+        for key in sorted(removed.keys() & added.keys()):
+            if (len(removed[key]) != 1) or (len(added[key]) != 1):
+                continue
+            (old, old_outer), (new, new_outer) = removed[key][0], added[key][0]
+            same = contents(base_members.get(old)) == contents(now_members.get(new))
+            if self.outers_linked(old_outer, new_outer, base_members, now_members) or (same and contents(now_members.get(new))):
+                out[old] = new
+        return out
+
+    def outers_linked(self, a, b, base_members, now_members):
+        if (a in self.bases_of(b)) or (b in self.bases_of(a)):
+            return True
+        left = contents(base_members.get(a)) - contents(now_members.get(a))
+        came = contents(now_members.get(b)) - contents(base_members.get(b))
+        return bool(left & came)
+
+    # The nested type's name now, for a name at the base (its own nested types too)
+    def name_now(self, name):
+        for old, new in self.nested_moved.items():
+            if (name == old) or name.startswith(old + "::"):
+                return new + name[len(old):]
+        return name
+
     def compare_edges(self):
-        base = {(s, t, k): o for s, t, k, o in self.base.edges}
+        base = {(self.name_now(s), self.name_now(t), k): o for s, t, k, o in self.base.edges}
         now = {(s, t, k): o for s, t, k, o in self.now.edges}
+        # The outer type holding its nested type, which moved with it - the same holding, said by the move
+        for old, new in self.nested_moved.items():
+            source, target = old.rsplit("::", 1)[0], new.rsplit("::", 1)[0]
+            for kind in ("holds", "inherits"):
+                was, now_key = (source, new, kind), (target, new, kind)
+                if (was in base) and (now_key in now) and (was not in now) and (now_key not in base) and \
+                        (base[was] == now[now_key]):
+                    del base[was], now[now_key]
         for key in sorted(base.keys() | now.keys()):
             if key not in base:
                 self.edges.append(EdgeChange(*key, "added", None, now[key]))
@@ -142,18 +195,25 @@ class StructDiff:
                 self.edges.append(EdgeChange(*key, "changed", base[key], now[key]))
 
     def compare_types(self, base_members, now_members):
-        for name in sorted(self.now.types.keys() - self.base.types.keys()):
+        moved_to = set(self.nested_moved.values())
+        for name in sorted(self.now.types.keys() - self.base.types.keys() - moved_to):
             self.touch(name, "added", WEIGHT_EDGES)
-        for name in sorted(self.base.types.keys() - self.now.types.keys()):
+        for name in sorted(self.base.types.keys() - self.now.types.keys() - self.nested_moved.keys()):
             self.touch(name, "removed", WEIGHT_EDGES)
         # A type is changed by its own edges (what it inherits / holds), not by who holds it
+        both = {self.name_now(n) for n in self.base.types} & self.now.types.keys()
         for edge in self.edges:
-            if edge.source in self.base.types and edge.source in self.now.types:
+            if edge.source in both:
                 self.touch(edge.source, "changed", WEIGHT_EDGES)
         for name in sorted(self.base.types.keys() & self.now.types.keys()):
             rows, weight = member_rows(base_members.get(name), now_members.get(name))
             if rows:
                 self.touch(name, "changed", weight).members = rows
+        # A moved nested type, changed on the way
+        for old, new in sorted(self.nested_moved.items()):
+            rows, weight = member_rows(base_members.get(old), now_members.get(new))
+            if rows:
+                self.touch(new, "changed", weight).members = rows
         # Moved: no file that defined it at the base defines it now - a file-local type ('Fixture' in two test files) one
         # more file defines has not moved
         for name in sorted(self.base.types.keys() & self.now.types.keys()):
@@ -166,6 +226,19 @@ class StructDiff:
                 change.members = [("+", text, None) for text in describe(now_members.get(name))]
             elif change.state == "removed":
                 change.members = [("-", text, None) for text in describe(base_members.get(name))]
+
+    # A moved nested type is a line in each outer type, as a moved member is
+    def add_nested_moves(self):
+        for old, new in sorted(self.nested_moved.items()):
+            source, target = old.rsplit("::", 1)[0], new.rsplit("::", 1)[0]
+            text = f"{self.now.types[new]['symbol']} {new.rsplit('::', 1)[1]}"
+            how = self.move_how(source, target)
+            self.moves.append(Move(text, source, target, how, (old, new)))
+            self.touch(source, "changed", WEIGHT_MEMBERS).members.append((">", text, target))
+            self.touch(target, "changed", WEIGHT_MEMBERS).members.append(("<", text, source))
+
+    def move_how(self, source, target):
+        return "pulled up" if target in self.bases_of(source) else "pushed down" if source in self.bases_of(target) else "moved"
 
     # A member removed from exactly one type and added to exactly one other is a move - its two rows say where to
     def find_moves(self):
@@ -180,8 +253,7 @@ class StructDiff:
             if (len(removed[text]) != 1) or (len(added[text]) != 1) or (removed[text] == added[text]):
                 continue
             source, target = removed[text][0], added[text][0]
-            how = "pulled up" if target in self.bases_of(source) else "pushed down" if source in self.bases_of(target) else "moved"
-            self.moves.append(Move(text, source, target, how))
+            self.moves.append(Move(text, source, target, self.move_how(source, target)))
             self.types[source].members = [(">", t, target) if (s == "-") and (t == text) else (s, t, p)
                                           for s, t, p in self.types[source].members]
             self.types[target].members = [("<", t, source) if (s == "+") and (t == text) else (s, t, p)
@@ -215,7 +287,7 @@ class StructDiff:
     def rename_between(self, source, old, target, new):
         old_name, written, _ = parse_member(old[1])
         new_name, new_written, _ = parse_member(new[1])
-        how = "pulled up" if target in self.bases_of(source) else "pushed down" if source in self.bases_of(target) else "moved"
+        how = self.move_how(source, target)
         text = rename_text(old_name, written, new_name, new_written)
         self.types[source].members = [(">", text, target) if row is old else row for row in self.types[source].members]
         self.types[target].members = [("<", text, source) if row is new else row for row in self.types[target].members]
@@ -266,6 +338,7 @@ class Members:
     def __init__(self):
         self.fields = {}                # name -> type as written
         self.methods = set()            # names (overloads are one - the export has no parameter lists)
+        self.values = set()             # an enum's enumerators
 
 
 # A type's data members and methods: the symbols declared in its body (an out-of-line definition 'A::f' is a function,
@@ -280,6 +353,8 @@ def members_of(records, model):
             out[record["parent"]].fields[short] = record.get("type", "")
         elif record["symbol"] == "method":
             out[record["parent"]].methods.add(short)
+        elif record["symbol"] == "enumerator":
+            out[record["parent"]].values.add(short)
     return out
 
 
@@ -334,6 +409,11 @@ def member_rows(base, now):
     if methods and not weight:
         weight = WEIGHT_METHODS
     return rows + methods, weight
+
+
+# What a type holds, to tell whether a nested type moved whole: its member and method rows, an enum's values
+def contents(members):
+    return set(describe(members)) | {f"= {v}" for v in (members.values if members else ())}
 
 
 def describe(members):

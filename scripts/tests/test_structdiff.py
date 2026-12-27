@@ -7,12 +7,19 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import structdiff
 
 
-# An export: types as {name: {"members": {field: type}, "methods": [...], "bases": [...], "file": ...}}
+# An export: types as {name: {"members": {field: type}, "methods": [...], "bases": [...], "file": ...,
+# "kind": "enum", "values": [...]}}; a nested type's parent is the type its name is in
 def export(types):
     records = [{"kind": "export", "version": 1, "at": None}]
     for name, spec in types.items():
         file = spec.get("file", "src/a.h")
-        records.append({"kind": "symbol", "file": file, "symbol": "class", "name": name, "def": True, "line": 1})
+        record = {"kind": "symbol", "file": file, "symbol": spec.get("kind", "class"), "name": name, "def": True, "line": 1}
+        if name.rsplit("::", 1)[0] in types:
+            record["parent"] = name.rsplit("::", 1)[0]
+        records.append(record)
+        for value in spec.get("values", []):
+            records.append({"kind": "symbol", "file": file, "symbol": "enumerator", "name": f"{name}::{value}",
+                            "parent": name, "def": True, "line": 2})
         for field, written in spec.get("members", {}).items():
             records.append({"kind": "symbol", "file": file, "symbol": "member", "name": f"{name}::{field}",
                             "parent": name, "type": written, "def": True, "line": 2})
@@ -21,6 +28,9 @@ def export(types):
                             "parent": name, "def": False, "line": 3})
         for base in spec.get("bases", []):
             records.append({"kind": "edge", "file": file, "edge": "inherits", "from": name, "to": base, "line": 1})
+        for field, written in spec.get("members", {}).items():
+            records.append({"kind": "edge", "file": file, "edge": "holds", "from": name, "to": written, "own": "owns",
+                            "line": 2})
     return records
 
 
@@ -102,6 +112,49 @@ class Moves(unittest.TestCase):
               [r for r in export({"Fixture": {"file": "utests/test_a.cpp"}}) if r["kind"] != "export"]
         result = structdiff.StructDiff(base, now)
         self.assertNotIn("Fixture", result.types)
+
+
+class NestedTypeMoves(unittest.TestCase):
+    # The image-view change: TextBuffer's state enum, and the member holding it, pulled up into the new base - one
+    # move each, no type added / removed, no edge for the holding that moved with them
+    def test_pulled_up_with_its_member(self):
+        result = diff({"Text": {"members": {"state": "State"}}, "Text::State": {"kind": "enum", "values": ["kEmpty"]}},
+                      {"Base": {"members": {"state": "State"}}, "Base::State": {"kind": "enum", "values": ["kEmpty"]},
+                       "Text": {"bases": ["Base"]}})
+        self.assertEqual(sorted((m.member, m.source, m.target, m.how) for m in result.moves),
+                         [("enum State", "Text", "Base", "pulled up"), ("state: State", "Text", "Base", "pulled up")])
+        self.assertEqual([m.nested for m in result.moves if m.nested], [("Text::State", "Base::State")])
+        self.assertEqual(sorted(n for n, c in result.types.items() if c.state != "changed"), ["Base"])
+        self.assertNotIn("Text::State", result.types)
+        self.assertNotIn("Base::State", result.types)
+        self.assertEqual([(e.source, e.target, e.state) for e in result.edges if e.kind == "holds"], [])
+        self.assertIn((">", "enum State", "Base"), result.types["Text"].members)
+
+    # Two types nothing links: moved only when the nested type is the same inside
+    def test_between_unrelated_types_only_when_alike(self):
+        result = diff({"A": {}, "A::Opts": {"kind": "struct", "members": {"width": "int"}}, "B": {}},
+                      {"A": {}, "B": {}, "B::Opts": {"kind": "struct", "members": {"width": "int"}}})
+        self.assertEqual([(m.member, m.how) for m in result.moves], [("struct Opts", "moved")])
+        result = diff({"A": {}, "A::Opts": {"kind": "struct", "members": {"width": "int"}}, "B": {}},
+                      {"A": {}, "B": {}, "B::Opts": {"kind": "struct", "members": {"height": "int"}}})
+        self.assertEqual(result.moves, [])
+        self.assertEqual(result.types["A::Opts"].state, "removed")
+
+    # Changed on the way: one type, its own rows under the new name
+    def test_changed_on_the_way(self):
+        result = diff({"Text": {}, "Text::Opts": {"kind": "struct", "members": {"width": "int"}}},
+                      {"Base": {}, "Base::Opts": {"kind": "struct", "members": {"width": "int", "height": "int"}},
+                       "Text": {"bases": ["Base"]}})
+        self.assertEqual([(m.member, m.how) for m in result.moves], [("struct Opts", "pulled up")])
+        self.assertEqual(result.types["Base::Opts"].state, "changed")
+        self.assertEqual(result.types["Base::Opts"].members, [("+", "height: int", None)])
+
+    # Two candidates: neither is taken
+    def test_not_when_ambiguous(self):
+        result = diff({"Text": {}, "Text::Opts": {"kind": "struct"}},
+                      {"Base": {}, "Base::Opts": {"kind": "struct"}, "Text": {"bases": ["Base"]},
+                       "Other": {"bases": ["Base"]}, "Other::Opts": {"kind": "struct"}})
+        self.assertEqual(result.moves, [])
 
 
 class FunctionsAndIncludes(unittest.TestCase):

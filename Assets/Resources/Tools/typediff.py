@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Type-diff: what a change did to the structure of the C/C++ code, as a plain text report, architecture first - the
 # inherits / holds edges (with ownership), the includes between folders, types, members (moved, renamed, retyped, added,
-# removed), then the functions. The report of structdiff.py's diff (two index exports compared by qualified name, so a
+# removed), the calls between types in the changed files, then the functions. The report of structdiff.py's diff (two index exports compared by qualified name, so a
 # move between files is not an add + remove); graphdiff.py draws the same diff. The '.ask structure' question and
 # '.run structure' read it (agent-integration.md §6.4; the probe was agentic-questions.md §3.1).
 # Shipped with GoatEdit (Tools/); run in the project root.
@@ -18,6 +18,7 @@ import structdiff
 
 MAX_FILES_LISTED = 40
 MAX_UNTRACKED_LISTED = 20
+MAX_CALLS_LISTED = 6
 
 
 def main():
@@ -95,6 +96,9 @@ def print_report(diff):
     section("members whose type changed", [f"{owner}::{text}" for sign, owner, _, text in rows if sign == "~"])
     section("members added", [f"member   {owner}::{name}" for _, owner, _, name in fields_added])
     section("members removed", [f"member   {owner}::{name}" for _, owner, _, name in fields_removed])
+    if diff.calls_compared:
+        section("calls between types added (in the changed files)", call_lines(diff, "added"))
+        section("calls between types removed (in the changed files)", call_lines(diff, "removed"))
     # Last: the longest lists and the least telling - a long output is cut at its end
     section("functions / methods added", [f"method   {owner}::{name}" for _, owner, _, name in methods_added] +
                                          [f"function {name}" for name in diff.functions_added])
@@ -113,6 +117,17 @@ def member_rows(diff):
                 out.append((sign, name, is_method, member[:-2] if is_method else member))
             elif sign == "~":
                 out.append((sign, name, False, text))
+    return out
+
+
+# 'gedit::Document -> gedit::BufferBase: Close -> Close, LoadData -> Load ... +2' - a line per pair of types
+def call_lines(diff, state):
+    out = []
+    for call in diff.calls:
+        if call.state == state:
+            shown = ", ".join(call.calls[:MAX_CALLS_LISTED])
+            more = f" ... +{len(call.calls) - MAX_CALLS_LISTED}" if len(call.calls) > MAX_CALLS_LISTED else ""
+            out.append(f"{call.source} -> {call.target}: {shown}{more}")
     return out
 
 

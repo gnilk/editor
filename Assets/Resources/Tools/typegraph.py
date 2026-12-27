@@ -132,6 +132,18 @@ class Model:
         matches = [n for n in self.by_short.get(short, []) if (n == written) or n.endswith("::" + written)]
         return matches[0] if len(matches) == 1 else None
 
+    # The class an out-of-line definition's qualifier names ('SDLDrawContext::DrawImagePixels' in
+    # SDL3/SDLDrawContext.cpp, the namespace left to a 'using'): resolved as written, else - two classes of the name, SDL2's
+    # and SDL3's - the one defined in the definition's folder
+    def owner_of(self, qualifier, file):
+        found = self.resolve(qualifier, "")
+        if found is not None:
+            return found
+        short = qualifier.rsplit("::", 1)[-1]
+        matches = [n for n in self.by_short.get(short, []) if (n == qualifier) or n.endswith("::" + qualifier)]
+        near = [n for n in matches if os.path.dirname(self.types[n]["file"]) == os.path.dirname(file)]
+        return near[0] if len(near) == 1 else None
+
     @staticmethod
     def lookup(written, source, table):
         scope = source

@@ -19,6 +19,7 @@ import argparse, collections, difflib, json, os, re, subprocess, sys
 # Its sibling tools, however it was started ('python3 -I' leaves the script's folder out)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from typegraph import Model, TYPE_KINDS, run_export, parse_export
+import flowgraph
 
 # How much a type's change says about the structure: an edge (a new base, a new holder, ownership) over a data member
 # over a method - what a picture keeps when it has to leave something out
@@ -94,6 +95,18 @@ class Move:
         return out
 
 
+# Calls from one type's methods to another's that a change added or removed - the event flow between types (hitlist
+# #105's probe, flowgraph.py)
+class CallChange:
+    def __init__(self, source, target, state):
+        self.source, self.target = source, target       # the caller's type, the callee's
+        self.state = state                              # 'added' | 'removed'
+        self.calls = []                                 # 'OnZoomAction -> ZoomAround', 'Load -> Decode (via PostMessage)'
+
+    def record(self):
+        return {"kind": "call", "from": self.source, "to": self.target, "state": self.state, "calls": self.calls}
+
+
 # A member renamed - in its type ('source' == 'target'), or on the way to another (a move as well)
 class Rename:
     def __init__(self, old, new, written, source, target, how):
@@ -116,6 +129,9 @@ class StructDiff:
         self.edges = []                 # EdgeChange, sorted
         self.moves = []                 # Move, sorted
         self.renames = []               # Rename
+        self.calls = []                 # CallChange, sorted - only once compare_calls has read the code
+        self.calls_compared = False
+        self.base_records, self.now_records = base_records, now_records
         self.title = ""                 # 'base 5ead2e39 (the branch point with dev) .. the work tree'
         self.left_out = []              # untracked files not read as part of the change
         self.in_build = []              # untracked files read as part of it - a tracked build file names them
@@ -294,6 +310,55 @@ class StructDiff:
         self.moves.append(Move(text, source, target, how))
         self.renames.append(Rename(old_name, new_name, new_written, source, target, how))
 
+    # The calls between types in the bodies of the changed files, at the base and now - flowgraph's probe, resolved through
+    # members, parameters, locals and return types; a guess by a unique name, a virtual call's fan-out to the overrides
+    # and a call into the caller's own base (a call on itself) left out. A method that moved or was renamed is compared
+    # under its name now. read_base / read_now: a file's text by its name in the export (None: from 'root' on disk).
+    def compare_calls(self, files, read_base, read_now=None, root="."):
+        renamed = self.methods_now()
+        def key_now(key):
+            if key in renamed:
+                return renamed[key]
+            owner, short = key.rsplit("::", 1)
+            return f"{self.name_now(owner)}::{short}"
+        base = self.calls_in(flowgraph.Flow(self.base_records, root, read_base, files), key_now)
+        now = self.calls_in(flowgraph.Flow(self.now_records, root, read_now, files), lambda key: key)
+        groups = {}
+        for state, rows in (("added", now - base), ("removed", base - now)):
+            for source, caller, target, callee, via in sorted(rows):
+                change = groups.setdefault((source, target, state), CallChange(source, target, state))
+                change.calls.append(f"{caller} -> {callee}" + (f" ({via})" if via else ""))
+        self.calls = [groups[key] for key in sorted(groups)]
+        self.calls_compared = True
+
+    # (caller's type, caller, callee's type, callee, 'via <poster>' or '') for every call between two types
+    def calls_in(self, flow, key_now):
+        out = set()
+        for function in flow.functions.values():
+            if function.owner not in flow.types.types:
+                continue
+            for callee_key, how, label in function.calls:
+                callee = flow.functions.get(callee_key)
+                if (how not in ("call", "deferred")) or (callee is None) or (callee.owner not in flow.types.types):
+                    continue
+                source, caller = key_now(function.key).rsplit("::", 1)
+                target, called = key_now(callee_key).rsplit("::", 1)
+                if (source == target) or (target in self.bases_of(source)):
+                    continue
+                out.add((source, caller, target, called, label if how == "deferred" else ""))
+        return out
+
+    # A method's key at the base -> its key now, for the methods that moved or were renamed
+    def methods_now(self):
+        out = {}
+        for move in self.moves:
+            if move.member.endswith("()") and (" -> " not in move.member):
+                out[f"{move.source}::{move.member[:-2]}"] = f"{move.target}::{move.member[:-2]}"
+        for rename in self.renames:
+            if rename.old.endswith("()"):
+                out[f"{rename.source}::{rename.old[:-2]}"] = f"{rename.target}::{rename.new[:-2]}"
+        return out
+
     # All the bases of a type, now (the base's for a removed type)
     def bases_of(self, name):
         model = self.model_of(name)
@@ -320,6 +385,8 @@ class StructDiff:
             yield move.record()
         for rename in self.renames:
             yield rename.record()
+        for call in self.calls:
+            yield call.record()
         for name in self.functions_added:
             yield {"kind": "function", "name": name, "state": "added"}
         for name in self.functions_removed:
@@ -376,7 +443,7 @@ def free_functions(records, model):
             continue
         name = record["name"]
         qualifier = name.rsplit("::", 1)[0] if "::" in name else ""
-        if qualifier and (model.resolve(qualifier, "") is not None):
+        if qualifier and (model.owner_of(qualifier, record["file"]) is not None):
             continue
         out.add(name)
     return out
@@ -585,10 +652,36 @@ def load(goatedit, bench, root, revision, head):
     diff = StructDiff(base_records, now_records)
     diff.base_revision, diff.head_revision = base, head
     diff.in_build = in_build
+    # The calls: only a changed file's bodies can call differently
+    files = changed_files(base) + in_build if not head else \
+        code_files(git("diff", "--name-only", "--relative", "-z", base, head, "--"))
+    from_root = {os.path.relpath(f, root): f for f in files}
+    base_texts = revision_texts(base, from_root)
+    head_texts = revision_texts(head, from_root) if head else None
+    diff.compare_calls(set(from_root), base_texts.get, head_texts.get if head_texts is not None else None, root)
     short = git("rev-parse", "--short", base).strip()
     diff.title = f"{revision or short}{f' ({how})' if how else ''} .. {head or 'the work tree'}"
     diff.left_out = left_out
     return diff
+
+
+# The texts of files at a revision, in one 'git cat-file --batch': {name in the export: text}, '' for one not there
+def revision_texts(revision, from_root):
+    names = sorted(from_root)
+    request = "".join(f"{revision}:./{from_root[n]}\n" for n in names).encode()
+    out = subprocess.run(["git", "cat-file", "--batch"], input=request, capture_output=True, check=True).stdout
+    texts, at = {}, 0
+    for name in names:
+        end = out.index(b"\n", at)
+        header = out[at:end].split()
+        at = end + 1
+        if (len(header) == 3) and (header[1] == b"blob"):
+            size = int(header[2])
+            texts[name] = out[at:at + size].decode("utf-8", errors="replace")
+            at += size + 1
+        else:
+            texts[name] = ""
+    return texts
 
 
 def print_text(diff):

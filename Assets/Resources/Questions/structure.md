@@ -12,7 +12,9 @@ What did the change in progress do to the structure of the code?
 This is a type-diff of the C/C++ code at the change's base and in the work
 tree as saved - the inherits / holds edges (with ownership), the includes
 between folders, types, members (moved between types - pulled up into a base,
-pushed down - renamed, retyped, added, removed), then the functions (that
+pushed down - renamed, retyped, added, removed; a nested type moved with
+them), the calls between types in the changed files (a rough reading of the
+code: a call through an unknown type is missed), then the functions (that
 list is long and may be cut). An untracked file is scanned when a build file
 names it; the others are only named - they may be no part of the change:
 
@@ -23,7 +25,7 @@ list isn't enough. Answer:
 - what the change did to the architecture, in a few sentences: new types and
   what they are for, who owns what now;
 - new dependencies between folders, and whether they point the right way (a
-  lower layer reaching up is wrong);
+  lower layer reaching up is wrong) - calls between types count too;
 - ownership that looks risky - a borrowed pointer to something another type
   owns, shared where one owner would do;
 - anything that breaks the rules the project wrote down (CLAUDE.md,

@@ -56,9 +56,12 @@ class Function:
 
 
 class Flow:
-    def __init__(self, records, root):
+    # read: a file's text by its name in the export (default: from 'root' on disk - structdiff reads a revision's);
+    # files: the files whose bodies are scanned for calls (default all)
+    def __init__(self, records, root, read=None, files=None):
         self.types = typegraph.Model(records)
         self.root = root
+        self.read = read or self.read_file
         self.functions = {}                                 # key -> Function
         self.by_short = collections.defaultdict(list)       # short name -> keys
         self.members = collections.defaultdict(dict)        # class -> member name -> type as written
@@ -79,7 +82,8 @@ class Flow:
         self.texts = {}
         for function in list(self.functions.values()):
             for body in function.bodies():
-                self.scan_body(function, body)
+                if (files is None) or (body["file"] in files):
+                    self.scan_body(function, body)
 
     # 'gedit::TerminalView::OnMouseEvent' (in the class) and 'TerminalView::OnMouseEvent' (out of line, under 'using
     # namespace') are one method: the owner is what the qualifier resolves to
@@ -87,8 +91,9 @@ class Flow:
         name = record["name"]
         owner, short = (name.rsplit("::", 1) if "::" in name else (None, name))
         if owner is not None:
-            # a qualifier that resolves to no one type ('SDLScreen' - SDL2's and SDL3's) keeps its name as written
-            owner = owner if owner in self.types.types else (self.types.resolve(owner, "") or owner)
+            # two types of the name ('SDLScreen' - SDL2's and SDL3's): the one in the definition's folder; none there -
+            # the name as written
+            owner = owner if owner in self.types.types else (self.types.owner_of(owner, record["file"]) or owner)
         if record["symbol"] == "method" and record.get("parent") in self.types.types:
             owner = record["parent"]
         key = f"{owner}::{short}" if owner else short
@@ -102,14 +107,17 @@ class Flow:
 
     def text_of(self, name):
         if name not in self.texts:
-            try:
-                raw = open(os.path.join(self.root, name), encoding="utf-8", errors="replace").read()
-            except OSError:
-                raw = ""
+            raw = self.read(name)
             cleaned = clean(raw)
             assert cleaned.count("\n") == raw.count("\n"), f"clean() lost a line in {name}"
             self.texts[name] = cleaned.split("\n")
         return self.texts[name]
+
+    def read_file(self, name):
+        try:
+            return open(os.path.join(self.root, name), encoding="utf-8", errors="replace").read()
+        except OSError:
+            return ""
 
     def scan_body(self, function, record):
         lines = self.text_of(record["file"])

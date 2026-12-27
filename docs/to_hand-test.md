@@ -2,6 +2,15 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-27 - #73 steps 6-7: nested type moves, calls between types (on `feature/graph-diff`, not merged)
+
+- [ ] `.run graphdiff fixture/image-view-base`: thin light-green `calls N` lines where no other line joins two types
+      (`ImageView` -> `ImageViewport` / `ImageBuffer`); `TextBuffer` / `BufferBase` say `enum BufferState` moved up with
+      the members; `--no-calls` is not reachable from `.run` (expected)
+- [ ] `.run structure fixture/image-view-base`: the two 'calls between types' sections read well (`Document -> BufferBase`
+      added, `Document -> TextBuffer` removed); `enum BufferState` under members moved, not as a type added + removed
+- [ ] `.ask structure` on a small change of your own: the answer uses the calls (or at least isn't confused by them)
+
 ## 2026-12-27 - `.run graphdiff`, #73 step 1 (on `feature/graph-diff`, not merged)
 
 - [x] repo open as a folder, `.run graphdiff fixture/image-view-base`: within a couple of seconds `graphdiff.png` opens in

@@ -16,12 +16,15 @@
 #   --nested     draw nested types as their own boxes; default: a line in the type around them
 #   --methods    draw the types that only gained / lost methods; default: a line each above the picture
 #   --values     draw the value types (held by value only, holding no other type - Point, Rect); default: named above
+#   --no-calls   leave out the calls between drawn types no inherits / holds edge joins
 #
 # How it reads: green = added, red with a dashed border = removed (where it was), amber = changed (its lines say how:
 # + added, - removed, ~ the type changed; members that moved between types say where: up into a base, down into a derived
 # type, or to another type - a blue dashed edge), pale amber = only methods changed, white = unchanged context. Edges the
 # same colours; grey ones are unchanged. Line styles as typegraph.py: hollow triangle = inherits, solid + filled diamond =
-# owns, dashed + hollow diamond = shares, dotted = borrows.
+# owns, dashed + hollow diamond = shares, dotted = borrows. A thin light line with an open arrow, 'calls N' (green) /
+# 'calls N gone' (red): calls the change added / removed between two drawn types nothing else joins ('posts' - in a lambda handed
+# to a poster); the methods are in typediff's report.
 import argparse, collections, io, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +48,8 @@ EDGE_COLOUR = {"added": "#2e7d32", "removed": "#c62828", "changed": "#b7791f"}
 UNCHANGED_EDGE = {"inherits": "#8aa0c8", "holds": "#b0b0b0"}
 ROW_COLOUR = {"+": "#2e7d32", "-": "#c62828", "~": "#b7791f", "=": "#b7791f", ">": "#1565c0", "<": "#1565c0"}
 MOVE_COLOUR = "#1565c0"
+# Calls: lighter than an edge of the same state - a link through code, not through what a type holds
+CALL_COLOUR = {"added": "#7cb87f", "removed": "#e08080"}
 MOVE_ARROWS = {"pulled up": ("\u2191 to", "\u2191 from"), "pushed down": ("\u2193 to", "\u2193 from"),
                "moved": ("\u2192 to", "\u2190 from")}
 ROW_CHARS = 64                  # a grouped row's list of names is cut here
@@ -63,6 +68,7 @@ def main():
     ap.add_argument("--nested", action="store_true")
     ap.add_argument("--methods", action="store_true")
     ap.add_argument("--values", action="store_true")
+    ap.add_argument("--no-calls", action="store_true")
     a = ap.parse_args()
 
     diff = structdiff.diff_from_arguments(ap, a)
@@ -225,7 +231,29 @@ class Picture:
             if (source in self.nodes) and (target in self.nodes) and (source != target):
                 out.write(f'  {dot_id(source)} -> {dot_id(target)} [style=dashed, color="{MOVE_COLOUR}", '
                           f'fontcolor="{MOVE_COLOUR}", label="{count} moved", constraint=false];\n')
+        if not self.a.no_calls:
+            self.write_calls(out, changed, unchanged)
         out.write("}\n")
+
+    # Calls added / removed between two drawn types no edge joins: the event flow where the type graph shows no link
+    def write_calls(self, out, changed, unchanged):
+        joined = {frozenset((s, t)) for s, t, _ in list(changed) + list(unchanged)}
+        joined |= {frozenset((self.lift(m.source), self.lift(m.target))) for m in self.diff.moves}
+        counts = collections.defaultdict(lambda: [0, 0])     # (source, target, state) -> [calls, posts]
+        for call in self.diff.calls:
+            source, target = self.lift(call.source), self.lift(call.target)
+            if (source not in self.nodes) or (target not in self.nodes) or (source == target):
+                continue
+            if frozenset((source, target)) in joined:
+                continue
+            for text in call.calls:
+                counts[(source, target, call.state)][1 if text.endswith(")") and "(via " in text else 0] += 1
+        for (source, target, state), (calls, posts) in sorted(counts.items()):
+            words = [f"calls {calls}"] * bool(calls) + [f"posts {posts}"] * bool(posts)
+            label = ", ".join(words) if state == "added" else ", ".join(words) + " gone"
+            colour = CALL_COLOUR[state]
+            out.write(f'  {dot_id(source)} -> {dot_id(target)} [arrowhead=open, penwidth=1, color="{colour}", '
+                      f'fontcolor="{colour}", fontsize=8, label="{label}", constraint=false];\n')
 
     def folder_tree(self):
         tree = {"names": [], "children": {}}

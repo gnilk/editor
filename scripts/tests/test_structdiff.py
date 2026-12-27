@@ -157,6 +157,76 @@ class NestedTypeMoves(unittest.TestCase):
         self.assertEqual(result.moves, [])
 
 
+# A file's classes, as the scanner would export them: {class: {"members": {name: type}, "bases": [...],
+# "bodies": {method: [body lines]}, "methods": [declared only]}} - and its text, each method's body on its own lines
+def code(file, classes):
+    records, lines = [{"kind": "export", "version": 1, "at": None}], []
+    for name, spec in classes.items():
+        lines.append(f"class {name} {{")
+        records.append({"kind": "symbol", "file": file, "symbol": "class", "name": name, "def": True,
+                        "line": len(lines), "end": len(lines)})
+        for field, written in spec.get("members", {}).items():
+            records.append({"kind": "symbol", "file": file, "symbol": "member", "name": f"{name}::{field}",
+                            "parent": name, "type": written, "def": True, "line": len(lines), "end": len(lines)})
+            records.append({"kind": "edge", "file": file, "edge": "holds", "from": name, "to": written.rstrip("*"),
+                            "own": "borrows", "line": len(lines)})
+        for base in spec.get("bases", []):
+            records.append({"kind": "edge", "file": file, "edge": "inherits", "from": name, "to": base, "line": 1})
+        for method in spec.get("methods", []):
+            records.append({"kind": "symbol", "file": file, "symbol": "method", "name": f"{name}::{method}",
+                            "parent": name, "type": "void", "def": False, "line": len(lines), "end": len(lines)})
+        for method, body in spec.get("bodies", {}).items():
+            lines.append(f"    void {method}() {{")
+            first = len(lines)
+            lines.extend("        " + line for line in body)
+            lines.append("    }")
+            records.append({"kind": "symbol", "file": file, "symbol": "method", "name": f"{name}::{method}",
+                            "parent": name, "type": "void", "def": True, "line": first, "end": len(lines)})
+        lines.append("};")
+    return records, "\n".join(lines) + "\n"
+
+
+def calls(base, now):
+    (base_records, base_text), (now_records, now_text) = code("a.h", base), code("a.h", now)
+    result = structdiff.StructDiff(base_records, now_records)
+    result.compare_calls({"a.h"}, {"a.h": base_text}.get, {"a.h": now_text}.get)
+    return sorted((c.source, c.target, c.state, tuple(c.calls)) for c in result.calls)
+
+
+class Calls(unittest.TestCase):
+    # The image-view change: Document's buffer became a BufferBase - its calls go there now
+    def test_calls_to_another_type(self):
+        result = calls({"TextBuffer": {"methods": ["Load"]},
+                        "Document": {"members": {"buffer": "TextBuffer*"}, "bodies": {"LoadData": ["buffer->Load();"]}}},
+                       {"BufferBase": {"methods": ["Load"]}, "TextBuffer": {"bases": ["BufferBase"], "methods": ["Load"]},
+                        "Document": {"members": {"buffer": "BufferBase*"}, "bodies": {"LoadData": ["buffer->Load();"]}}})
+        self.assertEqual(result, [("Document", "BufferBase", "added", ("LoadData -> Load",)),
+                                  ("Document", "TextBuffer", "removed", ("LoadData -> Load",))])
+
+    # A method pulled up into a base is called under its name there: no call added or removed
+    def test_method_moved_is_no_new_call(self):
+        result = calls({"Text": {"methods": ["Revision"]},
+                        "Doc": {"members": {"text": "Text*"}, "bodies": {"Check": ["text->Revision();"]}}},
+                       {"Base": {"methods": ["Revision"]}, "Text": {"bases": ["Base"]},
+                        "Doc": {"members": {"text": "Text*"}, "bodies": {"Check": ["text->Revision();"]}}})
+        self.assertEqual(result, [])
+
+    # The same call made now and in a lambda handed to a poster: two calls, one 'via PostMessage'
+    def test_deferred_beside_a_plain_call(self):
+        result = calls({"Model": {"methods": ["Update"]}, "View": {"members": {"model": "Model*"}}},
+                       {"Model": {"methods": ["Update"]},
+                        "View": {"members": {"model": "Model*"},
+                                 "bodies": {"OnKey": ["model->Update();", "PostMessage([this]() {", "    model->Update();",
+                                                      "});"]}}})
+        self.assertEqual(result, [("View", "Model", "added", ("OnKey -> Update", "OnKey -> Update (via PostMessage)"))])
+
+    # A call into the caller's own base is a call on itself
+    def test_not_into_its_own_base(self):
+        result = calls({"Base": {"methods": ["Reset"]}, "Text": {"bases": ["Base"], "bodies": {"Load": ["x();"]}}},
+                       {"Base": {"methods": ["Reset"]}, "Text": {"bases": ["Base"], "bodies": {"Load": ["Reset();"]}}})
+        self.assertEqual(result, [])
+
+
 class FunctionsAndIncludes(unittest.TestCase):
     # A free function by its qualified name; an out-of-line method definition ('Doc::Load', the namespace left out in
     # the .cpp) is no free function
@@ -168,6 +238,15 @@ class FunctionsAndIncludes(unittest.TestCase):
         result = structdiff.StructDiff(base, now)
         self.assertEqual(result.functions_added, ["gedit::Helper"])
         self.assertEqual(result.functions_removed, [])
+
+    # Two classes of one name (SDL2's and SDL3's): an out-of-line definition is a method of the one in its folder
+    def test_out_of_line_method_of_the_class_in_its_folder(self):
+        types = {"gedit::SDL2::Ctx": {"file": "src/SDL2/Ctx.h"}, "gedit::SDL3::Ctx": {"file": "src/SDL3/Ctx.h"}}
+        now = export(types) + [
+            {"kind": "symbol", "file": "src/SDL3/Ctx.cpp", "symbol": "function", "name": "Ctx::Draw", "def": True, "line": 9},
+            {"kind": "symbol", "file": "src/Other/x.cpp", "symbol": "function", "name": "Ctx::Stray", "def": True, "line": 9}]
+        result = structdiff.StructDiff(export(types), now)
+        self.assertEqual(result.functions_added, ["Ctx::Stray"])
 
     # A folder's includes of project headers named with a folder - not '<...>', not a neighbour 'a.h'
     def test_folder_includes(self):

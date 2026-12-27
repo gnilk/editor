@@ -2,7 +2,7 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-27 - Go to definition on a bare call, open-bugs #48 (`fix/goto-bare-call`, not merged)
+## 2026-12-27 - Go to definition on a bare call, open-bugs #48 (on dev 30cdb22a)
 
 - [x] in `ImageView.cpp`, Go to definition on the bare `SetDocument(` (line 27): straight to `ImageView::SetDocument` -
       `EditorView` and `HexView` have one too, it used to be a list of three

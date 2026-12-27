@@ -37,7 +37,7 @@ class Renames(unittest.TestCase):
         result = diff({"Buf": {"members": {"bIsReadOnly": "bool", "count": "int"}}},
                       {"Buf": {"members": {"isReadOnly": "bool", "count": "int"}}})
         self.assertEqual(renames(result), [("bIsReadOnly", "isReadOnly", "Buf", "Buf", "renamed")])
-        self.assertEqual(result.types["Buf"].members, [("~", "bIsReadOnly -> isReadOnly: bool", None)])
+        self.assertEqual(result.types["Buf"].members, [("=", "bIsReadOnly -> isReadOnly: bool", None)])
 
     def test_method(self):
         result = diff({"Mon": {"methods": ["OnFSEvent"]}}, {"Mon": {"methods": ["OnFSEvents"]}})
@@ -70,7 +70,7 @@ class Renames(unittest.TestCase):
         self.assertEqual(renames(result), [])
         result = diff({"C": {"members": {"bIsOpen": "bool"}}}, {"C": {"members": {"isOpen": "int"}}})
         self.assertEqual(renames(result), [("bIsOpen", "isOpen", "C", "C", "renamed")])
-        self.assertEqual(result.types["C"].members, [("~", "bIsOpen -> isOpen: int (was bool)", None)])
+        self.assertEqual(result.types["C"].members, [("=", "bIsOpen -> isOpen: int (was bool)", None)])
 
     # Two equally good candidates: neither is taken
     def test_not_when_ambiguous(self):
@@ -94,6 +94,41 @@ class Moves(unittest.TestCase):
     def test_type_moved_between_files(self):
         result = diff({"A": {"file": "src/old.h"}}, {"A": {"file": "src/new.h"}})
         self.assertEqual(result.types["A"].moved_from, "src/old.h")
+
+    # Two files with a file-local 'Fixture' each, one file added: no move - the old file still defines one
+    def test_file_local_types_are_no_move(self):
+        base = export({"Fixture": {"file": "utests/test_a.cpp"}})
+        now = export({"Fixture": {"file": "utests/test_new.cpp"}}) + \
+              [r for r in export({"Fixture": {"file": "utests/test_a.cpp"}}) if r["kind"] != "export"]
+        result = structdiff.StructDiff(base, now)
+        self.assertNotIn("Fixture", result.types)
+
+
+class FunctionsAndIncludes(unittest.TestCase):
+    # A free function by its qualified name; an out-of-line method definition ('Doc::Load', the namespace left out in
+    # the .cpp) is no free function
+    def test_free_functions(self):
+        base = export({"gedit::Doc": {}})
+        now = export({"gedit::Doc": {}}) + [
+            {"kind": "symbol", "file": "src/a.cpp", "symbol": "function", "name": "gedit::Helper", "def": True, "line": 9},
+            {"kind": "symbol", "file": "src/a.cpp", "symbol": "function", "name": "Doc::Load", "def": True, "line": 10}]
+        result = structdiff.StructDiff(base, now)
+        self.assertEqual(result.functions_added, ["gedit::Helper"])
+        self.assertEqual(result.functions_removed, [])
+
+    # A folder's includes of project headers named with a folder - not '<...>', not a neighbour 'a.h'
+    def test_folder_includes(self):
+        def include(file, to, sys=False):
+            record = {"kind": "edge", "file": file, "edge": "includes", "to": to, "line": 1}
+            if sys:
+                record["sys"] = True
+            return record
+        base = export({}) + [include("src/Views/v.cpp", "Core/Model.h")]
+        now = export({}) + [include("src/Views/v.cpp", "Core/Modals/Find.h"), include("src/Views/v.cpp", "sys/types.h", True),
+                            include("src/Views/v.cpp", "v.h"), include("main.cpp", "Core/Editor.h")]
+        result = structdiff.StructDiff(base, now)
+        self.assertEqual(result.includes_added, [("", "Core/Editor.h"), ("src/Views", "Core/Modals/Find.h")])
+        self.assertEqual(result.includes_removed, [("src/Views", "Core/Model.h")])
 
 
 if __name__ == "__main__":

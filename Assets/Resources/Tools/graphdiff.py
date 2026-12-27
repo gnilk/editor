@@ -43,7 +43,7 @@ NODE_STYLE = {
 }
 EDGE_COLOUR = {"added": "#2e7d32", "removed": "#c62828", "changed": "#b7791f"}
 UNCHANGED_EDGE = {"inherits": "#8aa0c8", "holds": "#b0b0b0"}
-ROW_COLOUR = {"+": "#2e7d32", "-": "#c62828", "~": "#b7791f", ">": "#1565c0", "<": "#1565c0"}
+ROW_COLOUR = {"+": "#2e7d32", "-": "#c62828", "~": "#b7791f", "=": "#b7791f", ">": "#1565c0", "<": "#1565c0"}
 MOVE_COLOUR = "#1565c0"
 MOVE_ARROWS = {"pulled up": ("\u2191 to", "\u2191 from"), "pushed down": ("\u2193 to", "\u2193 from"),
                "moved": ("\u2192 to", "\u2190 from")}
@@ -255,7 +255,7 @@ class Picture:
             cells.append(f'<tr><td align="center"><font point-size="9" color="#777777">moved from {html(moved)}</font></td></tr>')
         for sign, text, _ in self.rows(change, name):
             colour = ROW_COLOUR.get(sign, "#777777")
-            shown = text if (not sign or sign in "<>") else f"{sign} {text}"
+            shown = text if (not sign or sign in "<>=") else f"{sign} {text}"
             cells.append(f'<tr><td align="left"><font point-size="9" color="{colour}">{html(shown)}</font></td></tr>')
         return '<table border="0" cellborder="0" cellspacing="0" cellpadding="1">' + "".join(cells) + "</table>"
 

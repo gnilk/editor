@@ -51,14 +51,15 @@ def alias_target(written):
 
 
 class Model:
-    def __init__(self, records):
+    # 'kinds': which symbols are types - a graph draws classes, a diff counts enums too
+    def __init__(self, records, kinds=TYPE_KINDS):
         self.types = {}                                 # qualified name -> symbol record (the definition)
         self.by_short = collections.defaultdict(list)   # last name component -> qualified names
         self.aliases = {}                               # qualified name -> what it stands for, as written
         raw_edges = []
         for record in records:
             kind = record.get("kind")
-            if (kind == "symbol") and (record["symbol"] in TYPE_KINDS) and record["def"]:
+            if (kind == "symbol") and (record["symbol"] in kinds) and record["def"]:
                 self.types.setdefault(record["name"], record)
             elif (kind == "symbol") and (record["symbol"] == "alias") and record.get("type"):
                 self.aliases.setdefault(record["name"], record["type"])

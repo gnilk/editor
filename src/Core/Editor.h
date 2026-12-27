@@ -346,9 +346,9 @@ namespace gedit {
             return !importThemeFile.empty();
         }
         bool ImportTheme();
-        // '--dump <file-or-folder>': print the C/C++ structure (symbols + edges) and quit - what the shipped typediff
-        // tool reads (agent-integration.md §6.4); '--export': the same as JSON lines (hitlist #74, index-export.md);
-        // '--at <rev>' for either. No screen is opened
+        // '--dump <file-or-folder>': print the C/C++ structure (symbols + edges) for a person and quit; '--export': the
+        // same as JSON lines, what the shipped tools read (hitlist #74, index-export.md); '--at <rev>' for either. No
+        // screen is opened
         bool IsStructureDumpRequested() const {
             return !dumpPath.empty();
         }

@@ -9,11 +9,12 @@ max_lines: 300
 ---
 What did the change in progress do to the structure of the code?
 
-This is a type-diff of the C/C++ files the change touched, at its base and
-in the work tree as saved - the inherits / holds edges (with ownership), the
-includes between folders, types and members, then the functions (that list
-is long and may be cut). An untracked file is scanned when a build file names
-it; the others are only named - they may be no part of the change:
+This is a type-diff of the C/C++ code at the change's base and in the work
+tree as saved - the inherits / holds edges (with ownership), the includes
+between folders, types, members (moved between types - pulled up into a base,
+pushed down - renamed, retyped, added, removed), then the functions (that
+list is long and may be cut). An untracked file is scanned when a build file
+names it; the others are only named - they may be no part of the change:
 
 {tool:typediff}
 

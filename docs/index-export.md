@@ -9,7 +9,8 @@ goatedit --skip-user-config --backend headless --export <file-or-folder> [--at <
 gedit-bench --export [--at <rev>] <file-or-folder> ...       # release build, from cmake-build-release/
 ```
 
-`--dump` takes the same arguments and prints the same structure for a person (aligned columns - what `typediff.py` reads).
+`--dump` takes the same arguments and prints the same structure for a person (aligned columns). The shipped tools read
+`--export` (`typegraph.py`, `flowgraph.py`, `archrules.py`, `structdiff.py` - and `typediff.py` / `graphdiff.py` over it).
 Both run in `StructureDump` (`src/Core/Index/`): one source collector, two printers.
 
 ## What is read

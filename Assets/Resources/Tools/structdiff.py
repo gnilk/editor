@@ -2,23 +2,23 @@
 # Structure diff (hitlist #69, the data under #73's graph diff): the types of two index exports (`goatedit --export`,
 # docs/index-export.md) compared by qualified name - which types a change added, removed or changed, and how: the
 # inherits / holds edges it added or removed or whose ownership it changed, the data members and methods it added or
-# removed. A move between files is not an add + remove. A module for graphdiff.py; run on its own it prints the diff as
-# JSON lines (an agent's or a script's input) or, with --text, short lines for a person.
+# removed - and the free functions and the includes between folders. A move between files is not an add + remove. A
+# module for graphdiff.py and typediff.py (the report); run on its own it prints the diff as JSON lines (an agent's or a
+# script's input) or, with --text, short lines for a person.
 # Shipped with GoatEdit (Tools/); run in the project root.
 #
 # Usage: structdiff.py (--goatedit <exe> | --bench <gedit-bench>) [<revision>] [--text]
 #        structdiff.py --base-export <base.jsonl> --now-export <now.jsonl> [--text]
 #   revision: compare from it (a branch, a tag, a hash); default the branch point - 'git merge-base HEAD <trunk>', the
-#   closest of main / master / dev / develop (as typediff.py).
+#   closest of main / master / dev / develop.
 #   now: the work tree as saved - the files git tracks, and the untracked ones a tracked build file names. Other untracked
 #   files are left out and named: code lying around for reference would read as part of the change.
 #   --head <revision>: compare to a revision instead of the work tree.
-import argparse, collections, difflib, json, os, sys
+import argparse, collections, difflib, json, os, re, subprocess, sys
 
 # Its sibling tools, however it was started ('python3 -I' leaves the script's folder out)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from typegraph import Model, run_export, parse_export
-import typediff
+from typegraph import Model, TYPE_KINDS, run_export, parse_export
 
 # How much a type's change says about the structure: an edge (a new base, a new holder, ownership) over a data member
 # over a method - what a picture keeps when it has to leave something out
@@ -30,6 +30,17 @@ STATES = ("added", "removed", "changed")
 RENAME_FIELD_RATIO = 0.8
 RENAME_METHOD_RATIO = 0.88
 RENAME_MIN_CHARS = 3
+CODE_EXT = (".h", ".hpp", ".cpp", ".cc", ".c")
+HEADER_EXT = (".h", ".hpp")
+# Build files, all with '#' comments
+BUILD_FILES = ("CMakeLists.txt", "*.cmake", "Makefile", "makefile", "GNUmakefile", "*.mk", "meson.build")
+# The trunks a change may branch from; the closest branch point (fewest commits from it to HEAD) wins - a branch off
+# 'dev' whose 'main' lags behind would otherwise drag in all of dev's work
+TRUNKS = ("main", "master", "dev", "develop")
+# In-type member rows: '+' added, '-' removed, '~' its type changed, '=' renamed; '>' / '<' moved (TypeChange.members)
+SIGN_RENAMED = "="
+# The types a diff counts: typegraph's and enums (an enum added to a class, a state moved into a base)
+DIFF_KINDS = TYPE_KINDS | {"enum"}
 
 
 class TypeChange:
@@ -38,8 +49,8 @@ class TypeChange:
         self.state = state              # 'added' | 'removed' | 'changed'
         self.file = None                # now's file (the base's for a removed type)
         self.moved_from = None          # the base's file, when it is not now's
-        # (sign, text, peer): '+' / '-' / '~', 'cache: TextureCache' - data members first; '>' moved to the type 'peer',
-        # '<' moved here from it (see Move)
+        # (sign, text, peer): '+' / '-' / '~' (type changed) / '=' (renamed), 'cache: TextureCache' - data members
+        # first; '>' moved to the type 'peer', '<' moved here from it (see Move)
         self.members = []
         self.weight = 0                 # WEIGHT_* - the largest kind of change it has
 
@@ -96,14 +107,24 @@ class Rename:
 
 class StructDiff:
     def __init__(self, base_records, now_records):
-        self.base, self.now = Model(base_records), Model(now_records)
+        self.base, self.now = Model(base_records, DIFF_KINDS), Model(now_records, DIFF_KINDS)
         self.types = {}                 # name -> TypeChange, the touched types only
         self.edges = []                 # EdgeChange, sorted
         self.moves = []                 # Move, sorted
         self.renames = []               # Rename
         self.title = ""                 # 'base 5ead2e39 (the branch point with dev) .. the work tree'
         self.left_out = []              # untracked files not read as part of the change
+        self.in_build = []              # untracked files read as part of it - a tracked build file names them
+        self.base_revision = None       # what was compared, when it was revisions (load) - not for two export files
+        self.head_revision = None       # None: the work tree
+        base_functions, now_functions = free_functions(base_records, self.base), free_functions(now_records, self.now)
+        self.functions_added = sorted(now_functions - base_functions)       # qualified names
+        self.functions_removed = sorted(base_functions - now_functions)
+        base_includes, now_includes = folder_includes(base_records), folder_includes(now_records)
+        self.includes_added = sorted(now_includes - base_includes)          # (folder, header as written)
+        self.includes_removed = sorted(base_includes - now_includes)
         base_members, now_members = members_of(base_records, self.base), members_of(now_records, self.now)
+        self.base_files, self.now_files = type_files(base_records), type_files(now_records)
         self.compare_edges()
         self.compare_types(base_members, now_members)
         self.find_moves()
@@ -133,8 +154,10 @@ class StructDiff:
             rows, weight = member_rows(base_members.get(name), now_members.get(name))
             if rows:
                 self.touch(name, "changed", weight).members = rows
+        # Moved: no file that defined it at the base defines it now - a file-local type ('Fixture' in two test files) one
+        # more file defines has not moved
         for name in sorted(self.base.types.keys() & self.now.types.keys()):
-            if self.base.types[name]["file"] != self.now.types[name]["file"]:
+            if not (self.base_files[name] & self.now_files[name]):
                 self.touch(name, "changed", WEIGHT_METHODS).moved_from = self.base.types[name]["file"]
         for name, change in self.types.items():
             model = self.base if change.state == "removed" else self.now
@@ -186,7 +209,7 @@ class StructDiff:
         old_name, written, _ = parse_member(old[1])
         new_name, new_written, _ = parse_member(new[1])
         text = rename_text(old_name, written, new_name, new_written)
-        change.members = [("~", text, None) if row is old else row for row in change.members if row is not new]
+        change.members = [(SIGN_RENAMED, text, None) if row is old else row for row in change.members if row is not new]
         self.renames.append(Rename(old_name, new_name, new_written, change.name, change.name, "renamed"))
 
     def rename_between(self, source, old, target, new):
@@ -225,6 +248,14 @@ class StructDiff:
             yield move.record()
         for rename in self.renames:
             yield rename.record()
+        for name in self.functions_added:
+            yield {"kind": "function", "name": name, "state": "added"}
+        for name in self.functions_removed:
+            yield {"kind": "function", "name": name, "state": "removed"}
+        for folder, header in self.includes_added:
+            yield {"kind": "include", "folder": folder, "header": header, "state": "added"}
+        for folder, header in self.includes_removed:
+            yield {"kind": "include", "folder": folder, "header": header, "state": "removed"}
 
     # The model a type is drawn from: now's, the base's for a removed one
     def model_of(self, name):
@@ -249,6 +280,40 @@ def members_of(records, model):
             out[record["parent"]].fields[short] = record.get("type", "")
         elif record["symbol"] == "method":
             out[record["parent"]].methods.add(short)
+    return out
+
+
+# The files that define each type - more than one for a file-local type two .cpp files both have
+def type_files(records):
+    out = collections.defaultdict(set)
+    for record in records:
+        if (record.get("kind") == "symbol") and (record["symbol"] in DIFF_KINDS) and record["def"]:
+            out[record["name"]].add(record["file"])
+    return out
+
+
+# The free functions (and statics, in a namespace or none) by qualified name - not an out-of-line method definition
+# ('Document::Load' in a .cpp names a method, also written without its namespace)
+def free_functions(records, model):
+    out = set()
+    for record in records:
+        if (record.get("kind") != "symbol") or (record["symbol"] != "function"):
+            continue
+        name = record["name"]
+        qualifier = name.rsplit("::", 1)[0] if "::" in name else ""
+        if qualifier and (model.resolve(qualifier, "") is not None):
+            continue
+        out.add(name)
+    return out
+
+
+# The project headers a folder's files include ('Core/UI/View.h' from 'src/Core/Editor') - the module edges a change adds
+# or removes. A header named without a folder ('a.h') is a neighbour, not an edge between folders; '<...>' is the system's.
+def folder_includes(records):
+    out = set()
+    for record in records:
+        if (record.get("kind") == "edge") and (record["edge"] == "includes") and not record.get("sys") and ("/" in record["to"]):
+            out.add((os.path.dirname(record["file"]), record["to"]))
     return out
 
 
@@ -354,27 +419,93 @@ def field_text(name, written):
     return f"{name}: {written}" if written else name
 
 
-# The work tree's export without the untracked files no build file names (as typediff.py reads a change)
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+
+
+def is_revision(rev):
+    run = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], capture_output=True)
+    return run.returncode == 0
+
+
+# The branch point: 'git merge-base HEAD <trunk>' of the closest trunk - and how to say it
+def default_base():
+    best = None
+    for trunk in TRUNKS:
+        if not is_revision(trunk):
+            continue
+        base = git("merge-base", "HEAD", trunk).strip()
+        distance = int(git("rev-list", "--count", f"{base}..HEAD").strip())
+        if (best is None) or (distance < best[0]):
+            best = (distance, base, trunk)
+    if best is None:
+        raise SystemExit(f"structdiff: none of {', '.join(TRUNKS)} is a branch here - name a base revision")
+    return best[1], f"the branch point with {best[2]}"
+
+
+# The C/C++ files changed since 'base' - as 'git ls-files' has them, from this folder (a project root inside a larger
+# repository)
+def changed_files(base):
+    return code_files(git("diff", "--name-only", "--relative", "-z", base, "--"))
+
+
+def untracked_files():
+    return code_files(git("ls-files", "--others", "--exclude-standard", "-z"))
+
+
+# From a '-z' listing: names with anything but ASCII come as they are, not quoted
+def code_files(listing):
+    return sorted({f for f in listing.split("\0") if f.endswith(CODE_EXT)})
+
+
+# The untracked files that are part of the build: a tracked build file names them - by their path from the project root
+# or from its own folder, not in a comment - or they are the header next to one it names
+def files_the_build_names(untracked):
+    named = set()
+    for build in git("ls-files", "-z", "--", *[f":(glob)**/{name}" for name in BUILD_FILES]).split("\0"):
+        if not build or not os.path.isfile(build):
+            continue
+        lines = open(build, encoding="utf-8", errors="replace").read().splitlines()
+        words = set(re.split(r"[\s\"'();:]+", "\n".join(line.split("#", 1)[0] for line in lines)))
+        # '${CMAKE_CURRENT_SOURCE_DIR}/a.cpp', '$(SRC)/a.cpp', './a.cpp' - what follows is the path
+        paths = {re.sub(r"^(\$\{\w+\}|\$|\w*\)|\.)?/", "", word) for word in words}
+        folder = os.path.dirname(build)
+        for path in untracked:
+            # A bare name is one in the build file's own folder, never the root's
+            is_from_root = "/" in path and path in paths
+            if is_from_root or os.path.relpath(path, folder or ".") in paths:
+                named.add(path)
+    stems = {os.path.splitext(path)[0] for path in named}
+    named.update(path for path in untracked if path.endswith(HEADER_EXT) and os.path.splitext(path)[0] in stems)
+    return sorted(named)
+
+
+# The work tree's export without the untracked files no build file names: code lying around for reference would read
+# as part of the change. Returns (records, left out, untracked but read)
 def without_stray_files(records):
-    untracked = typediff.untracked_files()
-    stray = set(untracked) - set(typediff.files_the_build_names(untracked))
+    untracked = untracked_files()
+    in_build = files_the_build_names(untracked)
+    stray = set(untracked) - set(in_build)
     if not stray:
-        return records, []
-    return [r for r in records if r.get("file") not in stray], sorted(stray)
+        return records, [], in_build
+    return [r for r in records if r.get("file") not in stray], sorted(stray), in_build
 
 
 def load(goatedit, bench, root, revision, head):
     for rev in (revision, head):
-        if rev and not typediff.is_revision(rev):
-            raise SystemExit(f"structdiff: '{rev}' is not a git revision (a branch, a tag, a hash, HEAD~3)")
-    base, how = (revision, None) if revision else typediff.default_base()
+        if rev and not is_revision(rev):
+            raise SystemExit(f"'{rev}' is not a git revision (a branch, a tag, a hash, HEAD~3) - the structure is compared "
+                             f"since that revision; without one, since the branch point")
+    base, how = (revision, None) if revision else default_base()
     base_records = run_export(goatedit, bench, root, base, "structdiff")
     now_records = run_export(goatedit, bench, root, head, "structdiff")
-    left_out = []
+    left_out, in_build = [], []
     if not head:
-        now_records, left_out = without_stray_files(now_records)
+        now_records, left_out, in_build = without_stray_files(now_records)
     diff = StructDiff(base_records, now_records)
-    short = typediff.git("rev-parse", "--short", base).strip()
+    diff.base_revision, diff.head_revision = base, head
+    diff.in_build = in_build
+    short = git("rev-parse", "--short", base).strip()
     diff.title = f"{revision or short}{f' ({how})' if how else ''} .. {head or 'the work tree'}"
     diff.left_out = left_out
     return diff

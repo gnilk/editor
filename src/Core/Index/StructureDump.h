@@ -2,8 +2,9 @@
 // The structure of C/C++ files as text, in two forms over the same sources:
 //
 //  - Print:  for a person - one line per symbol (indented by nesting), then the edges. What 'goatedit --dump' and
-//            'gedit-bench --dump' print, and what the shipped typediff tool reads (agent-integration.md §6.4).
-//  - Export: for a tool - JSON lines, one fact per line (hitlist #74, the "X" of agentic-features.md Status).
+//            'gedit-bench --dump' print.
+//  - Export: for a tool - JSON lines, one fact per line (hitlist #74, the "X" of agentic-features.md Status). What the
+//            shipped tools read (typegraph, structdiff - and typediff / graphdiff over it).
 //            'goatedit --export' / 'gedit-bench --export'. Format in docs/index-export.md.
 //
 // The sources are the C/C++ files below a root (or the root itself, a file), from the work tree - '.gitignore' and

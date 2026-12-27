@@ -2,7 +2,7 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-27 - Cmd+W closes the active file (`feature/close-file-key`, not merged; the `close_file` check covers the Linux keys on ANSI)
+## 2026-12-27 - Cmd+W closes the active file (on dev 1cf04b63; the `close_file` check covers the Linux keys on ANSI)
 
 - [x] SDL window, Mac: Cmd+W in the editor closes the active file; with unsaved changes (autosave off, or quick) it asks
       Save / Discard / Cancel first

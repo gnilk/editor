@@ -4,8 +4,9 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 
 ## 2026-12-27 - `.run graphdiff`, #73 step 1 (on `feature/graph-diff`, not merged)
 
-- [ ] repo open as a folder, `.run graphdiff fixture/image-view-base`: after ~10 s (two exports) `graphdiff.png` opens in
-      the image view - the work tree against that tag, the `BufferBase` split in green / amber
+- [ ] repo open as a folder, `.run graphdiff fixture/image-view-base`: within a couple of seconds `graphdiff.png` opens in
+      the image view - the work tree against that tag, the `BufferBase` split in green / amber, `TextBuffer` / `BufferBase`
+      saying what was pulled up, value types and methods-only types named in the header
 - [ ] `.run graphdiff` with no revision on a branch with a change: against the branch point; on a branch with no C/C++
       change, a picture that says "0 added, 0 removed, 0 changed"
 - [ ] `.run structure` still works (the same base rule)

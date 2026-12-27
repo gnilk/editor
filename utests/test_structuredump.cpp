@@ -27,6 +27,7 @@ extern "C" {
     DLL_EXPORT int test_structuredump_worktree(ITesting *t);
     DLL_EXPORT int test_structuredump_worktree_file(ITesting *t);
     DLL_EXPORT int test_structuredump_revision(ITesting *t);
+    DLL_EXPORT int test_structuredump_revision_many(ITesting *t);
     DLL_EXPORT int test_structuredump_revision_bad(ITesting *t);
     DLL_EXPORT int test_structuredump_missing(ITesting *t);
 }
@@ -182,6 +183,41 @@ DLL_EXPORT int test_structuredump_revision(ITesting *t) {
     TR_ASSERT(t, StructureDump::Collect(root / "lib/a.h", "HEAD", nullptr, sources, error));
     TR_ASSERT(t, Names(sources) == std::vector<std::string>({"a.h"}));
     TR_ASSERT(t, sources[0].text == "class Before {};\n");
+    fs::remove_all(root);
+    return kTR_Pass;
+}
+
+// A revision's files are read a batch of blobs at a time and split by their sizes (#73): more files than one batch, files
+// with the same text (one blob), an empty file and a name git would quote - each file gets exactly its own text
+DLL_EXPORT int test_structuredump_revision_many(ITesting *t) {
+    auto root = MakeRoot("revision_many");
+    const int count = 300;
+    for (int i = 0; i < count; i++) {
+        auto text = (i % 3 == 0) ? std::string("class Same {};\n") : "class C" + std::to_string(i) + " {};\n";
+        WriteFile(root / ("f" + std::to_string(1000 + i) + ".h"), text);
+    }
+    WriteFile(root / "empty.h", "");
+    WriteFile(root / "with space \xc3\xa5.h", "class Odd {};\n");
+    TR_ASSERT(t, Git(root, {"init", "-q"}));
+    TR_ASSERT(t, Git(root, {"add", "."}));
+    TR_ASSERT(t, Git(root, {"commit", "-q", "-m", "first"}));
+    WriteFile(root / "f1001.h", "class Edited {};\n");
+
+    std::vector<StructureDump::Source> sources;
+    std::string error;
+    TR_ASSERT(t, StructureDump::Collect(root, "HEAD", nullptr, sources, error));
+    TR_ASSERT(t, sources.size() == count + 2);
+    for (auto &source : sources) {
+        if (source.name == "empty.h") {
+            TR_ASSERT(t, source.text.empty());
+        } else if (source.name == "with space \xc3\xa5.h") {
+            TR_ASSERT(t, source.text == "class Odd {};\n");
+        } else {
+            int i = std::stoi(source.name.substr(1, 4)) - 1000;
+            auto expected = (i % 3 == 0) ? std::string("class Same {};\n") : "class C" + std::to_string(i) + " {};\n";
+            TR_ASSERT(t, source.text == expected);
+        }
+    }
     fs::remove_all(root);
     return kTR_Pass;
 }

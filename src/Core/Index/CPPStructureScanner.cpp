@@ -446,7 +446,9 @@ void CPPStructureScanner::OnOpenBrace(size_t idxToken) {
     int depth = 0;
     for (size_t i = 0; i < stmt.size(); i++) {
         auto &text = At(stmt, i).text;
-        if (text == U"(") {
+        if (text == U"operator") {
+            i = OperatorNameEnd(stmt, i);
+        } else if (text == U"(") {
             hasParen = hasParen || (depth == 0);
             depth++;
         } else if (text == U")") {
@@ -845,9 +847,7 @@ bool CPPStructureScanner::TryFunction(const Statement &stmt, bool isDefinition, 
         auto &text = At(stmt, i).text;
         if (text == U"operator") {
             idxOperator = i;
-            if (IsText(stmt, i + 1, U"(") && IsText(stmt, i + 2, U")")) {
-                i += 2;
-            }
+            i = OperatorNameEnd(stmt, i);
             continue;
         }
         if ((text == U"<") && (i > 0) && (IsIdentifier(stmt, i - 1) || (At(stmt, i - 1).classification == kLanguageTokenClass::kKnownType))) {
@@ -1194,6 +1194,19 @@ bool CPPStructureScanner::InClassScope() const {
 
 bool CPPStructureScanner::IsText(const Statement &stmt, size_t idx, const char32_t *text) const {
     return (idx < stmt.size()) && (tokens[stmt[idx]].text == text);
+}
+
+// The last token of an operator's name: 'operator()' its ')', else the token before its '(' - the operator's own symbol
+// ('=', '<<=', '[]', 'new', 'bool') is not an initializer's '=' nor a template's '<'
+size_t CPPStructureScanner::OperatorNameEnd(const Statement &stmt, size_t idxOperator) const {
+    if (IsText(stmt, idxOperator + 1, U"(") && IsText(stmt, idxOperator + 2, U")")) {
+        return idxOperator + 2;
+    }
+    size_t i = idxOperator;
+    while ((i + 1 < stmt.size()) && !IsText(stmt, i + 1, U"(")) {
+        i++;
+    }
+    return i;
 }
 
 bool CPPStructureScanner::IsIdentifier(const Statement &stmt, size_t idx) const {

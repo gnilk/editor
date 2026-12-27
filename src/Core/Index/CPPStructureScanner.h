@@ -122,6 +122,7 @@ namespace gedit {
         const Token &At(const Statement &stmt, size_t idx) const { return tokens[stmt[idx]]; }
         bool IsText(const Statement &statement, size_t idx, const char32_t *text) const;
         bool IsIdentifier(const Statement &statement, size_t idx) const;
+        size_t OperatorNameEnd(const Statement &statement, size_t idxOperator) const;
     protected:
         LangLineTokenizer tokenizer;
 

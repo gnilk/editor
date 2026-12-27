@@ -32,17 +32,36 @@ OWN_STYLE = {
     "borrows": 'style=dotted, arrowtail=none',
 }
 PICTURE_FORMATS = {".png": "png", ".svg": "svg", ".pdf": "pdf"}
+MAX_ALIAS_STEPS = 4
+SMART_POINTERS = ("std::shared_ptr", "std::unique_ptr", "std::weak_ptr", "shared_ptr", "unique_ptr", "weak_ptr")
+
+
+# What an alias stands for, as a type name: 'TextureCache<SDL_Texture*>' -> 'TextureCache', a smart pointer's
+# argument ('std::shared_ptr<Document>' -> 'Document'); None for what is no class ('int', a function type)
+def alias_target(written):
+    text = written.replace("const ", "").strip().rstrip("*&").strip()
+    if "<" in text:
+        outer, inner = text.split("<", 1)
+        if outer.strip() in SMART_POINTERS:
+            return alias_target(inner.rsplit(">", 1)[0])
+        text = outer.strip()
+    if not text or "(" in text or " " in text:
+        return None
+    return text
 
 
 class Model:
     def __init__(self, records):
         self.types = {}                                 # qualified name -> symbol record (the definition)
         self.by_short = collections.defaultdict(list)   # last name component -> qualified names
+        self.aliases = {}                               # qualified name -> what it stands for, as written
         raw_edges = []
         for record in records:
             kind = record.get("kind")
             if (kind == "symbol") and (record["symbol"] in TYPE_KINDS) and record["def"]:
                 self.types.setdefault(record["name"], record)
+            elif (kind == "symbol") and (record["symbol"] == "alias") and record.get("type"):
+                self.aliases.setdefault(record["name"], record["type"])
             elif (kind == "edge") and (record["edge"] in ("inherits", "holds")):
                 raw_edges.append(record)
         for name in self.types:
@@ -94,19 +113,34 @@ class Model:
             candidates -= dropped
 
     # As written ('Tab', 'ui::Tab', 'gedit::Line') from the scope of 'source': its own nested types, then each enclosing
-    # scope outwards, then a unique match by suffix anywhere
-    def resolve(self, written, source):
-        scope = source
-        while True:
-            candidate = f"{scope}::{written}" if scope else written
-            if candidate in self.types:
-                return candidate
-            if not scope:
-                break
-            scope = scope.rsplit("::", 1)[0] if "::" in scope else ""
+    # scope outwards, then a unique match by suffix anywhere. An alias ('using SDLTextureCache = TextureCache<...>')
+    # stands for the type it names, looked up from the alias's scope.
+    def resolve(self, written, source, depth=0):
+        found = self.lookup(written, source, self.types)
+        if (found is None) and (depth < MAX_ALIAS_STEPS):
+            alias = self.lookup(written, source, self.aliases)
+            if alias is not None:
+                target = alias_target(self.aliases[alias])
+                if target:
+                    return self.resolve(target, alias.rsplit("::", 1)[0] if "::" in alias else "", depth + 1)
+        if found is not None:
+            return found
+        if written in self.types:
+            return written
         short = written.rsplit("::", 1)[-1]
         matches = [n for n in self.by_short.get(short, []) if (n == written) or n.endswith("::" + written)]
         return matches[0] if len(matches) == 1 else None
+
+    @staticmethod
+    def lookup(written, source, table):
+        scope = source
+        while True:
+            candidate = f"{scope}::{written}" if scope else written
+            if candidate in table:
+                return candidate
+            if not scope:
+                return None
+            scope = scope.rsplit("::", 1)[0] if "::" in scope else ""
 
     def is_nested(self, name):
         return ("::" in name) and (name.rsplit("::", 1)[0] in self.types)
@@ -130,19 +164,27 @@ class Model:
 def read_export(a):
     if a.export:
         stream = sys.stdin if a.export == "-" else open(a.export, encoding="utf-8")
-        lines = stream.read().splitlines()
+        return parse_export(stream.read().splitlines(), "typegraph")
+    return run_export(a.goatedit, a.bench, a.root, None, "typegraph")
+
+
+# The export of 'root' by goatedit or gedit-bench, at a git revision ('at') or of the work tree (None)
+def run_export(goatedit, bench, root, at, tool):
+    revision = ["--at", at] if at else []
+    if goatedit:
+        command, cwd = [goatedit, "--skip-user-config", "--backend", "headless", "--export", root, *revision], None
     else:
-        if a.goatedit:
-            command, cwd = [a.goatedit, "--skip-user-config", "--backend", "headless", "--export", a.root], None
-        else:
-            command, cwd = [os.path.abspath(a.bench), "--export", os.path.abspath(a.root)], os.path.dirname(os.path.abspath(a.bench))
-        run = subprocess.run(command, capture_output=True, text=True, cwd=cwd)
-        if run.returncode != 0:
-            raise SystemExit(f"typegraph: the export failed: {run.stderr.strip()}")
-        lines = run.stdout.splitlines()
+        command, cwd = [os.path.abspath(bench), "--export", *revision, os.path.abspath(root)], os.path.dirname(os.path.abspath(bench))
+    run = subprocess.run(command, capture_output=True, text=True, cwd=cwd)
+    if run.returncode != 0:
+        raise SystemExit(f"{tool}: the export failed: {run.stderr.strip()}")
+    return parse_export(run.stdout.splitlines(), tool)
+
+
+def parse_export(lines, tool):
     records = [json.loads(line) for line in lines if line.startswith("{")]
     if not records or records[0].get("kind") != "export":
-        raise SystemExit("typegraph: not an index export (no 'export' header line)")
+        raise SystemExit(f"{tool}: not an index export (no 'export' header line)")
     return records
 
 

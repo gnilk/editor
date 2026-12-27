@@ -136,6 +136,7 @@ extern "C" {
     DLL_EXPORT int test_codeindex_struct_inherits(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_holds(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_outofline(ITesting *t);
+    DLL_EXPORT int test_codeindex_struct_operators(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_enums(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_ctypedefs(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_preprocessor(ITesting *t);
@@ -589,6 +590,36 @@ DLL_EXPORT int test_codeindex_struct_outofline(ITesting *t) {
     TR_ASSERT(t, Find(structure, U"Run", kSymbolKind::kFunction) == nullptr);
     TR_ASSERT(t, Find(structure, U"lambda", kSymbolKind::kVariable) == nullptr);
     TR_ASSERT(t, structure.symbols.size() == 6);
+    return kTR_Pass;
+}
+
+// Operators whose symbol has '=', '<' or '>' in it ('operator=', 'operator<', 'operator<<=') are functions too - the
+// '=' of 'operator=' once read as an initializer, and the class lost the operator and every member after it (#73's
+// first diff showed PixelImage's methods gone)
+DLL_EXPORT int test_codeindex_struct_operators(ITesting *t) {
+    auto structure = ScanCPP(
+        U"class P {\n"
+        U"public:\n"
+        U"    P &operator=(const P &other) {\n"
+        U"        return *this;\n"
+        U"    }\n"
+        U"    bool operator<(const P &other) const { return false; }\n"
+        U"    P &operator<<=(int n);\n"
+        U"    bool operator>(const P &other) const;\n"
+        U"    int operator[](int i) const { return i; }\n"
+        U"    void After() {\n"
+        U"    }\n"
+        U"    int width;\n"
+        U"};\n"
+        U"P &P::operator=(P &&other) { return *this; }\n");
+    TR_ASSERT(t, Find(structure, U"P::operator=", kSymbolKind::kMethod) != nullptr);
+    TR_ASSERT(t, Find(structure, U"P::operator<", kSymbolKind::kMethod) != nullptr);
+    TR_ASSERT(t, Find(structure, U"P::operator<<=", kSymbolKind::kMethod) != nullptr);
+    TR_ASSERT(t, Find(structure, U"P::operator>", kSymbolKind::kMethod) != nullptr);
+    TR_ASSERT(t, Find(structure, U"P::operator[]", kSymbolKind::kMethod) != nullptr);
+    TR_ASSERT(t, Find(structure, U"P::After", kSymbolKind::kMethod) != nullptr);
+    TR_ASSERT(t, Find(structure, U"P::width", kSymbolKind::kMember) != nullptr);
+    TR_ASSERT(t, Find(structure, U"P::operator=", kSymbolKind::kFunction) != nullptr);
     return kTR_Pass;
 }
 

@@ -192,6 +192,7 @@ DLL_EXPORT int test_runrecipe_shipped(ITesting *t) {
     TR_ASSERT(t, RunRecipe::Find(recipes, "types") != nullptr);
     TR_ASSERT(t, RunRecipe::Find(recipes, "flow") != nullptr);
     TR_ASSERT(t, RunRecipe::Find(recipes, "structure") != nullptr);
+    TR_ASSERT(t, RunRecipe::Find(recipes, "graphdiff") != nullptr);
     for (auto &recipe : recipes) {
         TR_ASSERT(t, !ToolCommand::Find(toolFolders, recipe->ToolName()).empty());
     }

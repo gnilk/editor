@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+# Graph diff (hitlist #73): what a change did to the type graph - the types it added, removed and changed, with the
+# inherits / holds edges between them, coloured, as a Graphviz picture. The diff is structdiff.py's (two index exports
+# compared by qualified name); the drawing is typegraph.py's (folders as clusters, ownership as line styles).
+# The first step towards a view of the diff in the editor (#72); an operator's overview of a change, an agent's included.
+# Shipped with GoatEdit (Tools/); run in the project root.
+#
+# Usage: graphdiff.py (--goatedit <exe> | --bench <gedit-bench>) [<revision>] [-o out.png|.svg|.pdf|.dot] [options]
+#        graphdiff.py --base-export <base.jsonl> --now-export <now.jsonl> ...
+#   revision: compare from it; default the branch point (as typediff.py). --head <rev>: to a revision, not the work tree.
+#   --context N  also the unchanged types around the changed ones, N steps (default 0: only the ends of changed edges)
+#   --max N      at most N changed types, the most telling first - an edge change, then data members, then methods
+#                (default 40); the rest are named
+#   --rows N     at most N member lines on a type (default 8)
+#   --tests      keep the types of test files (utests/, tests/, test_*.cpp); default: left out, named
+#   --nested     draw nested types as their own boxes; default: a line in the type around them
+#   --no-methods leave out the types that only gained / lost methods
+#
+# How it reads: green = added, red with a dashed border = removed (where it was), amber = changed (its lines say how:
+# + added, - removed, ~ the type changed), pale amber = only methods changed, white = unchanged context. Edges the same
+# colours; grey ones are unchanged. Line styles as typegraph.py: hollow triangle = inherits, solid + filled diamond =
+# owns, dashed + hollow diamond = shares, dotted = borrows.
+import argparse, collections, io, os, subprocess, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import structdiff
+from structdiff import WEIGHT_METHODS
+from typegraph import OWN_STYLE, PICTURE_FORMATS, dot_id, write_folders
+
+DEFAULT_MAX_TYPES = 40
+DEFAULT_ROWS = 8
+TEST_FOLDERS = {"utests", "tests", "test", "unittests"}
+
+# Fill, border, border style - per state of a type
+NODE_STYLE = {
+    "added": ("#dff3d8", "#2e7d32", "rounded,filled"),
+    "removed": ("#fbe3e3", "#c62828", "rounded,filled,dashed"),
+    "changed": ("#fff0c2", "#b7791f", "rounded,filled"),
+    "methods": ("#fffaf0", "#d9b36c", "rounded,filled"),
+    "context": ("#ffffff", "#9e9e9e", "rounded,filled"),
+}
+EDGE_COLOUR = {"added": "#2e7d32", "removed": "#c62828", "changed": "#b7791f"}
+UNCHANGED_EDGE = {"inherits": "#8aa0c8", "holds": "#b0b0b0"}
+ROW_COLOUR = {"+": "#2e7d32", "-": "#c62828", "~": "#b7791f"}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="What a change did to the type graph, as a coloured Graphviz picture.")
+    structdiff.add_source_arguments(ap)
+    ap.add_argument("-o", "--output", help="out.png / .svg / .pdf (through dot) or .dot; default: .dot to stdout")
+    ap.add_argument("--context", type=int, default=0)
+    ap.add_argument("--max", type=int, default=DEFAULT_MAX_TYPES)
+    ap.add_argument("--rows", type=int, default=DEFAULT_ROWS)
+    ap.add_argument("--max-in", type=int, default=6, help="--context: at most this many holders / derived types of a type")
+    ap.add_argument("--tests", action="store_true")
+    ap.add_argument("--nested", action="store_true")
+    ap.add_argument("--no-methods", action="store_true")
+    a = ap.parse_args()
+
+    diff = structdiff.diff_from_arguments(ap, a)
+    picture = Picture(diff, a)
+    text = io.StringIO()
+    picture.write_dot(text)
+    write_output(text.getvalue(), a.output)
+    print(f"graphdiff: {picture.summary()}", file=sys.stderr)
+
+
+class Picture:
+    def __init__(self, diff, a):
+        self.diff, self.a = diff, a
+        self.left_out = collections.defaultdict(list)  # why -> short names
+        self.nested_rows = collections.defaultdict(list)   # outer type -> (sign, 'struct Extents')
+        self.changes = self.pick_changes()
+        self.nodes = set(self.changes)
+        self.edges = self.pick_edges()
+
+    # The changed types the picture shows, the most telling first, up to --max
+    def pick_changes(self):
+        chosen = []
+        for change in sorted(self.diff.types.values(), key=lambda c: (-c.weight, c.name)):
+            if not self.a.tests and is_test_file(change.file):
+                self.left_out["test types (--tests)"].append(short_name(change.name))
+            elif not self.a.nested and self.outer_type(change.name):
+                self.nested_rows[self.outer_type(change.name)].append(self.nested_row(change))
+            elif self.a.no_methods and (change.state == "changed") and (change.weight <= WEIGHT_METHODS):
+                self.left_out["only methods changed"].append(short_name(change.name))
+            elif len(chosen) >= self.a.max:
+                self.left_out[f"over --max {self.a.max}"].append(short_name(change.name))
+            else:
+                chosen.append(change.name)
+        # A nested type whose outer one is unchanged: the outer one comes in, to carry the line
+        for outer in self.nested_rows:
+            if outer not in self.diff.types and not (not self.a.tests and is_test_file(self.diff.model_of(outer).types[outer]["file"])):
+                chosen.append(outer)
+        return chosen
+
+    # 'struct Extents' - a line in the type around it
+    def nested_row(self, change):
+        sign = {"added": "+", "removed": "-", "changed": "~"}[change.state]
+        kind = self.diff.model_of(change.name).types[change.name]["symbol"]
+        return sign, f"{kind} {change.name.rsplit('::', 1)[-1]}"
+
+    # The changed edges with both ends drawn (an unchanged end comes in as context), the unchanged ones between drawn
+    # types, and --context steps of unchanged neighbours
+    def pick_edges(self):
+        changed = {}
+        for edge in self.diff.edges:
+            source, target = self.lift(edge.source), self.lift(edge.target)
+            if (source is None) or (target is None) or (source == target):
+                continue
+            if source not in self.nodes:
+                continue
+            if not self.is_shown_type(target):
+                continue
+            self.nodes.add(target)
+            changed[(source, target, edge.kind)] = edge
+        for _ in range(self.a.context):
+            self.grow_context()
+        unchanged = {}
+        for model in (self.diff.now, self.diff.base):
+            for source, target, kind, own in model.edges:
+                source, target = self.lift(source), self.lift(target)
+                key = (source, target, kind)
+                if (source in self.nodes) and (target in self.nodes) and (source != target) and key not in changed:
+                    if (model is self.diff.now) or (key not in unchanged and source not in self.diff.now.types):
+                        unchanged.setdefault(key, own)
+        return changed, unchanged
+
+    def grow_context(self):
+        model = self.diff.now
+        reached = set()
+        for name in sorted(self.nodes):
+            for edge in model.out_edges.get(name, []):
+                target = self.lift(edge[1])
+                if self.is_context_type(target):
+                    reached.add(target)
+            incoming = [e for e in model.in_edges.get(name, []) if self.is_context_type(self.lift(e[0]))]
+            incoming.sort(key=lambda e: (e[2] != "inherits", e[3] or "", e[0]))
+            reached.update(self.lift(e[0]) for e in incoming[:self.a.max_in])
+        self.nodes |= reached
+
+    def is_context_type(self, name):
+        return (name is not None) and self.is_shown_type(name) and (name not in self.diff.now.values)
+
+    def is_shown_type(self, name):
+        model = self.diff.model_of(name)
+        return (name in model.types) and (self.a.tests or not is_test_file(model.types[name]["file"]))
+
+    # A nested type stands for its outermost type when nested types aren't drawn
+    def lift(self, name):
+        if self.a.nested:
+            return name
+        outer = self.outer_type(name)
+        return outer if outer else name
+
+    def outer_type(self, name):
+        model = self.diff.model_of(name)
+        outer = None
+        while "::" in name:
+            name = name.rsplit("::", 1)[0]
+            if (name in model.types) or (name in self.diff.base.types):
+                outer = name
+        return outer
+
+    def summary(self):
+        counts = collections.Counter(self.state_of(n) for n in self.nodes)
+        return ", ".join(f"{counts[s]} {s}" for s in ("added", "removed", "changed", "methods", "context") if counts[s]) + \
+               f"; {len(self.edges[0])} changed edges, {len(self.edges[1])} unchanged"
+
+    def state_of(self, name):
+        change = self.diff.types.get(name)
+        if change is None:
+            return "context"
+        if (change.state == "changed") and (change.weight <= WEIGHT_METHODS) and not self.nested_rows.get(name):
+            return "methods"
+        return change.state
+
+    def write_dot(self, out):
+        changed, unchanged = self.edges
+        out.write("digraph graphdiff {\n")
+        out.write(f"  label=<{self.title_html()}>; labelloc=t; labeljust=l; fontname=\"Helvetica\";\n")
+        out.write('  rankdir=TB; newrank=true; nodesep=0.3; ranksep=0.55;\n')
+        out.write('  node [shape=box, fontname="Helvetica", fontsize=11, margin="0.12,0.06"];\n')
+        out.write('  edge [fontname="Helvetica", fontsize=9];\n')
+        write_folders(self.folder_tree(), "", 1, self.node_line, out, [0])
+        for (source, target, kind), own in sorted(unchanged.items(), key=lambda item: item[0]):
+            write_edge(out, source, target, kind, own, UNCHANGED_EDGE[kind], 1, "")
+        for (source, target, kind), edge in sorted(changed.items(), key=lambda item: item[0]):
+            own = edge.own_now or edge.own_base
+            label = f"was {edge.own_base}" if edge.state == "changed" else ""
+            write_edge(out, source, target, kind, own, EDGE_COLOUR[edge.state], 2, label)
+        out.write("}\n")
+
+    def folder_tree(self):
+        tree = {"names": [], "children": {}}
+        for name in sorted(self.nodes):
+            folder = os.path.dirname(self.diff.model_of(name).types[name]["file"])
+            here = tree
+            for component in [c for c in folder.split("/") if c]:
+                here = here["children"].setdefault(component, {"names": [], "children": {}})
+            here["names"].append(name)
+        return tree
+
+    def node_line(self, name):
+        state = self.state_of(name)
+        fill, border, style = NODE_STYLE[state]
+        record = self.diff.model_of(name).types[name]
+        tooltip = f'{record["file"]}:{record["line"]}'
+        return (f'{dot_id(name)} [label=<{self.node_html(name, state)}>, tooltip="{tooltip}", style="{style}", '
+                f'fillcolor="{fill}", color="{border}", penwidth={2 if state != "context" else 1}];')
+
+    def node_html(self, name, state):
+        change = self.diff.types.get(name)
+        title = html(short_name(name))
+        moved = change.moved_from if change else None
+        colour = "#616161" if state == "context" else "#000000"
+        cells = [f'<tr><td align="center"><font color="{colour}"><b>{title}</b></font></td></tr>']
+        if moved:
+            cells.append(f'<tr><td align="center"><font point-size="9" color="#777777">moved from {html(moved)}</font></td></tr>')
+        for sign, text in self.rows(change, name):
+            colour = ROW_COLOUR.get(sign, "#777777")
+            cells.append(f'<tr><td align="left"><font point-size="9" color="{colour}">{html(sign + " " + text if sign else text)}</font></td></tr>')
+        return '<table border="0" cellborder="0" cellspacing="0" cellpadding="1">' + "".join(cells) + "</table>"
+
+    # A type's lines: nested types, data members, then methods - for an added / removed type its data members and a
+    # count of its methods (all of them say nothing about the change)
+    def rows(self, change, name):
+        rows = list(self.nested_rows.get(name, []))
+        if change is not None:
+            members = [r for r in change.members if not r[1].endswith("()")]
+            methods = [r for r in change.members if r[1].endswith("()")]
+            if change.state in ("added", "removed"):
+                rows += members
+                if methods:
+                    rows.append(("", f"{len(methods)} methods"))
+            else:
+                rows += members + methods
+        if len(rows) > self.a.rows:
+            hidden = len(rows) - (self.a.rows - 1)
+            rows = rows[:self.a.rows - 1] + [("", f"... {hidden} more")]
+        return rows
+
+    def title_html(self):
+        diff = self.diff
+        counts = collections.Counter(c.state for c in diff.types.values())
+        lines = [f'<b>structure diff</b>  {html(diff.title)}',
+                 f'{counts["added"]} types added, {counts["removed"]} removed, {counts["changed"]} changed']
+        for why, names in sorted(self.left_out.items()):
+            shown = ", ".join(sorted(names)[:10]) + (" ..." if len(names) > 10 else "")
+            lines.append(f'<font color="#777777">left out, {html(why)}: {html(shown)}</font>')
+        if diff.left_out:
+            lines.append(f'<font color="#777777">not read: {len(diff.left_out)} untracked files no build file names</font>')
+        legend = "".join(f'<td bgcolor="{NODE_STYLE[s][0]}" border="1" color="{NODE_STYLE[s][1]}"> {label} </td><td> </td>'
+                         for s, label in (("added", "added"), ("removed", "removed"), ("changed", "changed"),
+                                          ("methods", "methods only"), ("context", "unchanged")))
+        rows = "".join(f'<tr><td align="left" colspan="10">{line}</td></tr>' for line in lines)
+        return (f'<table border="0" cellborder="0" cellspacing="2">{rows}'
+                f'<tr><td align="left"><table border="0" cellspacing="0" cellpadding="2"><tr>{legend}</tr></table></td></tr></table>')
+
+
+# dot ranks an edge's tail above its head: a base is the tail (above what derives from it), a holder the tail (above
+# what it holds) - as typegraph.py draws them
+def write_edge(out, source, target, kind, own, colour, width, label):
+    text = f', label="{label}", fontcolor="{colour}"' if label else ""
+    if kind == "inherits":
+        out.write(f'  {dot_id(target)} -> {dot_id(source)} [dir=back, arrowtail=onormal, color="{colour}", penwidth={width}{text}];\n')
+    else:
+        loose = ", constraint=false" if own == "borrows" else ""
+        out.write(f'  {dot_id(source)} -> {dot_id(target)} [dir=both, arrowhead=vee, {OWN_STYLE.get(own, "")}, '
+                  f'color="{colour}", penwidth={width}{loose}{text}];\n')
+
+
+def is_test_file(path):
+    parts = path.split("/")
+    return bool(TEST_FOLDERS & set(parts[:-1])) or parts[-1].startswith("test_")
+
+
+def short_name(name):
+    return name.rsplit("::", 1)[-1] if not name.startswith("gedit::") else name[len("gedit::"):]
+
+
+def html(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def write_output(dot_text, output):
+    if not output or output.endswith(".dot"):
+        if output:
+            with open(output, "w") as out:
+                out.write(dot_text)
+        else:
+            sys.stdout.write(dot_text)
+        return
+    fmt = PICTURE_FORMATS.get(os.path.splitext(output)[1].lower())
+    if fmt is None:
+        raise SystemExit(f"graphdiff: '{output}' - write .png, .svg, .pdf or .dot")
+    run = subprocess.run(["dot", f"-T{fmt}", "-o", output], input=dot_text, text=True, capture_output=True)
+    if run.returncode != 0:
+        raise SystemExit(f"graphdiff: dot failed: {run.stderr.strip()}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except FileNotFoundError as error:
+        raise SystemExit(f"graphdiff: {error}")

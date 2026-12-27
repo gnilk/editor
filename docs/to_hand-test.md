@@ -2,6 +2,14 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-27 - `.run graphdiff`, #73 step 1 (on `feature/graph-diff`, not merged)
+
+- [ ] repo open as a folder, `.run graphdiff fixture/image-view-base`: after ~10 s (two exports) `graphdiff.png` opens in
+      the image view - the work tree against that tag, the `BufferBase` split in green / amber
+- [ ] `.run graphdiff` with no revision on a branch with a change: against the branch point; on a branch with no C/C++
+      change, a picture that says "0 added, 0 removed, 0 changed"
+- [ ] `.run structure` still works (the same base rule)
+
 ## 2026-12-27 - Cmd+W closes the active file (on dev 1cf04b63; the `close_file` check covers the Linux keys on ANSI)
 
 - [x] SDL window, Mac: Cmd+W in the editor closes the active file; with unsaved changes (autosave off, or quick) it asks

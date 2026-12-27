@@ -1,0 +1,9 @@
+# '.run graphdiff [revision]' - what the change in progress did to the type graph, as a picture (Tools/graphdiff.py
+# over two index exports): the types it added (green), removed (red), changed (amber, with what changed in them) and
+# the inherits / holds edges between them. Against a git revision - by default where this branch left its trunk. The
+# picture of the report '.run structure' writes.
+name: graphdiff
+title: What this change did to the type graph
+args: ["revision?"]
+tool: graphdiff.py --goatedit {goatedit} --root {root} {revision} -o {output}
+output: graphdiff.png

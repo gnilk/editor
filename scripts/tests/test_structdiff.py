@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+# Tests for Tools/structdiff.py (hitlist #69 / #73): two small index exports made here, the diff between them.
+# Run: python3 scripts/tests/test_structdiff.py (or python3 -m unittest discover scripts/tests)
+import os, sys, unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Assets", "Resources", "Tools"))
+import structdiff
+
+
+# An export: types as {name: {"members": {field: type}, "methods": [...], "bases": [...], "file": ...}}
+def export(types):
+    records = [{"kind": "export", "version": 1, "at": None}]
+    for name, spec in types.items():
+        file = spec.get("file", "src/a.h")
+        records.append({"kind": "symbol", "file": file, "symbol": "class", "name": name, "def": True, "line": 1})
+        for field, written in spec.get("members", {}).items():
+            records.append({"kind": "symbol", "file": file, "symbol": "member", "name": f"{name}::{field}",
+                            "parent": name, "type": written, "def": True, "line": 2})
+        for method in spec.get("methods", []):
+            records.append({"kind": "symbol", "file": file, "symbol": "method", "name": f"{name}::{method}",
+                            "parent": name, "def": False, "line": 3})
+        for base in spec.get("bases", []):
+            records.append({"kind": "edge", "file": file, "edge": "inherits", "from": name, "to": base, "line": 1})
+    return records
+
+
+def diff(base, now):
+    return structdiff.StructDiff(export(base), export(now))
+
+
+def renames(result):
+    return sorted((r.old, r.new, r.source, r.target, r.how) for r in result.renames)
+
+
+class Renames(unittest.TestCase):
+    def test_in_one_type(self):
+        result = diff({"Buf": {"members": {"bIsReadOnly": "bool", "count": "int"}}},
+                      {"Buf": {"members": {"isReadOnly": "bool", "count": "int"}}})
+        self.assertEqual(renames(result), [("bIsReadOnly", "isReadOnly", "Buf", "Buf", "renamed")])
+        self.assertEqual(result.types["Buf"].members, [("~", "bIsReadOnly -> isReadOnly: bool", None)])
+
+    def test_method(self):
+        result = diff({"Mon": {"methods": ["OnFSEvent"]}}, {"Mon": {"methods": ["OnFSEvents"]}})
+        self.assertEqual(renames(result), [("OnFSEvent()", "OnFSEvents()", "Mon", "Mon", "renamed")])
+
+    # Renamed on the way into a base - a move, and a rename
+    def test_pulled_up(self):
+        result = diff({"Text": {"members": {"bIsReadOnly": "bool", "revision": "int"}}},
+                      {"Base": {"members": {"isReadOnly": "bool", "revision": "int"}},
+                       "Text": {"bases": ["Base"]}})
+        self.assertEqual(renames(result), [("bIsReadOnly", "isReadOnly", "Text", "Base", "pulled up")])
+        moves = sorted((m.member, m.how) for m in result.moves)
+        self.assertEqual(moves, [("bIsReadOnly -> isReadOnly: bool", "pulled up"), ("revision: int", "pulled up")])
+        self.assertIn((">", "bIsReadOnly -> isReadOnly: bool", "Base"), result.types["Text"].members)
+        self.assertIn(("<", "bIsReadOnly -> isReadOnly: bool", "Text"), result.types["Base"].members)
+
+    # Two types nothing links (no base, no exact move between them): a name alike is a coincidence
+    def test_not_between_unrelated_types(self):
+        result = diff({"A": {"members": {"bIsOpen": "bool"}}, "B": {}},
+                      {"A": {}, "B": {"members": {"isOpen": "bool"}}})
+        self.assertEqual(renames(result), [])
+
+    def test_not_the_same_name_with_another_type(self):
+        result = diff({"Screen": {"members": {"rows": "int", "cursor": "Point"}}, "Frame": {"members": {"cursor": "Point"}}},
+                      {"Screen": {"members": {"cursor": "Point"}}, "Frame": {"members": {"rows": "std::vector<Row>", "cursor": "Point"}}})
+        self.assertEqual(renames(result), [])
+
+    def test_not_another_type_unless_the_names_agree(self):
+        result = diff({"C": {"members": {"count": "int"}}}, {"C": {"members": {"counter": "long"}}})
+        self.assertEqual(renames(result), [])
+        result = diff({"C": {"members": {"bIsOpen": "bool"}}}, {"C": {"members": {"isOpen": "int"}}})
+        self.assertEqual(renames(result), [("bIsOpen", "isOpen", "C", "C", "renamed")])
+        self.assertEqual(result.types["C"].members, [("~", "bIsOpen -> isOpen: int (was bool)", None)])
+
+    # Two equally good candidates: neither is taken
+    def test_not_when_ambiguous(self):
+        result = diff({"C": {"members": {"width": "int"}}}, {"C": {"members": {"widths": "int", "widthh": "int"}}})
+        self.assertEqual(renames(result), [])
+
+    def test_not_names_unalike(self):
+        result = diff({"C": {"members": {"left": "int"}}}, {"C": {"members": {"right": "int"}}})
+        self.assertEqual(renames(result), [])
+        self.assertEqual(sorted(s for s, _, _ in result.types["C"].members), ["+", "-"])
+
+
+class Moves(unittest.TestCase):
+    def test_exact_move_between_unrelated_types(self):
+        result = diff({"Ctx": {"members": {"imageTexture": "Tex*"}}, "Cache": {}},
+                      {"Ctx": {}, "Cache": {"members": {"imageTexture": "Tex*"}}})
+        self.assertEqual([(m.member, m.source, m.target, m.how) for m in result.moves],
+                         [("imageTexture: Tex*", "Ctx", "Cache", "moved")])
+        self.assertEqual(result.renames, [])
+
+    def test_type_moved_between_files(self):
+        result = diff({"A": {"file": "src/old.h"}}, {"A": {"file": "src/new.h"}})
+        self.assertEqual(result.types["A"].moved_from, "src/old.h")
+
+
+if __name__ == "__main__":
+    unittest.main()

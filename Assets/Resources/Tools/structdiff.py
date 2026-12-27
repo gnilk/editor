@@ -13,7 +13,7 @@
 #   now: the work tree as saved - the files git tracks, and the untracked ones a tracked build file names. Other untracked
 #   files are left out and named: code lying around for reference would read as part of the change.
 #   --head <revision>: compare to a revision instead of the work tree.
-import argparse, collections, json, os, sys
+import argparse, collections, difflib, json, os, sys
 
 # Its sibling tools, however it was started ('python3 -I' leaves the script's folder out)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +25,11 @@ import typediff
 WEIGHT_EDGES, WEIGHT_MEMBERS, WEIGHT_METHODS = 3, 2, 1
 # What the diff reads, for a person
 STATES = ("added", "removed", "changed")
+# How alike two names must be, once normalised (normalised_name), to be read as one member renamed - a data member of the
+# same type; a method (no type to agree on) higher. Names whose normalised forms are equal always are.
+RENAME_FIELD_RATIO = 0.8
+RENAME_METHOD_RATIO = 0.88
+RENAME_MIN_CHARS = 3
 
 
 class TypeChange:
@@ -74,18 +79,35 @@ class Move:
         return {"kind": "move", "member": self.member, "from": self.source, "to": self.target, "how": self.how}
 
 
+# A member renamed - in its type ('source' == 'target'), or on the way to another (a move as well)
+class Rename:
+    def __init__(self, old, new, written, source, target, how):
+        self.old, self.new = old, new   # 'bIsReadOnly', 'isReadOnly' ('Name()' for a method)
+        self.written = written          # its type, '' for a method
+        self.source, self.target = source, target
+        self.how = how                  # 'renamed' | a Move's how: 'pulled up' | 'pushed down' | 'moved'
+
+    def record(self):
+        out = {"kind": "rename", "old": self.old, "new": self.new, "how": self.how, "from": self.source, "to": self.target}
+        if self.written:
+            out["type"] = self.written
+        return out
+
+
 class StructDiff:
     def __init__(self, base_records, now_records):
         self.base, self.now = Model(base_records), Model(now_records)
         self.types = {}                 # name -> TypeChange, the touched types only
         self.edges = []                 # EdgeChange, sorted
         self.moves = []                 # Move, sorted
+        self.renames = []               # Rename
         self.title = ""                 # 'base 5ead2e39 (the branch point with dev) .. the work tree'
         self.left_out = []              # untracked files not read as part of the change
         base_members, now_members = members_of(base_records, self.base), members_of(now_records, self.now)
         self.compare_edges()
         self.compare_types(base_members, now_members)
         self.find_moves()
+        self.find_renames()
 
     def compare_edges(self):
         base = {(s, t, k): o for s, t, k, o in self.base.edges}
@@ -142,6 +164,41 @@ class StructDiff:
             self.types[target].members = [("<", t, source) if (s == "+") and (t == text) else (s, t, p)
                                           for s, t, p in self.types[target].members]
 
+    # Members removed and added that are one member renamed: first in the same type, then between two types the change
+    # already links (one derives from the other, or an exact move went between them) - nowhere else, a name alike in an
+    # unrelated type is a coincidence. A pair is taken only when each is the other's single best match.
+    def find_renames(self):
+        for name in sorted(self.types):
+            change = self.types[name]
+            removed = [(name, r) for r in change.members if r[0] == "-"]
+            added = [(name, r) for r in change.members if r[0] == "+"]
+            for (_, old), (_, new) in pair_renames(removed, added, lambda a, b: a == b):
+                self.rename_in_type(change, old, new)
+        linked = {(m.source, m.target) for m in self.moves}
+        removed = [(n, r) for n, c in sorted(self.types.items()) for r in c.members if r[0] == "-"]
+        added = [(n, r) for n, c in sorted(self.types.items()) for r in c.members if r[0] == "+"]
+        def related(a, b):
+            return (a != b) and (((a, b) in linked) or (b in self.bases_of(a)) or (a in self.bases_of(b)))
+        for (source, old), (target, new) in pair_renames(removed, added, related):
+            self.rename_between(source, old, target, new)
+
+    def rename_in_type(self, change, old, new):
+        old_name, written, _ = parse_member(old[1])
+        new_name, new_written, _ = parse_member(new[1])
+        text = rename_text(old_name, written, new_name, new_written)
+        change.members = [("~", text, None) if row is old else row for row in change.members if row is not new]
+        self.renames.append(Rename(old_name, new_name, new_written, change.name, change.name, "renamed"))
+
+    def rename_between(self, source, old, target, new):
+        old_name, written, _ = parse_member(old[1])
+        new_name, new_written, _ = parse_member(new[1])
+        how = "pulled up" if target in self.bases_of(source) else "pushed down" if source in self.bases_of(target) else "moved"
+        text = rename_text(old_name, written, new_name, new_written)
+        self.types[source].members = [(">", text, target) if row is old else row for row in self.types[source].members]
+        self.types[target].members = [("<", text, source) if row is new else row for row in self.types[target].members]
+        self.moves.append(Move(text, source, target, how))
+        self.renames.append(Rename(old_name, new_name, new_written, source, target, how))
+
     # All the bases of a type, now (the base's for a removed type)
     def bases_of(self, name):
         model = self.model_of(name)
@@ -166,6 +223,8 @@ class StructDiff:
             yield edge.record()
         for move in self.moves:
             yield move.record()
+        for rename in self.renames:
+            yield rename.record()
 
     # The model a type is drawn from: now's, the base's for a removed one
     def model_of(self, name):
@@ -218,6 +277,79 @@ def describe(members):
     return [field_text(n, t) for n, t in sorted(members.fields.items())] + [f"{n}()" for n in sorted(members.methods)]
 
 
+# 'bIsReadOnly -> isReadOnly: bool', 'bIsOpen -> isOpen: int (was bool)'
+def rename_text(old_name, old_written, new_name, new_written):
+    text = f"{old_name} -> {new_name}" + (f": {new_written}" if new_written else "")
+    if old_written != new_written:
+        text += f" (was {old_written})"
+    return text
+
+
+# 'cache: TextureCache' -> ('cache', 'TextureCache', False); 'Draw()' -> ('Draw()', '', True)
+def parse_member(text):
+    if text.endswith("()"):
+        return text, "", True
+    name, _, written = text.partition(": ")
+    return name, written, False
+
+
+# The part of a name that says what it is: 'bIsReadOnly', 'm_isReadOnly', 'readOnly_' -> 'readonly'; 'kMaxZoom' ->
+# 'maxzoom'; 'GetBufferState()' -> 'bufferstate'
+def normalised_name(name):
+    text = name[:-2] if name.endswith("()") else name
+    text = text[2:] if text.startswith("m_") else text
+    text = text.strip("_")
+    for prefix in ("b", "k", "is", "has", "get", "Get", "Is", "Has"):
+        rest = text[len(prefix):]
+        if text.startswith(prefix) and rest[:1].isupper():
+            text = rest
+    return text.replace("_", "").lower()
+
+
+# How alike two member rows are as one member renamed, 0 when they can't be: a data member and a method never; the same
+# name never (in one type that is a '~' type change, between two a coincidence - 'rows: int' and 'rows: vector<Row>');
+# data members of different types only when their normalised names are equal
+def rename_score(old_text, new_text):
+    old_name, old_written, old_method = parse_member(old_text)
+    new_name, new_written, new_method = parse_member(new_text)
+    if (old_method != new_method) or (old_name == new_name):
+        return 0.0
+    a, b = normalised_name(old_name), normalised_name(new_name)
+    if len(a) < RENAME_MIN_CHARS or len(b) < RENAME_MIN_CHARS:
+        return 0.0
+    if a == b:
+        return 1.0
+    if not old_method and (old_written != new_written):
+        return 0.0
+    ratio = difflib.SequenceMatcher(None, a, b).ratio()
+    return ratio if ratio >= (RENAME_METHOD_RATIO if old_method else RENAME_FIELD_RATIO) else 0.0
+
+
+# Pairs (removed, added) - each (owner, row) - that are each other's single best match; 'allowed(owner, owner)' says
+# which owners may pair
+def pair_renames(removed, added, allowed):
+    scores = {}
+    for i, (old_owner, old) in enumerate(removed):
+        for j, (new_owner, new) in enumerate(added):
+            if allowed(old_owner, new_owner):
+                score = rename_score(old[1], new[1])
+                if score > 0:
+                    scores[(i, j)] = score
+    def single_best(candidates):
+        ranked = sorted(candidates, key=lambda item: -item[1])
+        if not ranked or (len(ranked) > 1 and ranked[1][1] == ranked[0][1]):
+            return None
+        return ranked[0][0]
+    pairs = []
+    for i in range(len(removed)):
+        j = single_best([(key[1], v) for key, v in scores.items() if key[0] == i])
+        if j is None:
+            continue
+        if single_best([(key[0], v) for key, v in scores.items() if key[1] == j]) == i:
+            pairs.append((removed[i], added[j]))
+    return pairs
+
+
 def field_text(name, written):
     return f"{name}: {written}" if written else name
 
@@ -268,6 +400,11 @@ def print_text(diff):
         print(f"\n## members moved ({len(diff.moves)})")
     for move in diff.moves:
         print(f"  {move.member}  {move.source} -> {move.target} ({move.how})")
+    if diff.renames:
+        print(f"\n## members renamed ({len(diff.renames)})")
+    for rename in diff.renames:
+        where = rename.source if rename.how == "renamed" else f"{rename.source} -> {rename.target}, {rename.how}"
+        print(f"  {rename.old} -> {rename.new}  ({where})")
     for state in STATES:
         edges = [e for e in diff.edges if e.state == state]
         if edges:

@@ -39,3 +39,7 @@ jobs:
         # the index export (goatedit --export) - replaces the UI boundary grep (ui-refactor.md AI-2), which is one of the
         # rules. Blocking; a known break (an open-bugs entry) is reported, not failed (agentic-questions.md 3.5).
         run: python3 Assets/Resources/Tools/archrules.py --goatedit cmake-build-release/goatedit --rules scripts/architecture-rules.ini
+
+      - name: Tool tests
+        # The Python tools' own tests (structdiff: renames, moves) - small exports made in the test, no build needed
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'

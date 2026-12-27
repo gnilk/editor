@@ -71,7 +71,7 @@ namespace gedit {
         // the place is in it no more - the index's NearestSymbol can't tell, an open file's symbols have no extent.
         static Enclosing EnclosingAt(const std::vector<Brace> &braces, const std::vector<CodeSymbol> &symbols);
         // The function a place in the code is about, qualified as the index has it ('app::Leaf::Draw'): the name under the
-        // cursor when it leads to one function (a bare call in a method: its own class's), else the function the place is
+        // cursor when it leads to one function (Resolve: a bare call in a method is its class's), else the function the place is
         // inside. Empty when it is in none.
         static std::u32string FunctionAt(const CodeIndex &index, const std::u32string &text, size_t idxChar, uint32_t idxLine, const std::string &path,
                                          const Enclosing &enclosing, const Locals &locals = {});

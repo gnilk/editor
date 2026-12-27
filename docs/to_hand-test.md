@@ -2,6 +2,13 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-27 - Go to definition on a bare call, open-bugs #48 (`fix/goto-bare-call`, not merged)
+
+- [x] in `ImageView.cpp`, Go to definition on the bare `SetDocument(` (line 27): straight to `ImageView::SetDocument` -
+      `EditorView` and `HexView` have one too, it used to be a list of three
+- [x] on the bare `InvalidateView()` (line 185), a base's method: `ViewBase`'s, no list
+- [x] on a free function (`Platform::...` written out, or a bare one): as before
+
 ## 2026-12-27 - `.run` from the caret, #107 (on dev f32f6fb6; the `run_tool` check covers it on ANSI)
 
 - [x] repo open as a folder, caret on `InitView` in `void ImageView::InitView()`: `.run types` draws `gedit::ImageView`

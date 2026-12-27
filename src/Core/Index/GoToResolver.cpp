@@ -400,10 +400,15 @@ static std::vector<std::u32string> EnclosingClass(const Context &context) {
     if (!nearest.has_value()) {
         return {};
     }
+    // Out of line under 'using namespace' the method is written 'Item::Update' and its class is 'app::Item': the one
+    // type the scope names (open-bugs #48)
     for (auto scope = nearest->qualifiedName; !scope.empty(); scope = OuterScope(scope)) {
         auto types = context.index.TypesNamed(scope);
         if (std::find(types.begin(), types.end(), scope) != types.end()) {
             return {scope};
+        }
+        if (types.size() == 1) {
+            return types;
         }
     }
     return {};
@@ -577,7 +582,15 @@ GoToResolver::Result GoToResolver::Resolve(const CodeIndex &index, const std::u3
             result.libraryType = receiver.libraryType;
             hits.clear();
         } else {
-            NarrowByCode(hits, index, text, idxStart, result.name, idxLine, path);
+            // A bare name in a method is its class's, then its bases', before anything else of the name - as C++ looks
+            // it up (open-bugs #48). Not when the name is a type: in its own class a constructor would take it.
+            bool isTypeName = std::any_of(hits.begin(), hits.end(), IsClassLike);
+            auto own = (isBare && !isTypeName) ? MembersOf(index, EnclosingClass(context), result.name) : Hits{};
+            if (!own.empty()) {
+                hits = std::move(own);
+            } else {
+                NarrowByCode(hits, index, text, idxStart, result.name, idxLine, path);
+            }
         }
         if (std::any_of(hits.begin(), hits.end(), IsClassLike)) {
             NarrowTo(hits, [](const CodeIndex::Hit &hit) {
@@ -855,25 +868,6 @@ std::u32string GoToResolver::FunctionAt(const CodeIndex &index, const std::u32st
                                         const Enclosing &enclosing, const Locals &locals) {
     auto atCursor = Resolve(index, text, idxChar, idxLine, path, kMode::kDefinition, locals);
     auto functions = DistinctFunctions(atCursor.hits);
-    // A bare call in a method is its own class's first, as C++ looks it up - Resolve leaves every 'Draw' a call can be
-    std::u32string classScope;
-    if (enclosing.type.has_value()) {
-        classScope = enclosing.type->qualifiedName;
-    } else if (enclosing.function.has_value()) {
-        classScope = OuterScope(enclosing.function->qualifiedName);
-    }
-    if ((functions.size() > 1) && !classScope.empty()) {
-        auto classes = index.TypesNamed(classScope);
-        std::vector<std::u32string> inClass;
-        for (auto &function : functions) {
-            if (std::find(classes.begin(), classes.end(), OuterScope(function)) != classes.end()) {
-                inClass.push_back(function);
-            }
-        }
-        if (inClass.size() == 1) {
-            functions = inClass;
-        }
-    }
     if (functions.size() == 1) {
         return WholeFunctionName(index, functions.front());
     }

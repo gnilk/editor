@@ -72,6 +72,7 @@ extern "C" {
     DLL_EXPORT int test_codeindex_tree_types_at(ITesting *t);
     DLL_EXPORT int test_codeindex_function_at(ITesting *t);
     DLL_EXPORT int test_codeindex_enclosing_at(ITesting *t);
+    DLL_EXPORT int test_codeindex_goto_bare_call(ITesting *t);
     DLL_EXPORT int test_codeindex_tree_rows(ITesting *t);
     DLL_EXPORT int test_codeindex_tree_repeat(ITesting *t);
     DLL_EXPORT int test_codeindex_tree_modal(ITesting *t);
@@ -3854,6 +3855,58 @@ DLL_EXPORT int test_codeindex_tree_closed_like_open(ITesting *t) {
             TR_ASSERT(t, closedAttrib.foregroundColor.BlueAsInt() == openAttrib.foregroundColor.BlueAsInt());
         }
     }
+    return kTR_Pass;
+}
+
+// Go to definition on a bare name in a method (open-bugs #48): the method's own class first, then its bases, as C++
+// looks it up - also out of line under 'using namespace', where the method is written 'Item::Update' and the class is
+// 'app::Item'. A free function and a type of the name stay what they were.
+DLL_EXPORT int test_codeindex_goto_bare_call(ITesting *t) {
+    CPPStructureScanner scanner(CPPTokenizer());
+    auto index = CodeIndex::Create();
+    index->ReplaceFile("/p/item.h", scanner.Scan(U"namespace app {\n"
+                                                 U"    class Base {\n"
+                                                 U"        void Helper();\n"
+                                                 U"    };\n"
+                                                 U"    class Item : public Base {\n"
+                                                 U"        void Update();\n"
+                                                 U"        void Draw();\n"
+                                                 U"    };\n"
+                                                 U"    class Other {\n"
+                                                 U"        void Draw();\n"
+                                                 U"        void Helper();\n"
+                                                 U"    };\n"
+                                                 U"    void Free();\n"
+                                                 U"    void Free(int a);\n"
+                                                 U"}\n"));
+    std::u32string lines[] = {U"using namespace app;",     // 0
+                              U"void Item::Update() {",    // 1
+                              U"    Draw();",              // 2
+                              U"    Helper();",            // 3
+                              U"    this->Draw();",        // 4
+                              U"    Free();",              // 5
+                              U"}"};                       // 6
+    std::u32string whole;
+    for (auto &line : lines) {
+        whole += line + U"\n";
+    }
+    index->ReplaceFile("/p/item.cpp", scanner.Scan(whole));
+    auto names = [&index](const std::u32string &line, const std::u32string &word, uint32_t idxLine) {
+        auto result = GoToResolver::Resolve(*index, line, line.find(word), idxLine, "/p/item.cpp", GoToResolver::kMode::kDeclaration);
+        std::vector<std::u32string> found;
+        for (auto &hit : result.hits) {
+            found.push_back(hit.qualifiedName);
+        }
+        std::sort(found.begin(), found.end());
+        return found;
+    };
+    using Names = std::vector<std::u32string>;
+    TR_ASSERT(t, names(lines[2], U"Draw", 2) == Names{U"app::Item::Draw"});
+    // Not in the class: its base's, not Other's
+    TR_ASSERT(t, names(lines[3], U"Helper", 3) == Names{U"app::Base::Helper"});
+    TR_ASSERT(t, names(lines[4], U"Draw", 4) == Names{U"app::Item::Draw"});
+    // No member of the name: the free functions, both overloads
+    TR_ASSERT(t, names(lines[5], U"Free", 5).size() == 2);
     return kTR_Pass;
 }
 

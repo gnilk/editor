@@ -5,14 +5,14 @@
 //     title: The classes around a type
 //     args: [type, "depth?"]           # words after '.run types', in order; a '?' at the end: may be left out
 //     defaults:
-//       type: "{symbol}"               # an arg left out takes this - filled like the command
-//     needs: [file]                    # caret values that must be there (file, line, symbol)
+//       type: "{class}"                # an arg left out takes this - filled like the command
+//     needs: [file]                    # caret values that must be there (file, line, symbol, class, function)
 //     tool: typegraph.py --goatedit {goatedit} {type} -o {output}
 //     output: types_{type}.png         # a file name in <root>/.goatedit/runs/
 //     stdout: false                    # true: what the tool prints is written to the output file
 //
-// Placeholders: the args, {file} {line} {symbol} (the active document's caret, empty without one - 'needs' makes one
-// a must), {root}, {goatedit} (the running editor) and {output} (the output file's path; not in 'output' itself). An
+// Placeholders: the args, {file} {line} {symbol} {class} {function} (the active document's caret, empty without one -
+// 'needs' makes one a must; Editor/CaretValues says what each is), {root}, {goatedit} (the running editor) and {output} (the output file's path; not in 'output' itself). An
 // unknown one is an error when the recipe is read. The command is split and filled as a question template's tool is
 // (Core/Tools/ToolCommand). In 'output' each value is made a safe file name part ('gedit::Node' -> 'gedit__Node'), and
 // 'output' can't name a folder - a recipe writes only into the runs folder.

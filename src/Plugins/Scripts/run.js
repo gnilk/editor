@@ -1,5 +1,6 @@
 // '.run <recipe> [args]' - run a tool and open what it writes (hitlist #75): 'types [type]' (the classes around a type,
-// the name under the caret by default - a picture), 'flow <method>' (how calls reach out from a method), 'structure
+// by default the one at the caret - a picture), 'flow [method]' (how calls reach out from a method, by default the one
+// at the caret - #107), 'structure
 // [git revision]' (what this change did to the structure - a text report). The output is in .goatedit/runs/; run it
 // again and the open file is reloaded.
 // '.run list' - the recipes (Runs/ in the system assets, runs/ in your user config). '.run stop' - end the one running.

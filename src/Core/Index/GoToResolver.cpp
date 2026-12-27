@@ -760,3 +760,122 @@ GoToResolver::Result GoToResolver::ResolveTypeOf(const CodeIndex &index, const s
     result.hits = std::move(hits);
     return result;
 }
+
+// One function can be several hits - its declaration 'app::Leaf::Draw' and its definition 'Leaf::Draw': the same when one
+// ends with the other. The longest spelling stands for them.
+static std::vector<std::u32string> DistinctFunctions(const Hits &hits) {
+    std::vector<std::u32string> names;
+    for (auto &hit : hits) {
+        if (IsCallable(hit)) {
+            names.push_back(hit.qualifiedName);
+        }
+    }
+    std::sort(names.begin(), names.end(), [](const std::u32string &a, const std::u32string &b) {
+        return a.size() > b.size();
+    });
+    std::vector<std::u32string> distinct;
+    for (auto &name : names) {
+        bool isSeen = std::any_of(distinct.begin(), distinct.end(), [&name](const std::u32string &longer) {
+            return (longer == name) || EndsWithScope(longer, name);
+        });
+        if (!isSeen) {
+            distinct.push_back(name);
+        }
+    }
+    return distinct;
+}
+
+std::u32string GoToResolver::WholeFunctionName(const CodeIndex &index, const std::u32string &qualifiedName) {
+    auto idxScope = qualifiedName.rfind(U"::");
+    auto name = (idxScope == std::u32string::npos) ? qualifiedName : qualifiedName.substr(idxScope + 2);
+    for (auto &spelling : DistinctFunctions(index.FindExact(name))) {
+        if ((spelling == qualifiedName) || EndsWithScope(spelling, qualifiedName)) {
+            return spelling;
+        }
+    }
+    return qualifiedName;
+}
+
+static bool IsScopeOwner(const CodeSymbol &symbol) {
+    switch (symbol.kind) {
+        case kSymbolKind::kFunction:
+        case kSymbolKind::kMethod:
+        case kSymbolKind::kClass:
+        case kSymbolKind::kStruct:
+        case kSymbolKind::kUnion:
+        case kSymbolKind::kEnum:
+        case kSymbolKind::kNamespace:
+            return true;
+        default:
+            return false;
+    }
+}
+
+GoToResolver::Enclosing GoToResolver::EnclosingAt(const std::vector<Brace> &braces, const std::vector<CodeSymbol> &symbols) {
+    // The open braces, each with the symbol it belongs to (or none)
+    std::vector<std::optional<CodeSymbol>> open;
+    std::optional<uint32_t> lineLastBrace;
+    for (auto &brace : braces) {
+        if (!brace.isOpen) {
+            if (!open.empty()) {
+                open.pop_back();
+            }
+            lineLastBrace = brace.line;
+            continue;
+        }
+        std::optional<CodeSymbol> owner;
+        for (auto &symbol : symbols) {
+            bool isOnLine = symbol.line == brace.line;
+            bool isAfterLastBrace = (symbol.line < brace.line) && (!lineLastBrace.has_value() || (symbol.line > lineLastBrace.value()));
+            if (IsScopeOwner(symbol) && (isOnLine || isAfterLastBrace)) {
+                owner = symbol;     // the last one wins - the nearest before the brace
+            }
+        }
+        open.push_back(owner);
+        lineLastBrace = brace.line;
+    }
+    Enclosing enclosing;
+    for (auto it = open.rbegin(); it != open.rend(); ++it) {
+        if (!it->has_value()) {
+            continue;
+        }
+        auto &symbol = it->value();
+        bool isFunction = (symbol.kind == kSymbolKind::kFunction) || (symbol.kind == kSymbolKind::kMethod);
+        bool isType = (symbol.kind == kSymbolKind::kClass) || (symbol.kind == kSymbolKind::kStruct) || (symbol.kind == kSymbolKind::kUnion);
+        if (isFunction && !enclosing.function.has_value() && !enclosing.type.has_value()) {
+            enclosing.function = symbol;
+        } else if (isType && !enclosing.type.has_value()) {
+            enclosing.type = symbol;
+        }
+    }
+    return enclosing;
+}
+
+std::u32string GoToResolver::FunctionAt(const CodeIndex &index, const std::u32string &text, size_t idxChar, uint32_t idxLine, const std::string &path,
+                                        const Enclosing &enclosing, const Locals &locals) {
+    auto atCursor = Resolve(index, text, idxChar, idxLine, path, kMode::kDefinition, locals);
+    auto functions = DistinctFunctions(atCursor.hits);
+    // A bare call in a method is its own class's first, as C++ looks it up - Resolve leaves every 'Draw' a call can be
+    std::u32string classScope;
+    if (enclosing.type.has_value()) {
+        classScope = enclosing.type->qualifiedName;
+    } else if (enclosing.function.has_value()) {
+        classScope = OuterScope(enclosing.function->qualifiedName);
+    }
+    if ((functions.size() > 1) && !classScope.empty()) {
+        auto classes = index.TypesNamed(classScope);
+        std::vector<std::u32string> inClass;
+        for (auto &function : functions) {
+            if (std::find(classes.begin(), classes.end(), OuterScope(function)) != classes.end()) {
+                inClass.push_back(function);
+            }
+        }
+        if (inClass.size() == 1) {
+            functions = inClass;
+        }
+    }
+    if (functions.size() == 1) {
+        return WholeFunctionName(index, functions.front());
+    }
+    return enclosing.function.has_value() ? WholeFunctionName(index, enclosing.function->qualifiedName) : std::u32string{};
+}

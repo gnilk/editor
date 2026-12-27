@@ -3,11 +3,16 @@
 // the output stays a file in the runs folder whatever the values hold, and the shipped recipes read and name shipped
 // tools.
 //
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <testinterface.h>
 
 #include "Core/AssetLoaderBase.h"
+#include "Core/Editor.h"
+#include "Core/Editor/CaretValues.h"
+#include "Core/Index/CodeIndex.h"
+#include "Core/Index/CPPStructureScanner.h"
 #include "Core/RuntimeConfig.h"
 #include "Core/Tools/RunRecipe.h"
 #include "Core/Tools/ToolCommand.h"
@@ -22,6 +27,7 @@ DLL_EXPORT int test_runrecipe_prepare(ITesting *t);
 DLL_EXPORT int test_runrecipe_output_safe(ITesting *t);
 DLL_EXPORT int test_runrecipe_loadall(ITesting *t);
 DLL_EXPORT int test_runrecipe_shipped(ITesting *t);
+DLL_EXPORT int test_runrecipe_caret_index(ITesting *t);
 }
 
 DLL_EXPORT int test_runrecipe(ITesting *t) {
@@ -189,5 +195,81 @@ DLL_EXPORT int test_runrecipe_shipped(ITesting *t) {
     for (auto &recipe : recipes) {
         TR_ASSERT(t, !ToolCommand::Find(toolFolders, recipe->ToolName()).empty());
     }
+    return kTR_Pass;
+}
+
+// {class} / {function} from the index (hitlist #107): on 'Update' in 'Item::Update' the class is Item, not 'Update';
+// past the body nothing; without an index for the file the word under the caret stands in, as before
+DLL_EXPORT int test_runrecipe_caret_index(ITesting *t) {
+    CPPStructureScanner scanner(Editor::Instance().GetLanguageForExtension(".cpp")->Tokenizer());
+    auto index = CodeIndex::Create();
+    index->ReplaceFile("/p/item.h", scanner.Scan(U"namespace app {\n    class Item {\n        void Update();\n    };\n"
+                                                 U"    class Node { };\n}\nnamespace other { class Node { }; }\n"));
+    std::u32string line = U"void Item::Update() {";
+    auto source = scanner.Scan(U"using namespace app;\n" + line + U"\n    int count = 0;\n}\n\n");
+    index->ReplaceFile("/p/item.cpp", source);
+    auto update = std::find_if(source.symbols.begin(), source.symbols.end(), [](const CodeSymbol &symbol) { return symbol.name == U"Update"; });
+    TR_ASSERT(t, update != source.symbols.end());
+    GoToResolver::Enclosing inUpdate;
+    inUpdate.function = *update;
+
+    RunRecipe::Values values = {{"symbol", "Update"}};
+    CaretValues::AddFromIndex(index.get(), line, line.find(U"Update"), 1, "/p/item.cpp", {}, {}, values);
+    // On the name, before the body: the function's class
+    TR_ASSERT(t, values["class"] == "app::Item");
+    TR_ASSERT(t, values["function"] == "app::Item::Update");
+    // In the body
+    RunRecipe::Values body = {{"symbol", "count"}};
+    CaretValues::AddFromIndex(index.get(), U"    int count = 0;", 8, 2, "/p/item.cpp", inUpdate, {}, body);
+    TR_ASSERT(t, body["class"] == "app::Item");
+    TR_ASSERT(t, body["function"] == "app::Item::Update");
+    // Past the body (the user's blank line, 12-27): in nothing
+    RunRecipe::Values past = {{"symbol", ""}};
+    CaretValues::AddFromIndex(index.get(), U"", 0, 4, "/p/item.cpp", {}, {}, past);
+    TR_ASSERT(t, past["class"].empty());
+    TR_ASSERT(t, past["function"].empty());
+
+    // A name that is two types: the name, for the tool to take both
+    std::u32string nodeLine = U"    class Node { };";
+    RunRecipe::Values node = {{"symbol", "Node"}};
+    CaretValues::AddFromIndex(index.get(), nodeLine, nodeLine.find(U"Node"), 4, "/p/item.h", {}, {}, node);
+    TR_ASSERT(t, node["class"] == "Node");
+    TR_ASSERT(t, node["function"].empty());
+
+    // The header not indexed (a file opened alone): the class as the out-of-line method writes it
+    auto alone = CodeIndex::Create();
+    alone->ReplaceFile("/q/item.cpp", source);
+    RunRecipe::Values unindexed = {{"symbol", ""}};
+    CaretValues::AddFromIndex(alone.get(), U"    int count = 0;", 0, 2, "/q/item.cpp", inUpdate, {}, unindexed);
+    TR_ASSERT(t, unindexed["function"] == "Item::Update");
+    TR_ASSERT(t, unindexed["class"] == "Item");
+    // A free function in a namespace: the namespace is no class
+    auto free = CodeIndex::Create();
+    auto freeSource = scanner.Scan(U"namespace app {\n    void Free() {\n        int z = 0;\n    }\n}\n");
+    free->ReplaceFile("/r/free.cpp", freeSource);
+    GoToResolver::Enclosing inFree;
+    inFree.function = *std::find_if(freeSource.symbols.begin(), freeSource.symbols.end(), [](const CodeSymbol &symbol) { return symbol.name == U"Free"; });
+    RunRecipe::Values freeValues = {{"symbol", ""}};
+    CaretValues::AddFromIndex(free.get(), U"        int z = 0;", 0, 2, "/r/free.cpp", inFree, {}, freeValues);
+    TR_ASSERT(t, freeValues["function"] == "app::Free");
+    TR_ASSERT(t, freeValues["class"].empty());
+
+    // A file the index doesn't have, and no index at all: the word
+    RunRecipe::Values unknown = {{"symbol", "Thing"}};
+    CaretValues::AddFromIndex(index.get(), U"Thing", 0, 0, "/p/notes.txt", {}, {}, unknown);
+    TR_ASSERT(t, (unknown["class"] == "Thing") && (unknown["function"] == "Thing"));
+    RunRecipe::Values noIndex = {{"symbol", "Thing"}};
+    CaretValues::AddFromIndex(nullptr, U"Thing", 0, 0, "/p/item.cpp", {}, {}, noIndex);
+    TR_ASSERT(t, noIndex["class"] == "Thing");
+
+    // The shipped types recipe takes {class}: in Update's body it draws Item
+    std::string error;
+    auto recipe = RunRecipe::FromText("name: types\nargs: [type]\ndefaults:\n  type: \"{class}\"\ntool: t.py {type}\noutput: types_{type}.png\n", error);
+    TR_ASSERT(t, recipe != nullptr);
+    TR_ASSERT(t, recipe->Prepare({}, "/p/.goatedit/runs", body).empty());
+    TR_ASSERT(t, body["type"] == "app::Item");
+    TR_ASSERT(t, std::filesystem::path(body["output"]).filename() == "types_app__Item.png");
+    // In no type and no word: said
+    TR_ASSERT(t, recipe->Prepare({}, "/p/.goatedit/runs", past).find("the caret gives none") != std::string::npos);
     return kTR_Pass;
 }

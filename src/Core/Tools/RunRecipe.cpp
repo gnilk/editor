@@ -16,7 +16,7 @@ using namespace gedit;
 namespace fs = std::filesystem;
 
 // Filled from the active document's caret - empty without one
-static const std::set<std::string> CARET_VALUES = {"file", "line", "symbol"};
+static const std::set<std::string> CARET_VALUES = {"file", "line", "symbol", "class", "function"};
 // Always there
 static const std::set<std::string> ALWAYS_FILLED = {"root", "goatedit"};
 
@@ -84,7 +84,7 @@ RunRecipe::Ref RunRecipe::FromText(const std::string &text, std::string &outErro
     }
     for (auto &need : result->needs) {
         if (CARET_VALUES.count(need) == 0) {
-            outError = "'needs' names '" + need + "' - it can be file, line, symbol";
+            outError = "'needs' names '" + need + "' - it can be file, line, symbol, class, function";
             return nullptr;
         }
     }
@@ -107,7 +107,7 @@ RunRecipe::Ref RunRecipe::FromText(const std::string &text, std::string &outErro
             return result->IsKnownPlaceholder(placeholderName, isInOutput);
         });
         if (unknown.has_value()) {
-            outError = where + ": unknown placeholder {" + unknown.value() + "} - not an arg, file, line, symbol, root, goatedit" +
+            outError = where + ": unknown placeholder {" + unknown.value() + "} - not an arg, file, line, symbol, class, function, root, goatedit" +
                        (isInOutput ? "" : ", output");
             return false;
         }
@@ -215,11 +215,12 @@ std::string RunRecipe::Prepare(const std::vector<std::string> &words, const fs::
     for (size_t i = 0; i < args.size(); i++) {
         auto &arg = args[i];
         auto value = (i < words.size()) ? words[i] : "";
-        if (value.empty() && (defaults.count(arg.name) > 0)) {
+        bool hasDefault = defaults.count(arg.name) > 0;
+        if (value.empty() && hasDefault) {
             value = ToolCommand::Fill(defaults.at(arg.name), inOutValues);
         }
         if (value.empty() && !arg.isOptional) {
-            return "'" + name + "' needs " + arg.name + " - .run " + name + " " + Usage();
+            return "'" + name + "' needs " + arg.name + (hasDefault ? " - the caret gives none" : "") + " - .run " + name + " <" + arg.name + ">";
         }
         inOutValues[arg.name] = value;
     }

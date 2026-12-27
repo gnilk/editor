@@ -1,10 +1,10 @@
 # '.run flow [method]' - what a method reaches, three calls deep, as a picture (Tools/flowgraph.py, a probe - see its
-# header for what it can't resolve). The name under the caret by default: 'OpenPlaceAtClick', or 'TerminalView::...'
-# when the name alone isn't unique.
+# header for what it can't resolve). By default the function at the caret - the call under it when that leads to one
+# function, else the function the caret is in, qualified ('gedit::ImageView::InitView').
 name: flow
 title: Where calls go from a method
 args: [method]
 defaults:
-  method: "{symbol}"
+  method: "{function}"
 tool: flowgraph.py --goatedit {goatedit} --root {root} --from {method} -o {output}
 output: flow_{method}.png

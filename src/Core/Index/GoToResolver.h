@@ -13,6 +13,7 @@
 #define GOATEDIT_GOTORESOLVER_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,29 @@ namespace gedit {
         // The type of the member, variable or function under the cursor (§11.11): what '.' reaches, a container's element.
         // On a type, the type itself.
         static Result ResolveTypeOf(const CodeIndex &index, const std::u32string &text, size_t idxChar, uint32_t idxLine, const std::string &path, const Locals &locals = {});
+        // A '{' or '}' the highlighter found, in order - comments and strings hold none
+        struct Brace {
+            uint32_t line = 0;
+            bool isOpen = true;
+        };
+        // What a place in the code is inside: the innermost function and type whose body is still open there
+        struct Enclosing {
+            std::optional<CodeSymbol> function;
+            std::optional<CodeSymbol> type;
+        };
+
+        // From the braces before the place and the symbols of the lines (their 'line' right): each '{' still open belongs
+        // to the function / type / namespace on its line, else to the last one after the brace before it (a signature over
+        // several lines, a '{' on its own line); a block with none ('if', a lambda) belongs to nothing. Past a body's '}'
+        // the place is in it no more - the index's NearestSymbol can't tell, an open file's symbols have no extent.
+        static Enclosing EnclosingAt(const std::vector<Brace> &braces, const std::vector<CodeSymbol> &symbols);
+        // The function a place in the code is about, qualified as the index has it ('app::Leaf::Draw'): the name under the
+        // cursor when it leads to one function (a bare call in a method: its own class's), else the function the place is
+        // inside. Empty when it is in none.
+        static std::u32string FunctionAt(const CodeIndex &index, const std::u32string &text, size_t idxChar, uint32_t idxLine, const std::string &path,
+                                         const Enclosing &enclosing, const Locals &locals = {});
+        // A function's whole name: 'Leaf::Draw' as written out of line -> 'app::Leaf::Draw', the declaration's
+        static std::u32string WholeFunctionName(const CodeIndex &index, const std::u32string &qualifiedName);
     };
 }
 

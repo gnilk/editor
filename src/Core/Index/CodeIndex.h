@@ -106,6 +106,8 @@ namespace gedit {
         // The last symbol at or above the line, namespaces aside. Not the enclosing one: an open file's symbols have no
         // extent in the index, see TextBuffer::CollectStructure.
         std::optional<Hit> NearestSymbol(const std::string &path, uint32_t line) const;
+        // The file has been indexed (maybe with no symbols) - an answer of nothing about it is the index's, not a gap
+        bool HasFile(const std::string &path) const;
         static std::u32string LowerCase(const std::u32string_view &text);
 
         // The types this name can be, qualified: 'Line' or 'gedit::Line' -> 'gedit::Line'. The relations below take these.

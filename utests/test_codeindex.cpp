@@ -70,6 +70,8 @@ extern "C" {
     DLL_EXPORT int test_codeindex_relations_replace(ITesting *t);
     DLL_EXPORT int test_codeindex_relations_macro_type(ITesting *t);
     DLL_EXPORT int test_codeindex_tree_types_at(ITesting *t);
+    DLL_EXPORT int test_codeindex_function_at(ITesting *t);
+    DLL_EXPORT int test_codeindex_enclosing_at(ITesting *t);
     DLL_EXPORT int test_codeindex_tree_rows(ITesting *t);
     DLL_EXPORT int test_codeindex_tree_repeat(ITesting *t);
     DLL_EXPORT int test_codeindex_tree_modal(ITesting *t);
@@ -3852,6 +3854,135 @@ DLL_EXPORT int test_codeindex_tree_closed_like_open(ITesting *t) {
             TR_ASSERT(t, closedAttrib.foregroundColor.BlueAsInt() == openAttrib.foregroundColor.BlueAsInt());
         }
     }
+    return kTR_Pass;
+}
+
+// The braces before (line, column) in a fixture without strings or comments - what the highlighter leaves on the lines
+static std::vector<GoToResolver::Brace> BracesBefore(const std::u32string &text, uint32_t idxLine, size_t idxChar) {
+    std::vector<GoToResolver::Brace> braces;
+    uint32_t line = 0;
+    size_t column = 0;
+    for (auto ch : text) {
+        if ((line > idxLine) || ((line == idxLine) && (column >= idxChar))) {
+            break;
+        }
+        if ((ch == U'{') || (ch == U'}')) {
+            braces.push_back({line, ch == U'{'});
+        }
+        if (ch == U'\n') {
+            line++;
+            column = 0;
+        } else {
+            column++;
+        }
+    }
+    return braces;
+}
+
+static GoToResolver::Enclosing EnclosingIn(const std::u32string &text, uint32_t idxLine, size_t idxChar = 0) {
+    CPPStructureScanner scanner(CPPTokenizer());
+    return GoToResolver::EnclosingAt(BracesBefore(text, idxLine, idxChar), scanner.Scan(text).symbols);
+}
+
+static std::u32string FunctionIn(const GoToResolver::Enclosing &enclosing) {
+    return enclosing.function.has_value() ? enclosing.function->qualifiedName : U"-";
+}
+
+static std::u32string TypeIn(const GoToResolver::Enclosing &enclosing) {
+    return enclosing.type.has_value() ? enclosing.type->qualifiedName : U"-";
+}
+
+// What a place is inside, by the braces (hitlist #107): past a body's '}' - the blank line between two functions - in
+// neither; an 'if' block belongs to the function around it; a '{' on its own line and a signature over two lines too
+DLL_EXPORT int test_codeindex_enclosing_at(ITesting *t) {
+    std::u32string text = U"using namespace app;\n"           // 0
+                          U"bool View::OnAction(int a) {\n"     // 1
+                          U"    if (a) {\n"                     // 2
+                          U"        return true;\n"             // 3
+                          U"    }\n"                            // 4
+                          U"    return false;\n"                // 5
+                          U"}\n"                                // 6
+                          U"\n"                                 // 7
+                          U"void View::Draw()\n"                // 8
+                          U"{\n"                                // 9
+                          U"    int x = 0;\n"                   // 10
+                          U"}\n"                                // 11
+                          U"void View::Long(int a,\n"           // 12
+                          U"                int b) {\n"         // 13
+                          U"    int y = 0;\n"                   // 14
+                          U"}\n"                                // 15
+                          U"namespace app {\n"                  // 16
+                          U"    class Item {\n"                 // 17
+                          U"        int count;\n"               // 18
+                          U"\n"                                 // 19
+                          U"        void Inline() {\n"          // 20
+                          U"            count = 1;\n"           // 21
+                          U"        }\n"                        // 22
+                          U"    };\n"                           // 23
+                          U"    void Free() {\n"                // 24
+                          U"        int z = 0;\n"               // 25
+                          U"    }\n"                            // 26
+                          U"}\n";                               // 27
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 3)) == U"View::OnAction");
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 5)) == U"View::OnAction");
+    // The user's case: the blank line after the body - in no function
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 7)) == U"-");
+    TR_ASSERT(t, TypeIn(EnclosingIn(text, 7)) == U"-");
+    // On the signature, before the '{': not in it yet
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 1)) == U"-");
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 10)) == U"View::Draw");
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 14)) == U"View::Long");
+    // In a class between members, and in an inline method
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 19)) == U"-");
+    TR_ASSERT(t, TypeIn(EnclosingIn(text, 19)) == U"app::Item");
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 21)) == U"app::Item::Inline");
+    TR_ASSERT(t, TypeIn(EnclosingIn(text, 21)) == U"app::Item");
+    // Past the class, in a free function of the namespace: the namespace is no type
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 25)) == U"app::Free");
+    TR_ASSERT(t, TypeIn(EnclosingIn(text, 25)) == U"-");
+    TR_ASSERT(t, FunctionIn(EnclosingIn(text, 27, 1)) == U"-");
+    return kTR_Pass;
+}
+
+// The function a place is about (hitlist #107, '.run flow'): the call under the cursor when it leads to one function,
+// else the function the place is inside - by its whole name, the declaration's, also out of line
+DLL_EXPORT int test_codeindex_function_at(ITesting *t) {
+    CPPStructureScanner scanner(CPPTokenizer());
+    auto index = CodeIndex::Create();
+    index->ReplaceFile("/p/item.h", scanner.Scan(U"namespace app {\n"
+                                                 U"    class Item {\n"
+                                                 U"        void Update();\n"
+                                                 U"        void Draw();\n"
+                                                 U"    };\n"
+                                                 U"    class Other {\n"
+                                                 U"        void Draw();\n"
+                                                 U"    };\n"
+                                                 U"}\n"));
+    std::u32string text[] = {U"using namespace app;",
+                             U"void Item::Update() {",
+                             U"    Draw();",
+                             U"    int count = 0;",
+                             U"}",
+                             U""};
+    std::u32string whole = text[0] + U"\n" + text[1] + U"\n" + text[2] + U"\n" + text[3] + U"\n" + text[4] + U"\n" + text[5] + U"\n";
+    index->ReplaceFile("/p/item.cpp", scanner.Scan(whole));
+    auto at = [&index, &whole](const std::u32string &line, const std::u32string &word, uint32_t idxLine, const std::string &path) {
+        auto idxChar = line.find(word);
+        auto enclosing = (path == "/p/item.cpp") ? EnclosingIn(whole, idxLine, idxChar) : GoToResolver::Enclosing{};
+        return GoToResolver::FunctionAt(*index, line, idxChar, idxLine, path, enclosing);
+    };
+    // On the definition's name: the whole name, not 'Item::Update' as written
+    TR_ASSERT(t, at(text[1], U"Update", 1, "/p/item.cpp") == U"app::Item::Update");
+    // A local in the body: the function around it
+    TR_ASSERT(t, at(text[3], U"count", 3, "/p/item.cpp") == U"app::Item::Update");
+    // A bare call in a method: its own class's - 'Draw' in Item's body is Item's, not Other's
+    TR_ASSERT(t, at(text[2], U"Draw", 2, "/p/item.cpp") == U"app::Item::Draw");
+    // On a declaration
+    TR_ASSERT(t, at(U"        void Draw();", U"Draw", 6, "/p/item.h") == U"app::Other::Draw");
+    // In no function: before the first, after the last body
+    TR_ASSERT(t, at(text[0], U"app", 0, "/p/item.cpp").empty());
+    TR_ASSERT(t, at(text[5], U"", 5, "/p/item.cpp").empty());
+    TR_ASSERT(t, at(U"x", U"x", 0, "/p/nothing.cpp").empty());
     return kTR_Pass;
 }
 

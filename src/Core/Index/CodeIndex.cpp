@@ -688,6 +688,11 @@ std::optional<CodeIndex::Hit> CodeIndex::NearestSymbol(const std::string &path, 
     return MakeHit(*nearest);
 }
 
+bool CodeIndex::HasFile(const std::string &path) const {
+    std::shared_lock guard(lock);
+    return fileIds.find(path) != fileIds.end();
+}
+
 std::u32string CodeIndex::LowerCase(const std::u32string_view &text) {
     return Lower(text);
 }

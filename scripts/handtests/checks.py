@@ -2240,6 +2240,31 @@ open(out, "wb").write(b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack(">I
     finally:
         g.kill()
 
+    # #107: from the caret in a method body the code index gives the class and the whole function name, not the word
+    write(os.path.join(work, 'view.h'), 'namespace app {\n    class View {\n        void InitView();\n    };\n}\n')
+    write(os.path.join(work, 'view.cpp'), '#include "view.h"\nusing namespace app;\nvoid View::InitView() {\n    int count = 1;\n}\n')
+    write(os.path.join(user_dir, 'runs', 'where.yml'), 'name: where\ntool: report.py {class} {function}\noutput: where.txt\nstdout: true\n')
+    # The folder, so it is indexed - a file alone is a buffer, only it in the index
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'view.cpp'), 'tree: view.cpp')
+        g.send(ENTER, 0.6)
+        g.send(alt('e'), 0.5)
+        g.send(DOWN * 3, 0.3)
+        g.send(alt('t'), 0.4)
+        # The index is built in the background, a moment after the start (the output, once open, is the active
+        # document - so one run)
+        g.pump(3.0)
+        g.type('.run where', wait=0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: has(g, 'report about app::View app::View::InitView'), 6),
+          "'.run where' in View::InitView's body: {class} app::View, {function} app::View::InitView")
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
 
 @check('#47 Promote to terminal: line, selection')
 def promote(n):

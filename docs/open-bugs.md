@@ -4,9 +4,21 @@ Durable list of known defects we've chosen NOT to fix in-place yet, with enough 
 up cold. Referenced from CLAUDE.md ("Documentation") so it surfaces each session.
 
 Numbers are stable (commits, docs and notes refer to them) - a fixed bug is removed, never renumbered.
-**Next bug is #48.**
+**Next bug is #49.**
 
 ---
+
+## 48. Go to definition on a bare call in a method lists every function of that name, not its own class's first
+
+Found 2026-12-27 building hitlist #107: in `void Item::Update() { Draw(); }` with `app::Item::Draw` and `app::Other::Draw`
+declared, `GoToResolver::Resolve` on `Draw` keeps both - so Go to definition offers a list where C++ would take
+`Item::Draw`. Cause (`GoToResolver.cpp` `NarrowByCode`): a name the syntax marks as a call takes the `kFunction` branch,
+which narrows to callables and stops - only the `else` branch calls `NarrowToEnclosingScope`. That one would not help
+as it stands either: out of line the nearest symbol is `Item::Update` (as written), so its scopes are `Item`, never
+`app::Item` - the hits' outer scope. `FunctionAt` (#107) works around it for `.run flow` (the caret's class through
+`TypesNamed`); the fix belongs in `Resolve`: narrow a call by the enclosing class, resolved with `TypesNamed`, then its
+bases. Test: `test_codeindex_function_at`'s index, Go to definition on the `Draw` call -> one hit.
+
 
 ## 43. A `//` comment after a preprocessor line isn't coloured as a comment (C/C++)
 

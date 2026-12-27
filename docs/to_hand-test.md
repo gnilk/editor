@@ -2,7 +2,7 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-27 - `.run` from the caret, #107 (`feature/run-caret`, not merged; the `run_tool` check covers it on ANSI)
+## 2026-12-27 - `.run` from the caret, #107 (on dev f32f6fb6; the `run_tool` check covers it on ANSI)
 
 - [x] repo open as a folder, caret on `InitView` in `void ImageView::InitView()`: `.run types` draws `gedit::ImageView`
       ("Running ... (type gedit::ImageView)"), `.run flow` starts at `gedit::ImageView::InitView`

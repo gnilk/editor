@@ -2,7 +2,7 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-27 - `.run`, #75 (`feature/run-tool`, not merged; the `run_tool` check drives it on the ANSI backend)
+## 2026-12-27 - `.run`, #75 (on dev b78b4188; the `run_tool` check drives it on the ANSI backend)
 
 - [x] SDL window: `.run types` with the caret on a class name (e.g. `ImageView` in a header) - "Running ..." on the
       status line, ~10 s later the picture opens in the image view; zoom / pan it

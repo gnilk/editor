@@ -14,11 +14,13 @@
 #   --rows N     at most N member lines on a type (default 8)
 #   --tests      keep the types of test files (utests/, tests/, test_*.cpp); default: left out, named
 #   --nested     draw nested types as their own boxes; default: a line in the type around them
-#   --no-methods leave out the types that only gained / lost methods
+#   --methods    draw the types that only gained / lost methods; default: a line each above the picture
+#   --values     draw the value types (held by value only, holding no other type - Point, Rect); default: named above
 #
 # How it reads: green = added, red with a dashed border = removed (where it was), amber = changed (its lines say how:
-# + added, - removed, ~ the type changed), pale amber = only methods changed, white = unchanged context. Edges the same
-# colours; grey ones are unchanged. Line styles as typegraph.py: hollow triangle = inherits, solid + filled diamond =
+# + added, - removed, ~ the type changed; members that moved between types say where: up into a base, down into a derived
+# type, or to another type - a blue dashed edge), pale amber = only methods changed, white = unchanged context. Edges the
+# same colours; grey ones are unchanged. Line styles as typegraph.py: hollow triangle = inherits, solid + filled diamond =
 # owns, dashed + hollow diamond = shares, dotted = borrows.
 import argparse, collections, io, os, subprocess, sys
 
@@ -41,7 +43,12 @@ NODE_STYLE = {
 }
 EDGE_COLOUR = {"added": "#2e7d32", "removed": "#c62828", "changed": "#b7791f"}
 UNCHANGED_EDGE = {"inherits": "#8aa0c8", "holds": "#b0b0b0"}
-ROW_COLOUR = {"+": "#2e7d32", "-": "#c62828", "~": "#b7791f"}
+ROW_COLOUR = {"+": "#2e7d32", "-": "#c62828", "~": "#b7791f", ">": "#1565c0", "<": "#1565c0"}
+MOVE_COLOUR = "#1565c0"
+MOVE_ARROWS = {"pulled up": ("\u2191 to", "\u2191 from"), "pushed down": ("\u2193 to", "\u2193 from"),
+               "moved": ("\u2192 to", "\u2190 from")}
+ROW_CHARS = 64                  # a grouped row's list of names is cut here
+HEADER_TYPES = 14               # folded types named above the picture, at most
 
 
 def main():
@@ -54,7 +61,8 @@ def main():
     ap.add_argument("--max-in", type=int, default=6, help="--context: at most this many holders / derived types of a type")
     ap.add_argument("--tests", action="store_true")
     ap.add_argument("--nested", action="store_true")
-    ap.add_argument("--no-methods", action="store_true")
+    ap.add_argument("--methods", action="store_true")
+    ap.add_argument("--values", action="store_true")
     a = ap.parse_args()
 
     diff = structdiff.diff_from_arguments(ap, a)
@@ -69,7 +77,10 @@ class Picture:
     def __init__(self, diff, a):
         self.diff, self.a = diff, a
         self.left_out = collections.defaultdict(list)  # why -> short names
-        self.nested_rows = collections.defaultdict(list)   # outer type -> (sign, 'struct Extents')
+        self.nested_rows = collections.defaultdict(list)   # outer type -> (sign, 'struct Extents', None)
+        self.folded_values = []                         # changed value types, named above the picture
+        self.folded_methods = []                        # types whose methods only changed, a line each above it
+        self.move_how = {(m.source, m.target): m.how for m in diff.moves}
         self.changes = self.pick_changes()
         self.nodes = set(self.changes)
         self.edges = self.pick_edges()
@@ -82,8 +93,11 @@ class Picture:
                 self.left_out["test types (--tests)"].append(short_name(change.name))
             elif not self.a.nested and self.outer_type(change.name):
                 self.nested_rows[self.outer_type(change.name)].append(self.nested_row(change))
-            elif self.a.no_methods and (change.state == "changed") and (change.weight <= WEIGHT_METHODS):
-                self.left_out["only methods changed"].append(short_name(change.name))
+            elif not self.a.values and self.is_value_type(change.name):
+                self.folded_values.append(change.name)
+            elif not self.a.methods and (change.state == "changed") and (change.weight <= WEIGHT_METHODS) \
+                    and not change.moved_from:
+                self.folded_methods.append(change.name)
             elif len(chosen) >= self.a.max:
                 self.left_out[f"over --max {self.a.max}"].append(short_name(change.name))
             else:
@@ -98,7 +112,18 @@ class Picture:
     def nested_row(self, change):
         sign = {"added": "+", "removed": "-", "changed": "~"}[change.state]
         kind = self.diff.model_of(change.name).types[change.name]["symbol"]
-        return sign, f"{kind} {change.name.rsplit('::', 1)[-1]}"
+        return sign, f"{kind} {change.name.rsplit('::', 1)[-1]}", None
+
+    # Vocabulary: held, and only by value, inheriting nothing and nothing deriving from it, holding no other type - a
+    # point, a rect, a small record. typegraph's rule (held by 3+) as well, for the unchanged ones.
+    def is_value_type(self, name):
+        model = self.diff.model_of(name)
+        if name in model.values:
+            return True
+        incoming, outgoing = model.in_edges.get(name, []), model.out_edges.get(name, [])
+        if not incoming or outgoing:
+            return False
+        return all((e[2] == "holds") and (e[3] == "owns") for e in incoming)
 
     # The changed edges with both ends drawn (an unchanged end comes in as context), the unchanged ones between drawn
     # types, and --context steps of unchanged neighbours
@@ -110,7 +135,7 @@ class Picture:
                 continue
             if source not in self.nodes:
                 continue
-            if not self.is_shown_type(target):
+            if not self.is_shown_type(target) or self.is_hidden_value(target):
                 continue
             self.nodes.add(target)
             changed[(source, target, edge.kind)] = edge
@@ -139,6 +164,9 @@ class Picture:
             reached.update(self.lift(e[0]) for e in incoming[:self.a.max_in])
         self.nodes |= reached
 
+    def is_hidden_value(self, name):
+        return (not self.a.values) and ((name in self.folded_values) or (name in self.diff.now.values))
+
     def is_context_type(self, name):
         return (name is not None) and self.is_shown_type(name) and (name not in self.diff.now.values)
 
@@ -165,7 +193,8 @@ class Picture:
     def summary(self):
         counts = collections.Counter(self.state_of(n) for n in self.nodes)
         return ", ".join(f"{counts[s]} {s}" for s in ("added", "removed", "changed", "methods", "context") if counts[s]) + \
-               f"; {len(self.edges[0])} changed edges, {len(self.edges[1])} unchanged"
+               f"; {len(self.edges[0])} changed edges, {len(self.edges[1])} unchanged; folded: " \
+               f"{len(self.folded_values)} value types, {len([n for n in self.folded_methods if n not in self.nodes])} methods only"
 
     def state_of(self, name):
         change = self.diff.types.get(name)
@@ -189,6 +218,13 @@ class Picture:
             own = edge.own_now or edge.own_base
             label = f"was {edge.own_base}" if edge.state == "changed" else ""
             write_edge(out, source, target, kind, own, EDGE_COLOUR[edge.state], 2, label)
+        # Members moved between types no inherits edge joins: the move is the only line between them
+        moved = collections.Counter((m.source, m.target) for m in self.diff.moves if m.how == "moved")
+        for (source, target), count in sorted(moved.items()):
+            source, target = self.lift(source), self.lift(target)
+            if (source in self.nodes) and (target in self.nodes) and (source != target):
+                out.write(f'  {dot_id(source)} -> {dot_id(target)} [style=dashed, color="{MOVE_COLOUR}", '
+                          f'fontcolor="{MOVE_COLOUR}", label="{count} moved", constraint=false];\n')
         out.write("}\n")
 
     def folder_tree(self):
@@ -217,9 +253,10 @@ class Picture:
         cells = [f'<tr><td align="center"><font color="{colour}"><b>{title}</b></font></td></tr>']
         if moved:
             cells.append(f'<tr><td align="center"><font point-size="9" color="#777777">moved from {html(moved)}</font></td></tr>')
-        for sign, text in self.rows(change, name):
+        for sign, text, _ in self.rows(change, name):
             colour = ROW_COLOUR.get(sign, "#777777")
-            cells.append(f'<tr><td align="left"><font point-size="9" color="{colour}">{html(sign + " " + text if sign else text)}</font></td></tr>')
+            shown = text if (not sign or sign in "<>") else f"{sign} {text}"
+            cells.append(f'<tr><td align="left"><font point-size="9" color="{colour}">{html(shown)}</font></td></tr>')
         return '<table border="0" cellborder="0" cellspacing="0" cellpadding="1">' + "".join(cells) + "</table>"
 
     # A type's lines: nested types, data members, then methods - for an added / removed type its data members and a
@@ -227,17 +264,33 @@ class Picture:
     def rows(self, change, name):
         rows = list(self.nested_rows.get(name, []))
         if change is not None:
-            members = [r for r in change.members if not r[1].endswith("()")]
-            methods = [r for r in change.members if r[1].endswith("()")]
+            rows += self.move_rows(change)
+            plain = [r for r in change.members if r[0] not in "<>"]
+            members = [r for r in plain if not r[1].endswith("()")]
+            methods = [r for r in plain if r[1].endswith("()")]
             if change.state in ("added", "removed"):
                 rows += members
                 if methods:
-                    rows.append(("", f"{len(methods)} methods"))
+                    rows.append(("", f"{len(methods)} methods", None))
             else:
                 rows += members + methods
         if len(rows) > self.a.rows:
             hidden = len(rows) - (self.a.rows - 1)
-            rows = rows[:self.a.rows - 1] + [("", f"... {hidden} more")]
+            rows = rows[:self.a.rows - 1] + [("", f"... {hidden} more", None)]
+        return rows
+
+    # The members that moved, one line per other type: '↑ to BufferBase: bufferState, revision, GetBufferState() ...'
+    def move_rows(self, change):
+        by_peer = collections.defaultdict(list)
+        for sign, text, peer in change.members:
+            if sign in "<>":
+                by_peer[(sign, peer)].append(text.split(":", 1)[0])
+        rows = []
+        for (sign, peer), names in sorted(by_peer.items(), key=lambda item: (item[0][0] != ">", item[0][1])):
+            pair = (change.name, peer) if sign == ">" else (peer, change.name)
+            arrows = MOVE_ARROWS[self.move_how.get(pair, "moved")]
+            head = f"{arrows[0] if sign == '>' else arrows[1]} {short_name(peer)}: "
+            rows.append((sign, head + cut_list(names, ROW_CHARS - len(head)), peer))
         return rows
 
     def title_html(self):
@@ -248,6 +301,21 @@ class Picture:
         for why, names in sorted(self.left_out.items()):
             shown = ", ".join(sorted(names)[:10]) + (" ..." if len(names) > 10 else "")
             lines.append(f'<font color="#777777">left out, {html(why)}: {html(shown)}</font>')
+        values = [n for n in self.folded_values if n not in self.nodes]
+        if values:
+            named = [f'<font color="{ROW_COLOUR[self.sign_of(n)]}">{self.sign_of(n)} {html(short_name(n))}</font>{self.holders_of(n)}'
+                     for n in values[:HEADER_TYPES]]
+            more = f" ... {len(values) - HEADER_TYPES} more" if len(values) > HEADER_TYPES else ""
+            lines.append('<font color="#555555">value types (--values draws them): </font>' + ", ".join(named) + more)
+        methods = [n for n in self.folded_methods if n not in self.nodes]
+        if methods:
+            lines.append(f'<font color="#555555">only methods changed (--methods draws them):</font>')
+            for name in methods[:HEADER_TYPES]:
+                rows = [f"{s} {t}" for s, t, _ in self.diff.types[name].members if s in "+-"]
+                lines.append(f'<font point-size="10">    <b>{html(short_name(name))}</b>  '
+                             f'<font color="#555555">{html(cut_list(rows, 110))}</font></font>')
+            if len(methods) > HEADER_TYPES:
+                lines.append(f'<font point-size="10" color="#555555">    ... {len(methods) - HEADER_TYPES} more</font>')
         if diff.left_out:
             lines.append(f'<font color="#777777">not read: {len(diff.left_out)} untracked files no build file names</font>')
         legend = "".join(f'<td bgcolor="{NODE_STYLE[s][0]}" border="1" color="{NODE_STYLE[s][1]}"> {label} </td><td> </td>'
@@ -256,6 +324,18 @@ class Picture:
         rows = "".join(f'<tr><td align="left" colspan="10">{line}</td></tr>' for line in lines)
         return (f'<table border="0" cellborder="0" cellspacing="2">{rows}'
                 f'<tr><td align="left"><table border="0" cellspacing="0" cellpadding="2"><tr>{legend}</tr></table></td></tr></table>')
+
+
+    def sign_of(self, name):
+        return {"added": "+", "removed": "-", "changed": "~"}[self.diff.types[name].state]
+
+    # ' (in Document, FileKinds)' - who holds a value type, now
+    def holders_of(self, name):
+        model = self.diff.model_of(name)
+        holders = sorted({short_name(self.lift(e[0])) for e in model.in_edges.get(name, [])} - {short_name(name)})
+        if not holders:
+            return ""
+        return f'<font color="#777777"> (in {html(cut_list(holders, 48))})</font>'
 
 
 # dot ranks an edge's tail above its head: a base is the tail (above what derives from it), a holder the tail (above
@@ -268,6 +348,16 @@ def write_edge(out, source, target, kind, own, colour, width, label):
         loose = ", constraint=false" if own == "borrows" else ""
         out.write(f'  {dot_id(source)} -> {dot_id(target)} [dir=both, arrowhead=vee, {OWN_STYLE.get(own, "")}, '
                   f'color="{colour}", penwidth={width}{loose}{text}];\n')
+
+
+# 'a, b, c ... +4' - as many as fit in 'width' characters
+def cut_list(names, width):
+    shown = []
+    for name in names:
+        if shown and (len(", ".join(shown + [name])) > width):
+            return ", ".join(shown) + f" ... +{len(names) - len(shown)}"
+        shown.append(name)
+    return ", ".join(shown)
 
 
 def is_test_file(path):

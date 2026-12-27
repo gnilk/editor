@@ -33,7 +33,9 @@ class TypeChange:
         self.state = state              # 'added' | 'removed' | 'changed'
         self.file = None                # now's file (the base's for a removed type)
         self.moved_from = None          # the base's file, when it is not now's
-        self.members = []               # (sign, text): '+' / '-' / '~', 'cache: TextureCache' - data members first
+        # (sign, text, peer): '+' / '-' / '~', 'cache: TextureCache' - data members first; '>' moved to the type 'peer',
+        # '<' moved here from it (see Move)
+        self.members = []
         self.weight = 0                 # WEIGHT_* - the largest kind of change it has
 
     def record(self):
@@ -41,7 +43,7 @@ class TypeChange:
         if self.moved_from:
             out["moved_from"] = self.moved_from
         if self.members:
-            out["members"] = [sign + " " + text for sign, text in self.members]
+            out["members"] = [sign + " " + text for sign, text, _ in self.members]
         return out
 
 
@@ -60,16 +62,30 @@ class EdgeChange:
         return out
 
 
+# A member that left one type and came to another (the same name and type): pulled up into a base, pushed down into a
+# derived type, or moved to a type the two aren't related through
+class Move:
+    def __init__(self, member, source, target, how):
+        self.member = member            # 'revision: std::atomic<uint64_t>', 'GetBufferState()'
+        self.source, self.target = source, target
+        self.how = how                  # 'pulled up' | 'pushed down' | 'moved'
+
+    def record(self):
+        return {"kind": "move", "member": self.member, "from": self.source, "to": self.target, "how": self.how}
+
+
 class StructDiff:
     def __init__(self, base_records, now_records):
         self.base, self.now = Model(base_records), Model(now_records)
         self.types = {}                 # name -> TypeChange, the touched types only
         self.edges = []                 # EdgeChange, sorted
+        self.moves = []                 # Move, sorted
         self.title = ""                 # 'base 5ead2e39 (the branch point with dev) .. the work tree'
         self.left_out = []              # untracked files not read as part of the change
         base_members, now_members = members_of(base_records, self.base), members_of(now_records, self.now)
         self.compare_edges()
         self.compare_types(base_members, now_members)
+        self.find_moves()
 
     def compare_edges(self):
         base = {(s, t, k): o for s, t, k, o in self.base.edges}
@@ -102,9 +118,40 @@ class StructDiff:
             model = self.base if change.state == "removed" else self.now
             change.file = model.types[name]["file"]
             if change.state == "added":
-                change.members = [("+", text) for text in describe(now_members.get(name))]
+                change.members = [("+", text, None) for text in describe(now_members.get(name))]
             elif change.state == "removed":
-                change.members = [("-", text) for text in describe(base_members.get(name))]
+                change.members = [("-", text, None) for text in describe(base_members.get(name))]
+
+    # A member removed from exactly one type and added to exactly one other is a move - its two rows say where to
+    def find_moves(self):
+        removed, added = collections.defaultdict(list), collections.defaultdict(list)
+        for name, change in self.types.items():
+            for sign, text, _ in change.members:
+                if sign == "-":
+                    removed[text].append(name)
+                elif sign == "+":
+                    added[text].append(name)
+        for text in sorted(removed.keys() & added.keys()):
+            if (len(removed[text]) != 1) or (len(added[text]) != 1) or (removed[text] == added[text]):
+                continue
+            source, target = removed[text][0], added[text][0]
+            how = "pulled up" if target in self.bases_of(source) else "pushed down" if source in self.bases_of(target) else "moved"
+            self.moves.append(Move(text, source, target, how))
+            self.types[source].members = [(">", t, target) if (s == "-") and (t == text) else (s, t, p)
+                                          for s, t, p in self.types[source].members]
+            self.types[target].members = [("<", t, source) if (s == "+") and (t == text) else (s, t, p)
+                                          for s, t, p in self.types[target].members]
+
+    # All the bases of a type, now (the base's for a removed type)
+    def bases_of(self, name):
+        model = self.model_of(name)
+        bases, todo = set(), [name]
+        while todo:
+            for edge in model.out_edges.get(todo.pop(), []):
+                if (edge[2] == "inherits") and (edge[1] not in bases):
+                    bases.add(edge[1])
+                    todo.append(edge[1])
+        return bases
 
     def touch(self, name, state, weight):
         change = self.types.setdefault(name, TypeChange(name, state))
@@ -117,6 +164,8 @@ class StructDiff:
             yield self.types[name].record()
         for edge in self.edges:
             yield edge.record()
+        for move in self.moves:
+            yield move.record()
 
     # The model a type is drawn from: now's, the base's for a removed one
     def model_of(self, name):
@@ -148,16 +197,16 @@ def member_rows(base, now):
     base, now = base or Members(), now or Members()
     rows, weight = [], 0
     for name in sorted(now.fields.keys() - base.fields.keys()):
-        rows.append(("+", field_text(name, now.fields[name])))
+        rows.append(("+", field_text(name, now.fields[name]), None))
     for name in sorted(base.fields.keys() - now.fields.keys()):
-        rows.append(("-", field_text(name, base.fields[name])))
+        rows.append(("-", field_text(name, base.fields[name]), None))
     for name in sorted(base.fields.keys() & now.fields.keys()):
         if base.fields[name] != now.fields[name]:
-            rows.append(("~", f"{name}: {base.fields[name]} -> {now.fields[name]}"))
+            rows.append(("~", f"{name}: {base.fields[name]} -> {now.fields[name]}", None))
     if rows:
         weight = WEIGHT_MEMBERS
-    methods = [("+", f"{n}()") for n in sorted(now.methods - base.methods)] + \
-              [("-", f"{n}()") for n in sorted(base.methods - now.methods)]
+    methods = [("+", f"{n}()", None) for n in sorted(now.methods - base.methods)] + \
+              [("-", f"{n}()", None) for n in sorted(base.methods - now.methods)]
     if methods and not weight:
         weight = WEIGHT_METHODS
     return rows + methods, weight
@@ -212,8 +261,13 @@ def print_text(diff):
             moved = f" (moved from {change.moved_from})" if change.moved_from else ""
             print(f"  {change.name}  {change.file}{moved}")
             if state == "changed":
-                for sign, text in change.members:
-                    print(f"      {sign} {text}")
+                for sign, text, peer in change.members:
+                    if sign not in "<>":
+                        print(f"      {sign} {text}")
+    if diff.moves:
+        print(f"\n## members moved ({len(diff.moves)})")
+    for move in diff.moves:
+        print(f"  {move.member}  {move.source} -> {move.target} ({move.how})")
     for state in STATES:
         edges = [e for e in diff.edges if e.state == state]
         if edges:

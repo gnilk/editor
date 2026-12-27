@@ -16,7 +16,8 @@
 // Placeholders: what 'needs' and 'args' name, {root}, {goatedit} (the running editor) and {tool:<key>}. Anything else
 // in braces is an error when the template is read, so a typo never reaches the agent. A tool's command is split on
 // spaces first and filled after (a value with a space stays one argument; one that fills to empty is dropped) - no
-// shell. Plain data: finding the tool's file and running it is the caller's (AgentAsk).
+// shell (Core/Tools/ToolCommand, shared with run recipes). Plain data: finding the tool's file and running it is the
+// caller's (AgentAsk).
 //
 // Templates live in the system 'Questions/' and the user's 'questions/' - never a project's: they run commands.
 //
@@ -31,22 +32,18 @@
 #include <string>
 #include <vector>
 
+#include "Core/Tools/ToolCommand.h"
+
 namespace gedit {
     class AgentQuestionTemplate {
     public:
         using Ref = std::shared_ptr<AgentQuestionTemplate>;
-        using Values = std::map<std::string, std::string>;
+        using Values = ToolCommand::Values;
 
         struct Tool {
             std::string key;
             std::vector<std::string> command;   // as written, split on spaces; [0] is the tool's name
         };
-        // How a tool is started: the program and its arguments
-        struct Command {
-            std::string program;
-            std::vector<std::string> arguments;
-        };
-
     public:
         AgentQuestionTemplate() = default;
         virtual ~AgentQuestionTemplate() = default;
@@ -59,10 +56,6 @@ namespace gedit {
         static std::vector<Ref> LoadAll(const std::vector<std::filesystem::path> &folders, std::vector<std::string> &outErrors);
         static Ref Find(const std::vector<Ref> &templates, const std::string &name);
 
-        // A tool's file in the folders - the last folder that has it wins, like the templates - or empty
-        static std::filesystem::path FindTool(const std::vector<std::filesystem::path> &folders, const std::string &name);
-        // How to start a tool's file: a '.py' with Python (Platform::PythonCommand), anything else as is
-        static Command ToolCommand(const std::filesystem::path &toolFile, const std::vector<std::string> &arguments);
         // A tool's output for the prompt: at most 'maxLines' lines, then one saying how many were cut
         static std::string CapOutput(const std::string &output, size_t maxLines);
 
@@ -91,7 +84,6 @@ namespace gedit {
 
     private:
         bool CheckPlaceholders(const std::string &text, std::string &outError) const;
-        static std::string Fill(const std::string &text, const Values &values);
 
     private:
         std::string name;

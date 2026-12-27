@@ -11,7 +11,6 @@
 #include <yaml-cpp/yaml.h>
 
 #include "AgentQuestionTemplate.h"
-#include "Core/Platform.h"
 
 using namespace gedit;
 namespace fs = std::filesystem;
@@ -20,25 +19,6 @@ namespace fs = std::filesystem;
 static const std::set<std::string> KNOWN_NEEDS = {"file", "line", "symbol"};
 // Always there
 static const std::set<std::string> ALWAYS_FILLED = {"root", "goatedit"};
-
-static bool IsNameChar(char ch) {
-    return ((ch >= 'a') && (ch <= 'z')) || ((ch >= '0') && (ch <= '9')) || (ch == '_');
-}
-
-// A placeholder at 'pos' ('{' there): its name and length with the braces, or nothing when the braces hold something
-// else ('{ return x; }' in a code block stays as it is)
-static std::optional<std::pair<std::string, size_t>> PlaceholderAt(const std::string &text, size_t pos) {
-    size_t idx = pos + 1;
-    bool hasColon = false;
-    while ((idx < text.size()) && (IsNameChar(text[idx]) || ((text[idx] == ':') && !hasColon && (idx > pos + 1)))) {
-        hasColon = hasColon || (text[idx] == ':');
-        idx++;
-    }
-    if ((idx == pos + 1) || (idx >= text.size()) || (text[idx] != '}') || (text[idx - 1] == ':')) {
-        return std::nullopt;
-    }
-    return std::make_pair(text.substr(pos + 1, idx - pos - 1), idx - pos + 1);
-}
 
 static std::vector<std::string> StringList(const YAML::Node &node) {
     std::vector<std::string> list;
@@ -50,16 +30,6 @@ static std::vector<std::string> StringList(const YAML::Node &node) {
         list.push_back(node.as<std::string>());
     }
     return list;
-}
-
-static std::vector<std::string> SplitOnSpaces(const std::string &text) {
-    std::vector<std::string> words;
-    std::istringstream in(text);
-    std::string word;
-    while (in >> word) {
-        words.push_back(word);
-    }
-    return words;
 }
 
 AgentQuestionTemplate::Ref AgentQuestionTemplate::FromText(const std::string &text, std::string &outError) {
@@ -100,11 +70,11 @@ AgentQuestionTemplate::Ref AgentQuestionTemplate::FromText(const std::string &te
             for (auto item : tools) {
                 Tool tool;
                 tool.key = item.first.as<std::string>();
-                if (tool.key.empty() || !std::all_of(tool.key.begin(), tool.key.end(), IsNameChar)) {
+                if (!ToolCommand::IsName(tool.key)) {
                     outError = "the tool key '" + tool.key + "' - lower case letters, digits and '_'";
                     return nullptr;
                 }
-                tool.command = SplitOnSpaces(item.second.as<std::string>());
+                tool.command = ToolCommand::SplitOnSpaces(item.second.as<std::string>());
                 if (tool.command.empty()) {
                     outError = "the tool '" + tool.key + "' has no command";
                     return nullptr;
@@ -116,7 +86,7 @@ AgentQuestionTemplate::Ref AgentQuestionTemplate::FromText(const std::string &te
         outError = std::string("the front matter: ") + ex.what();
         return nullptr;
     }
-    if (result->name.empty() || !std::all_of(result->name.begin(), result->name.end(), IsNameChar)) {
+    if (!ToolCommand::IsName(result->name)) {
         outError = "'name' is missing, or not lower case letters, digits and '_'";
         return nullptr;
     }
@@ -199,35 +169,6 @@ AgentQuestionTemplate::Ref AgentQuestionTemplate::Find(const std::vector<Ref> &t
     return nullptr;
 }
 
-fs::path AgentQuestionTemplate::FindTool(const std::vector<fs::path> &folders, const std::string &name) {
-    // A name, not a path - a template can't reach outside the tool folders ('\\' is a separator on Windows)
-    if (name.empty() || (name.find_first_of("/\\") != std::string::npos) || (name == "..") || (name == ".")) {
-        return {};
-    }
-    for (auto it = folders.rbegin(); it != folders.rend(); ++it) {
-        std::error_code ec;
-        auto candidate = *it / name;
-        if (fs::is_regular_file(candidate, ec)) {
-            return candidate;
-        }
-    }
-    return {};
-}
-
-AgentQuestionTemplate::Command AgentQuestionTemplate::ToolCommand(const fs::path &toolFile, const std::vector<std::string> &arguments) {
-    Command command;
-    if (toolFile.extension() == ".py") {
-        auto python = Platform::PythonCommand();
-        command.program = python.front();
-        command.arguments.assign(python.begin() + 1, python.end());
-        command.arguments.push_back(toolFile.string());
-    } else {
-        command.program = toolFile.string();
-    }
-    command.arguments.insert(command.arguments.end(), arguments.begin(), arguments.end());
-    return command;
-}
-
 std::string AgentQuestionTemplate::CapOutput(const std::string &output, size_t maxLines) {
     // Where line 'maxLines + 1' starts
     size_t pos = 0;
@@ -269,18 +210,11 @@ bool AgentQuestionTemplate::ArgValues(const std::vector<std::string> &words, Val
 }
 
 std::vector<std::string> AgentQuestionTemplate::ToolArguments(const Tool &tool, const Values &values) const {
-    std::vector<std::string> arguments;
-    for (size_t i = 1; i < tool.command.size(); i++) {
-        auto filled = Fill(tool.command[i], values);
-        if (!filled.empty()) {
-            arguments.push_back(filled);
-        }
-    }
-    return arguments;
+    return ToolCommand::FillArguments(tool.command, values);
 }
 
 std::string AgentQuestionTemplate::FillPrompt(const Values &values) const {
-    return Fill(prompt, values);
+    return ToolCommand::Fill(prompt, values);
 }
 
 std::string AgentQuestionTemplate::Describe(const Values &values) const {
@@ -304,54 +238,17 @@ std::string AgentQuestionTemplate::Describe(const Values &values) const {
 }
 
 bool AgentQuestionTemplate::CheckPlaceholders(const std::string &text, std::string &outError) const {
-    for (size_t pos = text.find('{'); pos != std::string::npos; pos = text.find('{', pos + 1)) {
-        if ((pos + 1 < text.size()) && (text[pos + 1] == '{')) {
-            pos++;
-            continue;
-        }
-        auto placeholder = PlaceholderAt(text, pos);
-        if (!placeholder.has_value()) {
-            continue;
-        }
-        auto &placeholderName = placeholder->first;
-        bool isKnown = Needs(placeholderName) || (ALWAYS_FILLED.count(placeholderName) > 0) ||
-                       (std::find(args.begin(), args.end(), placeholderName) != args.end());
+    auto unknown = ToolCommand::UnknownPlaceholder(text, [this](const std::string &placeholderName) {
         if (placeholderName.rfind("tool:", 0) == 0) {
             auto key = placeholderName.substr(5);
-            isKnown = std::any_of(tools.begin(), tools.end(), [&key](const Tool &tool) { return tool.key == key; });
+            return std::any_of(tools.begin(), tools.end(), [&key](const Tool &tool) { return tool.key == key; });
         }
-        if (!isKnown) {
-            outError = "unknown placeholder {" + placeholderName + "} - not in needs, args or tools";
-            return false;
-        }
+        return Needs(placeholderName) || (ALWAYS_FILLED.count(placeholderName) > 0) ||
+               (std::find(args.begin(), args.end(), placeholderName) != args.end());
+    });
+    if (unknown.has_value()) {
+        outError = "unknown placeholder {" + unknown.value() + "} - not in needs, args or tools";
+        return false;
     }
     return true;
-}
-
-std::string AgentQuestionTemplate::Fill(const std::string &text, const Values &values) {
-    std::string result;
-    size_t pos = 0;
-    while (pos < text.size()) {
-        auto brace = text.find('{', pos);
-        if (brace == std::string::npos) {
-            result += text.substr(pos);
-            break;
-        }
-        result += text.substr(pos, brace - pos);
-        if ((brace + 1 < text.size()) && (text[brace + 1] == '{')) {
-            result += '{';
-            pos = brace + 2;
-            continue;
-        }
-        auto placeholder = PlaceholderAt(text, brace);
-        if (!placeholder.has_value()) {
-            result += '{';
-            pos = brace + 1;
-            continue;
-        }
-        auto it = values.find(placeholder->first);
-        result += (it != values.end()) ? it->second : "";
-        pos = brace + placeholder->second;
-    }
-    return result;
 }

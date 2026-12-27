@@ -1,0 +1,93 @@
+//
+// A run recipe (hitlist #75): how '.run <name> [args]' runs a tool and what it opens after - a YAML file,
+//
+//     name: types
+//     title: The classes around a type
+//     args: [type, "depth?"]           # words after '.run types', in order; a '?' at the end: may be left out
+//     defaults:
+//       type: "{symbol}"               # an arg left out takes this - filled like the command
+//     needs: [file]                    # caret values that must be there (file, line, symbol)
+//     tool: typegraph.py --goatedit {goatedit} {type} -o {output}
+//     output: types_{type}.png         # a file name in <root>/.goatedit/runs/
+//     stdout: false                    # true: what the tool prints is written to the output file
+//
+// Placeholders: the args, {file} {line} {symbol} (the active document's caret, empty without one - 'needs' makes one
+// a must), {root}, {goatedit} (the running editor) and {output} (the output file's path; not in 'output' itself). An
+// unknown one is an error when the recipe is read. The command is split and filled as a question template's tool is
+// (Core/Tools/ToolCommand). In 'output' each value is made a safe file name part ('gedit::Node' -> 'gedit__Node'), and
+// 'output' can't name a folder - a recipe writes only into the runs folder.
+//
+// Recipes live in the system 'Runs/' and the user's 'runs/' - never a project's: they run commands. Plain data -
+// running the tool and opening its output is the caller's (ToolRun).
+//
+
+#ifndef GEDIT_RUNRECIPE_H
+#define GEDIT_RUNRECIPE_H
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "Core/Tools/ToolCommand.h"
+
+namespace gedit {
+    class RunRecipe {
+    public:
+        using Ref = std::shared_ptr<RunRecipe>;
+        using Values = ToolCommand::Values;
+
+        struct Arg {
+            std::string name;
+            bool isOptional = false;
+        };
+
+    public:
+        RunRecipe() = default;
+        virtual ~RunRecipe() = default;
+
+        // nullptr and 'outError' when the text isn't a recipe
+        static Ref FromText(const std::string &text, std::string &outError);
+        static Ref FromFile(const std::filesystem::path &path, std::string &outError);
+        // Every '*.yml' in the folders, by name; a later folder's recipe replaces an earlier one's (system, then
+        // user). A file that isn't a recipe is left out, with a line in 'outErrors'.
+        static std::vector<Ref> LoadAll(const std::vector<std::filesystem::path> &folders, std::vector<std::string> &outErrors);
+        static Ref Find(const std::vector<Ref> &recipes, const std::string &name);
+
+        // 'gedit::Node' -> 'gedit__Node': letters, digits, '.', '-' and '_' kept, anything else a '_'; no leading '.'
+        static std::string SafeFileNamePart(const std::string &text);
+
+        const std::string &Name() const { return name; }
+        const std::string &Title() const { return title; }
+        const std::vector<Arg> &Args() const { return args; }
+        // What '.run list' shows after the name: '<type>' for a must, '[depth]' for one that may be left out
+        std::string Usage() const;
+        bool IsStdOut() const { return isStdOut; }
+        const std::filesystem::path &Origin() const { return origin; }
+
+        // The values for a run: 'inOutValues' comes with the caret's and root / goatedit, gets the args (from 'words',
+        // else their defaults) and {output} - a path in 'runsFolder'. An error for the user, or empty.
+        std::string Prepare(const std::vector<std::string> &words, const std::filesystem::path &runsFolder, Values &inOutValues) const;
+        // The tool's name (a file in the tool folders) and its arguments, filled
+        const std::string &ToolName() const { return command.front(); }
+        std::vector<std::string> ToolArguments(const Values &values) const;
+        // 'The classes around a type (type TerminalView)'
+        std::string Describe(const Values &values) const;
+
+    private:
+        bool IsKnownPlaceholder(const std::string &placeholderName, bool isInOutput) const;
+
+    private:
+        std::string name;
+        std::string title;
+        std::vector<Arg> args;
+        Values defaults;
+        std::vector<std::string> needs;
+        std::vector<std::string> command;
+        std::string output;
+        bool isStdOut = false;
+        std::filesystem::path origin;
+    };
+}
+
+#endif //GEDIT_RUNRECIPE_H

@@ -217,6 +217,7 @@ Typed in quick mode (`Esc`, then `.name` or `.short`, `Enter`) or at the termina
 | `.layout` | `.layout` | portrait \| landscape \| auto | Layout: [portrait \| landscape \| auto] - where the panels go, for this run (main.layout is the start); none: the layout now |
 | `.agent` | `.agent` | start \| model (optional); model name (optional) | Agent: the AI agent main.ai_integration picks (none \| claude), whether it is found, what it would run; start - the Editor Agent's tab; model [name] - its model, for this session |
 | `.ask` | `.ask` | question | Ask: a question to the Editor Agent - shown for your OK first; kept with its answer in .goatedit/agent_qa/, the answer opened |
+| `.run` | `.run` | recipe \| list \| stop; the recipe's args (optional) | Run: a tool from a recipe, and open what it writes (.goatedit/runs/) - a picture in the image view, a report as a document; list - the recipes; stop - end the one running |
 | `.panel` | `.panel` | action | Panel: move - the focused panel's shown tab to the other panel (its home: kept across a restart) |
 | `.outputtobuffer` | `.ob` |  | Open the last terminal command's output in a new buffer |
 | `.closeactive` | `.cb` |  | Close Active Buffer (asks when it has changes not yet saved; '!' closes anyway) |

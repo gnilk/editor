@@ -1,0 +1,10 @@
+# '.run flow [method]' - what a method reaches, three calls deep, as a picture (Tools/flowgraph.py, a probe - see its
+# header for what it can't resolve). The name under the caret by default: 'OpenPlaceAtClick', or 'TerminalView::...'
+# when the name alone isn't unique.
+name: flow
+title: Where calls go from a method
+args: [method]
+defaults:
+  method: "{symbol}"
+tool: flowgraph.py --goatedit {goatedit} --root {root} --from {method} -o {output}
+output: flow_{method}.png

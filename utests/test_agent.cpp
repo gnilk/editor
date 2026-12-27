@@ -565,12 +565,12 @@ DLL_EXPORT int test_agent_template_tool(ITesting *t) {
     auto arguments = structure->ToolArguments(structure->Tools()[0], values);
     TR_ASSERT(t, (arguments == std::vector<std::string>{"--goatedit", "/Apps/My Editor/goatedit", "--file=a b.cpp"}));
 
-    auto command = AgentQuestionTemplate::ToolCommand("/sys/Tools/typediff.py", arguments);
+    auto command = ToolCommand::ForFile("/sys/Tools/typediff.py", arguments);
     auto python = Platform::PythonCommand();
     TR_ASSERT(t, command.program == python.front());
     TR_ASSERT(t, command.arguments.size() == python.size() - 1 + 4);
     TR_ASSERT(t, command.arguments[python.size() - 1] == std::filesystem::path("/sys/Tools/typediff.py").string());
-    auto binary = AgentQuestionTemplate::ToolCommand("/sys/Tools/scan", {"-x"});
+    auto binary = ToolCommand::ForFile("/sys/Tools/scan", {"-x"});
     TR_ASSERT(t, binary.program == "/sys/Tools/scan");
     TR_ASSERT(t, (binary.arguments == std::vector<std::string>{"-x"}));
 
@@ -582,14 +582,14 @@ DLL_EXPORT int test_agent_template_tool(ITesting *t) {
     std::ofstream(folder / "system" / "only.py") << "print('system')\n";
     std::ofstream(folder / "user" / "why.py") << "print('user')\n";
     std::vector<std::filesystem::path> folders = {folder / "system", folder / "user"};
-    TR_ASSERT(t, AgentQuestionTemplate::FindTool(folders, "why.py") == folder / "user" / "why.py");
-    TR_ASSERT(t, AgentQuestionTemplate::FindTool(folders, "only.py") == folder / "system" / "only.py");
-    TR_ASSERT(t, AgentQuestionTemplate::FindTool(folders, "none.py").empty());
+    TR_ASSERT(t, ToolCommand::Find(folders, "why.py") == folder / "user" / "why.py");
+    TR_ASSERT(t, ToolCommand::Find(folders, "only.py") == folder / "system" / "only.py");
+    TR_ASSERT(t, ToolCommand::Find(folders, "none.py").empty());
     // A name only - no way out of the tool folders, with either separator
-    TR_ASSERT(t, AgentQuestionTemplate::FindTool(folders, "../user/why.py").empty());
-    TR_ASSERT(t, AgentQuestionTemplate::FindTool(folders, "..\\user\\why.py").empty());
-    TR_ASSERT(t, AgentQuestionTemplate::FindTool(folders, "../system/why.py").empty());
-    TR_ASSERT(t, AgentQuestionTemplate::FindTool(folders, "..").empty());
+    TR_ASSERT(t, ToolCommand::Find(folders, "../user/why.py").empty());
+    TR_ASSERT(t, ToolCommand::Find(folders, "..\\user\\why.py").empty());
+    TR_ASSERT(t, ToolCommand::Find(folders, "../system/why.py").empty());
+    TR_ASSERT(t, ToolCommand::Find(folders, "..").empty());
     std::filesystem::remove_all(folder);
     return kTR_Pass;
 }
@@ -647,7 +647,7 @@ DLL_EXPORT int test_agent_template_shipped(ITesting *t) {
     TR_ASSERT(t, AgentQuestionTemplate::Find(templates, "structure") != nullptr);
     for (auto &questionTemplate : templates) {
         for (auto &tool : questionTemplate->Tools()) {
-            TR_ASSERT(t, !AgentQuestionTemplate::FindTool(toolFolders, tool.command.front()).empty());
+            TR_ASSERT(t, !ToolCommand::Find(toolFolders, tool.command.front()).empty());
         }
     }
     return kTR_Pass;

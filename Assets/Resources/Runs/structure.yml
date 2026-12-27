@@ -1,0 +1,9 @@
+# '.run structure [revision]' - what the change in progress did to the structure (Tools/typediff.py): the types,
+# edges and includes it added / removed, against a git revision - by default where this branch left its trunk. The
+# report the '.ask structure' question is built on, without the agent.
+name: structure
+title: What this change did to the structure
+args: ["revision?"]
+tool: typediff.py --goatedit {goatedit} {revision}
+output: structure.txt
+stdout: true

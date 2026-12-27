@@ -10,6 +10,7 @@
 #include <fmt/format.h>
 
 #include "AgentAsk.h"
+#include "CaretValues.h"
 #include "Core/Agent/AgentIntegrations.h"
 #include "Core/Agent/NoAgent.h"
 #include "Core/Config/Config.h"
@@ -35,32 +36,6 @@ static std::vector<std::string> Words(const std::string &text) {
         words.push_back(word);
     }
     return words;
-}
-
-static bool IsWordChar(char32_t ch) {
-    return ((ch >= U'a') && (ch <= U'z')) || ((ch >= U'A') && (ch <= U'Z')) || ((ch >= U'0') && (ch <= U'9')) || (ch == U'_');
-}
-
-// The identifier under (or just before) the caret - empty when there is none
-static std::string WordAt(const std::u32string &text, size_t idxChar) {
-    if (idxChar > text.size()) {
-        idxChar = text.size();
-    }
-    if (((idxChar == text.size()) || !IsWordChar(text[idxChar])) && (idxChar > 0) && IsWordChar(text[idxChar - 1])) {
-        idxChar--;
-    }
-    if ((idxChar >= text.size()) || !IsWordChar(text[idxChar])) {
-        return {};
-    }
-    size_t start = idxChar;
-    while ((start > 0) && IsWordChar(text[start - 1])) {
-        start--;
-    }
-    size_t end = idxChar;
-    while ((end < text.size()) && IsWordChar(text[end])) {
-        end++;
-    }
-    return UnicodeHelper::utf32to8(text.substr(start, end - start));
 }
 
 std::vector<std::string> AgentAsk::Ask(const std::string &text) {
@@ -159,14 +134,7 @@ std::string AgentAsk::AskFromTemplate(const AgentQuestionTemplate::Ref &question
         if ((document == nullptr) || document->GetPath().empty()) {
             return "Not asked - '" + questionTemplate->Name() + "' is about the caret's place in a file; no file is open";
         }
-        auto path = document->GetPath();
-        auto relative = path.lexically_relative(root);
-        bool isInRoot = !relative.empty() && (relative.begin()->string() != "..");
-        values["file"] = isInRoot ? relative.string() : path.string();
-        auto &lineCursor = document->GetLineCursor();
-        values["line"] = std::to_string(lineCursor.idxActiveLine + 1);
-        auto line = document->ActiveLine();
-        values["symbol"] = (line != nullptr) ? WordAt(line->Buffer(), lineCursor.cursor.position.x) : "";
+        CaretValues::Add(document, root, values);
         if (questionTemplate->Needs("symbol") && values["symbol"].empty()) {
             return "Not asked - '" + questionTemplate->Name() + "' is about the name under the caret; there is none";
         }
@@ -191,11 +159,7 @@ void AgentAsk::RunNextTool(const Gathering::Ref &toolGathering) {
         return;
     }
     auto &tool = tools[toolGathering->idxTool];
-    auto &assetLoader = RuntimeConfig::Instance().GetAssetLoader();
-    auto folders = assetLoader.ResolveExistingDirectories("Tools", AssetLoaderBase::kLocationType::kSystem);
-    auto userFolders = assetLoader.ResolveExistingDirectories("tools", AssetLoaderBase::kLocationType::kUser);
-    folders.insert(folders.end(), userFolders.rbegin(), userFolders.rend());
-    auto toolFile = AgentQuestionTemplate::FindTool(folders, tool.command.front());
+    auto toolFile = ToolCommand::Find(ToolCommand::Folders(RuntimeConfig::Instance().GetAssetLoader()), tool.command.front());
     if (toolFile.empty()) {
         gathering = nullptr;
         Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32("Not asked - no tool '" + tool.command.front() +
@@ -203,7 +167,7 @@ void AgentAsk::RunNextTool(const Gathering::Ref &toolGathering) {
         Tick();
         return;
     }
-    auto command = AgentQuestionTemplate::ToolCommand(toolFile, toolGathering->questionTemplate->ToolArguments(tool, toolGathering->values));
+    auto command = ToolCommand::ForFile(toolFile, toolGathering->questionTemplate->ToolArguments(tool, toolGathering->values));
     toolGathering->stdOut.clear();
     toolGathering->stdErr.clear();
     toolGathering->process = Process::Create(command.program, command.arguments);

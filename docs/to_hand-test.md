@@ -2,7 +2,18 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-25 - image view phase 3, #13 (`feature/image-view`, not merged)
+## 2026-12-27 - `.run`, #75 (`feature/run-tool`, not merged; the `run_tool` check drives it on the ANSI backend)
+
+- [x] SDL window: `.run types` with the caret on a class name (e.g. `ImageView` in a header) - "Running ..." on the
+      status line, ~10 s later the picture opens in the image view; zoom / pan it
+- [x] `.run types` again (same type): the open picture is replaced where it is, not a second tab (12-27: another type or a folder
+      is another file - `types_<what>.png` - so another tab, by design)
+- [x] `.run flow` on a method name: the call picture (12-27: a name that isn't unique fails - #107)
+- [x] `.run structure`: the text report opens (`structure.txt`)
+- [x] a failing run (`.run types InitView`): the tool's message in the console, not only on the status line for 4 s
+- [x] `.run list` from the terminal and from quick mode (`Esc` `.run list`); `.run stop` while `types` runs: "types stopped"
+
+## 2026-12-25 - image view phase 3, #13 (on dev a9652948)
 
 - [x] a 17712x12000 JPEG (`img8.jpg` blown up with `sips -z 12000 17712`; the user keeps one in their test folder): status `JPEG 17712x12000 · 24 MB · shown at 1/4`, drawn (not just the
       checkerboard), zoom / pan as any other; `R` (1:1) shows it blocky - the copy is a quarter
@@ -10,7 +21,7 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
       different size refits / clamps
 - [ ] `image: { max_load_mb: 100 }` in the user config, then that big JPEG: "Can't show this image: too large ..."
 
-## 2026-12-25 - image view phase 2: zoom and pan, #13 (`feature/image-view`, not merged)
+## 2026-12-25 - image view phase 2: zoom and pan, #13 (on dev a9652948)
 
 - [x] Mac SDL3, a large photo: `E` / `Q` zoom in / out around the view's centre, the status line `200%` ...; `F` fits
       the view (`(fit)`); `R` (and `1`) 1:1 - the percentage follows each key at once
@@ -30,7 +41,7 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
       tab still scroll by the wheel / trackpad as before
 - [ ] Linux SDL3: the above (Ubuntu's own SDL3 may be 3.2 - no pinch there; the rest should work)
 
-## 2026-12-24 - image view phase 1, #13 (`feature/image-view`, not merged)
+## 2026-12-24 - image view phase 1, #13 (on dev a9652948)
 
 - [x] Mac SDL3: open a `.png` from the tree - the image fit to the view, centred, sharp; the status line `PNG WxH · size`
       and the zoom (`NN% (fit)`)

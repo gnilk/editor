@@ -1,0 +1,222 @@
+//
+// See ToolRun.h
+//
+
+#include <set>
+#include <sstream>
+
+#include <fmt/format.h>
+
+#include "ToolRun.h"
+#include "CaretValues.h"
+#include "Core/Editor.h"
+#include "Core/InstallPaths.h"
+#include "Core/Platform.h"
+#include "Core/RuntimeConfig.h"
+#include "Core/UI/Views/RootView.h"
+#include "Core/UnicodeHelper.h"
+
+using namespace gedit;
+namespace fs = std::filesystem;
+
+static std::vector<std::string> Words(const std::string &text) {
+    return ToolCommand::SplitOnSpaces(text);
+}
+
+static void ShowStatus(const std::string &text) {
+    Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32(text));
+}
+
+// The console '.run' was typed in - what lasts after the status line's few seconds
+static void WriteToConsole(const std::string &text) {
+    auto console = RuntimeConfig::Instance().OutputConsole();
+    if (console != nullptr) {
+        console->WriteLine(UnicodeHelper::utf8to32(text));
+    }
+}
+
+// The status line for a moment, the console to keep - a tool's end comes long after the command was typed
+static void Report(const std::string &statusText, const std::string &consoleText) {
+    ShowStatus(statusText);
+    WriteToConsole(consoleText);
+}
+
+// At most 'maxLines' lines of what a tool said, each indented - a long one (a list of candidates) cut with '...'
+static std::string Excerpt(const std::string &text, size_t maxLines, size_t maxChars) {
+    std::string result;
+    std::istringstream in(text);
+    std::string line;
+    size_t numLines = 0;
+    while (std::getline(in, line)) {
+        if (numLines == maxLines) {
+            result += "\n  ...";
+            break;
+        }
+        if (line.size() > maxChars) {
+            line = line.substr(0, maxChars) + " ...";
+        }
+        result += (result.empty() ? "  " : "\n  ") + line;
+        numLines++;
+    }
+    return result;
+}
+
+std::vector<std::string> ToolRun::Run(const std::string &text) {
+    auto words = Words(text);
+    if (words.empty()) {
+        return {"Usage: .run <recipe> [args] | .run list | .run stop - run a tool and open what it writes"};
+    }
+    if ((words.size() == 1) && (words.front() == "list")) {
+        return ListRecipes();
+    }
+    if ((words.size() == 1) && (words.front() == "stop")) {
+        return {Stop()};
+    }
+    std::vector<std::string> errors;
+    auto recipes = LoadRecipes(errors);
+    auto recipe = RunRecipe::Find(recipes, words.front());
+    if (recipe == nullptr) {
+        return {"No recipe '" + words.front() + "' - .run list"};
+    }
+    return {Start(recipe, std::vector<std::string>(words.begin() + 1, words.end()))};
+}
+
+// System 'Runs/', then the user's 'runs/' - never the project's: a recipe runs commands
+std::vector<RunRecipe::Ref> ToolRun::LoadRecipes(std::vector<std::string> &outErrors) const {
+    auto &assetLoader = RuntimeConfig::Instance().GetAssetLoader();
+    auto folders = assetLoader.ResolveExistingDirectories("Runs", AssetLoaderBase::kLocationType::kSystem);
+    auto userFolders = assetLoader.ResolveExistingDirectories("runs", AssetLoaderBase::kLocationType::kUser);
+    folders.insert(folders.end(), userFolders.rbegin(), userFolders.rend());
+    return RunRecipe::LoadAll(folders, outErrors);
+}
+
+std::vector<std::string> ToolRun::ListRecipes() const {
+    std::vector<std::string> errors;
+    auto recipes = LoadRecipes(errors);
+    std::vector<std::string> lines;
+    if (recipes.empty()) {
+        lines.emplace_back("No run recipes (Runs/ in the system assets, runs/ in your user config)");
+    }
+    for (auto &recipe : recipes) {
+        lines.push_back(fmt::format("  {:<12} {}", recipe->Name(), recipe->Title()));
+        lines.push_back(fmt::format("  {:<12}   .run {} {}", "", recipe->Name(), recipe->Usage()));
+    }
+    for (auto &error : errors) {
+        lines.push_back("  not a recipe - " + error);
+    }
+    return lines;
+}
+
+std::string ToolRun::Start(const RunRecipe::Ref &recipe, const std::vector<std::string> &words) {
+    if (running != nullptr) {
+        return "Not run - '" + running->recipe->Name() + "' still runs (.run stop ends it)";
+    }
+    if (!RuntimeConfig::Instance().HasRootView()) {
+        return "Not run - no window";
+    }
+    auto root = Editor::Instance().GetProjectRootPath();
+    RunRecipe::Values values;
+    values["root"] = root.string();
+    values["goatedit"] = InstallPaths::ExecutablePath().string();
+    CaretValues::Add(Editor::Instance().GetActiveDocument(), root, values);
+    auto runsFolder = root / RUNS_FOLDER;
+    if (auto error = recipe->Prepare(words, runsFolder, values); !error.empty()) {
+        return "Not run - " + error;
+    }
+    auto toolFile = ToolCommand::Find(ToolCommand::Folders(RuntimeConfig::Instance().GetAssetLoader()), recipe->ToolName());
+    if (toolFile.empty()) {
+        return "Not run - no tool '" + recipe->ToolName() + "' in Tools/ (system) or tools/ (user config)";
+    }
+    std::error_code ec;
+    fs::create_directories(runsFolder, ec);
+    if (ec) {
+        return "Not run - can't make " + runsFolder.string() + ": " + ec.message();
+    }
+
+    auto newRunning = std::make_shared<Running>();
+    newRunning->recipe = recipe;
+    newRunning->values = values;
+    newRunning->outputFile = values["output"];
+    auto command = ToolCommand::ForFile(toolFile, recipe->ToolArguments(values));
+    newRunning->process = Process::Create(command.program, command.arguments);
+    newRunning->process->SetWorkingDirectory(root);
+    // On the process's reader - each stream only appends to its own string, read after the exit
+    newRunning->process->SetOnStdOut([newRunning](const std::string &data) {
+        newRunning->stdOut += data;
+    });
+    newRunning->process->SetOnStdErr([newRunning](const std::string &data) {
+        newRunning->stdErr += data;
+    });
+    newRunning->process->SetOnExit([newRunning](const Process::Result &result) {
+        if (!RuntimeConfig::Instance().HasRootView()) {
+            return;
+        }
+        RuntimeConfig::Instance().GetRootView().PostMessage([newRunning, result]() {
+            Editor::Instance().GetToolRun().OnExit(newRunning, result);
+        });
+    });
+    running = newRunning;
+    // A failed start calls the exit callback here - posted, so 'running' is cleared after this returns
+    newRunning->process->Start();
+    auto description = recipe->Describe(values);
+    ShowStatus("Running " + description);
+    return "Running " + description + " - opens " + newRunning->outputFile.filename().string() + " when it is done";
+}
+
+std::string ToolRun::Stop() {
+    if (running == nullptr) {
+        return "Nothing runs";
+    }
+    auto name = running->recipe->Name();
+    running->process->Kill();
+    return "Stopping '" + name + "'";
+}
+
+void ToolRun::OnExit(const Running::Ref &done, const Process::Result &result) {
+    if (done != running) {
+        return;
+    }
+    running = nullptr;
+    auto &name = done->recipe->Name();
+    if (!result.IsSuccess()) {
+        auto firstLine = done->stdErr.substr(0, done->stdErr.find('\n'));
+        std::string why;
+        if (result.state == Process::kState::kFailedToStart) {
+            why = "didn't start: " + result.error;
+        } else if (result.state == Process::kState::kSignalled) {
+            why = "stopped";
+        } else {
+            why = fmt::format("failed (exit {})", result.exitCode) + (firstLine.empty() ? "" : ": " + firstLine);
+        }
+        auto said = Excerpt(done->stdErr, 10, 300);
+        Report(name + " " + why, ".run " + name + " " + why.substr(0, why.find(':')) + (said.empty() ? "" : ":\n" + said));
+        return;
+    }
+    if (done->recipe->IsStdOut() && !Platform::WriteFileAtomic(done->outputFile, done->stdOut)) {
+        Report(name + " - can't write " + done->outputFile.filename().string(), ".run " + name + " - can't write " + done->outputFile.string());
+        return;
+    }
+    std::error_code ec;
+    if (!fs::is_regular_file(done->outputFile, ec)) {
+        Report(name + " ran, but wrote no " + done->outputFile.filename().string(),
+               ".run " + name + " ran, but wrote no " + done->outputFile.string());
+        return;
+    }
+    OpenOutput(done);
+}
+
+void ToolRun::OpenOutput(const Running::Ref &done) {
+    auto workspace = Editor::Instance().GetWorkspace();
+    if (workspace == nullptr) {
+        return;
+    }
+    // Open already: reloaded now, not when the folder monitor gets to it
+    workspace->CheckOpenDocumentsOnDisk({done->outputFile.parent_path()}, false);
+    auto node = workspace->NewDocumentWithFileRef(done->outputFile);
+    if ((node == nullptr) || (Editor::Instance().OpenDocumentFromWorkspace(node) == nullptr)) {
+        Report(done->recipe->Name() + " - can't open " + done->outputFile.filename().string(),
+               ".run " + done->recipe->Name() + " - can't open " + done->outputFile.string());
+        return;
+    }
+    Report(done->recipe->Name() + " - " + done->outputFile.filename().string(), ".run " + done->recipe->Name() + " - opened " + done->outputFile.filename().string());
+}

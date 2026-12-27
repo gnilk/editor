@@ -32,6 +32,7 @@
 #include "Core/Editor/Views/PanelHost.h"
 #include "Core/Agent/AgentIntegration.h"
 #include "Core/Editor/AgentAsk.h"
+#include "Core/Editor/ToolRun.h"
 #include "Core/Editor/DiskChangeNotice.h"
 #include "Core/KeyMapping.h"
 #include "Core/Theme/Theme.h"
@@ -274,6 +275,11 @@ namespace gedit {
         // '.ask <question>' (§6.3), '.ask <template> [args]' (§6.4), '.ask list': asks for consent, then puts it to the
         // Editor Agent - lines for the user
         std::vector<std::string> AskEditorAgent(const std::string &text);
+        // '.run <recipe> [args]' / '.run list' / '.run stop' - a tool, and what it writes opened (hitlist #75)
+        std::vector<std::string> RunTool(const std::string &text);
+        ToolRun &GetToolRun() {
+            return toolRun;
+        }
         AgentAsk &GetAgentAsk() {
             return agentAsk;
         }
@@ -424,6 +430,7 @@ namespace gedit {
         PanelHost *panelHost = nullptr;
         AgentIntegration::Ref agent = {};
         AgentAsk agentAsk;
+        ToolRun toolRun;
         std::filesystem::path argAssetDir;  // '--asset-dir', replaces the system asset lookup when set
         std::vector<std::string> pendingFiles;
         std::string importThemeFile;

@@ -37,6 +37,8 @@ namespace gedit {
         // '.ask <question>' / '.ask <template> [args]' / '.ask list' - the Editor Agent, after the user's OK
         // (Editor::AskEditorAgent); lines for the user
         std::vector<std::string> AskEditorAgent(const std::string &text);
+        // '.run <recipe> [args]' / '.run list' / '.run stop' (Editor::RunTool); lines for the user
+        std::vector<std::string> RunTool(const std::string &text);
         std::vector<PluginCommand::Ref> GetRegisteredCommands();
 
         DocumentAPI::Ref GetActiveDocument();

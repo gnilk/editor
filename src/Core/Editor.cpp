@@ -696,6 +696,10 @@ std::vector<std::string> Editor::SetEditorAgentModel(const std::string &name) {
     return agentAsk.SetModel(name);
 }
 
+std::vector<std::string> Editor::RunTool(const std::string &text) {
+    return toolRun.Run(text);
+}
+
 std::vector<std::string> Editor::AskEditorAgent(const std::string &text) {
     return agentAsk.Ask(text);
 }

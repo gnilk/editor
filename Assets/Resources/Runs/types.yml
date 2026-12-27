@@ -1,0 +1,10 @@
+# '.run types [type]' - the classes around a type (what it inherits and holds, who inherits / holds it), as a picture
+# (Tools/typegraph.py over the index export; Graphviz's 'dot' draws it). The type under the caret by default; a folder
+# ending in '/' draws every type in it.
+name: types
+title: The classes around a type
+args: [type]
+defaults:
+  type: "{symbol}"
+tool: typegraph.py --goatedit {goatedit} --root {root} {type} -o {output}
+output: types_{type}.png

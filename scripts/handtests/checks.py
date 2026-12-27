@@ -2167,6 +2167,80 @@ def image_view(n):
     n(digest() == before, 'pic.png is byte for byte what it was (.s and the quit wrote nothing)')
 
 
+@check('#75 .run: a recipe runs its tool, the picture / report it writes opens; run again reloads it; list, failures')
+def run_tool(n):
+    sb, work = sandbox('run_tool')
+    user_config(sb, "main:\n  autosave_timeout_ms: 0\n")
+    write(os.path.join(work, 'a.txt'), 'plain text\n')
+    user_dir = os.path.join(sb, 'home', '.config', 'goatedit')
+    # A picture that grows a pixel each run (counted in the work folder): the open one must show the new size
+    write(os.path.join(user_dir, 'tools', 'picture.py'), '''import os, struct, sys, zlib
+out = sys.argv[sys.argv.index("-o") + 1]
+count = int(open("count.txt").read()) + 1 if os.path.exists("count.txt") else 1
+open("count.txt", "w").write(str(count))
+width, height = count + 1, 2
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+rows = b"".join(b"\\x00" + b"\\xff\\x00\\x00" * width for _ in range(height))
+open(out, "wb").write(b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+                      chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+''')
+    write(os.path.join(user_dir, 'tools', 'report.py'), 'import sys\nprint("report about " + " ".join(sys.argv[1:]))\n')
+    write(os.path.join(user_dir, 'tools', 'broken.py'), 'import sys\nprint("it broke", file=sys.stderr)\nsys.exit(3)\n')
+    write(os.path.join(user_dir, 'runs', 'picture.yml'), 'name: picture\ntitle: A growing picture\ntool: picture.py -o {output}\noutput: picture.png\n')
+    write(os.path.join(user_dir, 'runs', 'report.yml'),
+          'name: report\ntitle: A report\nargs: [what]\ndefaults:\n  what: "{symbol}"\ntool: report.py {what} {file}\n'
+          'output: report_{what}.txt\nstdout: true\n')
+    write(os.path.join(user_dir, 'runs', 'broken.yml'), 'name: broken\ntool: broken.py\noutput: b.txt\n')
+    write(os.path.join(user_dir, 'runs', 'typo.yml'), 'name: typo\ntool: report.py {nope}\noutput: t.txt\n')
+    runs = os.path.join(work, '.goatedit', 'runs')
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    g = Goat(sb, ['a.txt'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('.run list', wait=0.2)
+        g.send(ENTER, 1.0)
+        n(g.wait_text('The classes around a type', 3), '.run list: the shipped types')
+        n(g.wait_text('.run types [type]', 1), '... with how to call it')
+        n(g.wait_text('{nope}', 1), '... and a recipe with a typo, named with what is wrong')
+
+        # A report from the word under the caret (line 1 of a.txt: 'plain'); stdout is the file
+        g.send(alt('e'), 0.4)
+        g.send(alt('t'), 0.4)
+        g.type('.run report', wait=0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: has(g, 'report about plain a.txt'), 6), "'.run report': the report opens, about the caret's word and file")
+        n(os.path.isfile(os.path.join(runs, 'report_plain.txt')), '... written in .goatedit/runs/')
+
+        g.send(alt('t'), 0.4)
+        g.type('.run picture', wait=0.2)
+        g.send(ENTER, 0.3)
+        # Shown in the editor; the focus stays in the terminal it was typed in
+        n(g.wait_for(lambda g: has(g, 'PNG 2x2'), 6), "'.run picture': the picture in the image view")
+        n(g.view() == 'TRM', f'... the focus stays where .run was typed ({g.view()})')
+        g.send(alt('t'), 0.4)
+        g.type('.run picture', wait=0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: has(g, 'PNG 3x2'), 6), 'run again: the open picture is reloaded (PNG 3x2)')
+        n(sum('picture.png' in line for line in g.screen.lines()[:1]) == 1, '... the same tab, not a second one')
+
+        g.send(alt('t'), 0.4)
+        g.type('.run broken', wait=0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_text('broken failed (exit 3): it broke', 6), 'a failing tool: what it said')
+        n(g.wait_for(lambda g: any(l.startswith('  it broke') for l in g.screen.lines()), 3),
+          '... and in the console, to read after the status line has moved on')
+        g.type('.run nothing', wait=0.2)
+        g.send(ENTER, 0.5)
+        n(g.wait_text("No recipe 'nothing'", 3), 'an unknown recipe: said')
+        g.type('.run report a b', wait=0.2)
+        g.send(ENTER, 0.5)
+        n(g.wait_text("'report' takes [what]", 3), 'a word too many: said')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#47 Promote to terminal: line, selection')
 def promote(n):
     sb, work = sandbox('promote')

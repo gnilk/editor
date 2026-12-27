@@ -95,6 +95,14 @@ commands:
     arguments:
       - string, question
   -
+    name: run
+    short: run
+    description: "Run: a tool from a recipe, and open what it writes (.goatedit/runs/) - a picture in the image view, a report as a document; list - the recipes; stop - end the one running"
+    script: Scripts/run.js
+    arguments:
+      - string, recipe | list | stop
+      - string, the recipe's args (optional)
+  -
     name: panel
     short: panel
     description: "Panel: move - the focused panel's shown tab to the other panel (its home: kept across a restart)"

@@ -1,0 +1,262 @@
+//
+// GitRevision - see GitRevision.h
+//
+#include <algorithm>
+#include <future>
+#include <memory>
+
+#include "GitCommand.h"
+#include "GitRevision.h"
+
+using namespace gedit;
+namespace fs = std::filesystem;
+
+namespace {
+    // A revision is handed to git as an argument: one starting with '-' would be read as an option
+    bool IsRevisionSafe(const std::string &revision) {
+        return !revision.empty() && (revision.front() != '-') && (revision.find('\0') == std::string::npos);
+    }
+
+    GitRevision::FileText ErrorText(const std::string &error) {
+        GitRevision::FileText fileText;
+        fileText.kind = GitRevision::kKind::kError;
+        fileText.error = error;
+        return fileText;
+    }
+
+    // 'git show' of 'object' ran in 'dir'; when it failed, whether the revision is there says missing or error
+    void ShowObject(const std::string &dir, const std::string &revision, const std::string &object, GitRevision::FileDelegate onDone) {
+        GitCommand::Run(dir, {"show", "--no-textconv", object}, [dir, revision, onDone](bool isSuccess, const std::string &out) {
+            if (isSuccess) {
+                GitRevision::FileText fileText;
+                if (out.find('\0') != std::string::npos) {
+                    fileText.kind = GitRevision::kKind::kBinary;
+                    fileText.error = "binary";
+                } else {
+                    fileText.kind = GitRevision::kKind::kText;
+                    fileText.text = out;
+                }
+                onDone(fileText);
+                return;
+            }
+            GitCommand::Run(dir, {"rev-parse", "--verify", "--quiet", revision + "^{commit}"}, [revision, onDone](bool isRevision, const std::string &) {
+                if (!isRevision) {
+                    onDone(ErrorText("no revision '" + revision + "' (or not in a git repository)"));
+                    return;
+                }
+                GitRevision::FileText fileText;
+                fileText.kind = GitRevision::kKind::kMissing;
+                fileText.error = "not in " + revision;
+                onDone(fileText);
+            });
+        });
+    }
+
+    // Splits NUL-separated output; a last field without its NUL counts too
+    std::vector<std::string_view> Fields(std::string_view text) {
+        std::vector<std::string_view> fields;
+        size_t start = 0;
+        while (start < text.size()) {
+            auto end = text.find('\0', start);
+            if (end == std::string_view::npos) {
+                end = text.size();
+            }
+            fields.push_back(text.substr(start, end - start));
+            start = end + 1;
+        }
+        return fields;
+    }
+
+    template<typename T>
+    T Wait(std::function<void(std::function<void(const T &)>)> start) {
+        auto promise = std::make_shared<std::promise<T>>();
+        auto future = promise->get_future();
+        start([promise](const T &value) {
+            promise->set_value(value);
+        });
+        return future.get();
+    }
+}
+
+void GitRevision::Show(const fs::path &file, const std::string &revision, FileDelegate onDone) {
+    if (!IsRevisionSafe(revision)) {
+        onDone(ErrorText("no revision given"));
+        return;
+    }
+    auto dir = file.parent_path().string();
+    ShowObject(dir, revision, revision + ":./" + file.filename().string(), onDone);
+}
+
+void GitRevision::ShowPath(const fs::path &topLevel, const std::string &path, const std::string &revision, FileDelegate onDone) {
+    if (!IsRevisionSafe(revision)) {
+        onDone(ErrorText("no revision given"));
+        return;
+    }
+    // 'rev:path' without './' is from the top level, wherever git runs
+    ShowObject(topLevel.string(), revision, revision + ":" + path, onDone);
+}
+
+void GitRevision::Changed(const fs::path &root, const std::string &from, const std::string &to, ChangedDelegate onDone) {
+    if (!IsRevisionSafe(from) || (!to.empty() && !IsRevisionSafe(to))) {
+        ChangedFiles changed;
+        changed.error = "no revision given";
+        onDone(changed);
+        return;
+    }
+    auto dir = root.string();
+    GitCommand::Run(dir, {"rev-parse", "--show-toplevel"}, [dir, from, to, onDone](bool isRepository, const std::string &topOut) {
+        ChangedFiles changed;
+        if (!isRepository) {
+            changed.error = "not in a git repository";
+            onDone(changed);
+            return;
+        }
+        auto topLevel = topOut;
+        while (!topLevel.empty() && ((topLevel.back() == '\n') || (topLevel.back() == '\r'))) {
+            topLevel.pop_back();
+        }
+        changed.topLevel = fs::path(topLevel);
+        // Renames found whatever diff.renames says; no external diff tool; only what is under 'root'
+        std::vector<std::string> arguments = {"diff", "--no-ext-diff", "--name-status", "-z", "-M", from};
+        if (!to.empty()) {
+            arguments.push_back(to);
+        }
+        arguments.push_back("--");
+        arguments.push_back(".");
+        GitCommand::Run(dir, arguments, [dir, to, changed, onDone](bool isSuccess, const std::string &diffOut) mutable {
+            if (!isSuccess) {
+                changed.error = "git diff failed (is the revision there?)";
+                onDone(changed);
+                return;
+            }
+            changed.changes = GitRevision::ParseNameStatus(diffOut);
+            if (!to.empty()) {
+                changed.isOk = true;
+                onDone(changed);
+                return;
+            }
+            GitCommand::Run(dir, {"ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", "."},
+                            [changed, onDone](bool isListed, const std::string &lsOut) mutable {
+                if (isListed) {
+                    auto untracked = GitRevision::ParseUntracked(lsOut);
+                    changed.changes.insert(changed.changes.end(), untracked.begin(), untracked.end());
+                    std::stable_sort(changed.changes.begin(), changed.changes.end(), [](const GitStatus::Change &a, const GitStatus::Change &b) {
+                        return a.path < b.path;
+                    });
+                }
+                changed.isOk = true;
+                onDone(changed);
+            });
+        });
+    });
+}
+
+void GitRevision::MergeBase(const fs::path &root, const std::string &a, const std::string &b, RevisionDelegate onDone) {
+    if (!IsRevisionSafe(a) || !IsRevisionSafe(b)) {
+        onDone("", "no revision given");
+        return;
+    }
+    GitCommand::Run(root.string(), {"merge-base", a, b}, [a, b, onDone](bool isSuccess, const std::string &out) {
+        if (!isSuccess) {
+            onDone("", "no common base of '" + a + "' and '" + b + "'");
+            return;
+        }
+        auto sha = out.substr(0, out.find_first_of("\r\n"));
+        onDone(sha, "");
+    });
+}
+
+GitRevision::FileText GitRevision::ShowAndWait(const fs::path &file, const std::string &revision) {
+    return Wait<FileText>([&](std::function<void(const FileText &)> done) {
+        Show(file, revision, done);
+    });
+}
+
+GitRevision::FileText GitRevision::ShowPathAndWait(const fs::path &topLevel, const std::string &path, const std::string &revision) {
+    return Wait<FileText>([&](std::function<void(const FileText &)> done) {
+        ShowPath(topLevel, path, revision, done);
+    });
+}
+
+GitRevision::ChangedFiles GitRevision::ChangedAndWait(const fs::path &root, const std::string &from, const std::string &to) {
+    return Wait<ChangedFiles>([&](std::function<void(const ChangedFiles &)> done) {
+        Changed(root, from, to, done);
+    });
+}
+
+std::string GitRevision::MergeBaseAndWait(const fs::path &root, const std::string &a, const std::string &b, std::string *outError) {
+    struct Answer {
+        std::string sha;
+        std::string error;
+    };
+    auto answer = Wait<Answer>([&](std::function<void(const Answer &)> done) {
+        MergeBase(root, a, b, [done](const std::string &sha, const std::string &error) {
+            done({sha, error});
+        });
+    });
+    if (outError != nullptr) {
+        *outError = answer.error;
+    }
+    return answer.sha;
+}
+
+std::vector<GitStatus::Change> GitRevision::ParseNameStatus(std::string_view nameStatus) {
+    std::vector<GitStatus::Change> changes;
+    auto fields = Fields(nameStatus);
+    size_t idx = 0;
+    while (idx < fields.size()) {
+        auto status = fields[idx++];
+        if (status.empty()) {
+            continue;
+        }
+        GitStatus::Change change;
+        change.index = status.front();
+        // 'R<score>' / 'C<score>': the old name, then the new
+        if ((change.index == 'R') || (change.index == 'C')) {
+            if (idx + 1 >= fields.size()) {
+                break;
+            }
+            change.change = GitStatus::kChange::kRenamed;
+            change.fromPath = std::string(fields[idx++]);
+            change.path = std::string(fields[idx++]);
+            changes.push_back(change);
+            continue;
+        }
+        if (idx >= fields.size()) {
+            break;
+        }
+        change.path = std::string(fields[idx++]);
+        switch (change.index) {
+            case 'A':
+                change.change = GitStatus::kChange::kAdded;
+                break;
+            case 'D':
+                change.change = GitStatus::kChange::kDeleted;
+                break;
+            case 'U':
+                change.change = GitStatus::kChange::kConflicted;
+                break;
+            default:        // 'M', 'T' (type changed), 'X'
+                change.change = GitStatus::kChange::kModified;
+                break;
+        }
+        changes.push_back(change);
+    }
+    return changes;
+}
+
+std::vector<GitStatus::Change> GitRevision::ParseUntracked(std::string_view lsFiles) {
+    std::vector<GitStatus::Change> changes;
+    for (auto field : Fields(lsFiles)) {
+        if (field.empty()) {
+            continue;
+        }
+        GitStatus::Change change;
+        change.path = std::string(field);
+        change.change = GitStatus::kChange::kUntracked;
+        change.index = '?';
+        change.workTree = '?';
+        changes.push_back(change);
+    }
+    return changes;
+}

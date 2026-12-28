@@ -58,6 +58,22 @@ TextBuffer::Ref TextBuffer::CreateBufferFromFile(const std::filesystem::path &fr
     return buffer;
 }
 
+TextBuffer::Ref TextBuffer::CreateReadOnlyFromText(std::string_view text) {
+    auto buffer = CreateEmptyBuffer();
+    std::vector<std::u32string> lines;
+    SplitLines(text, lines);
+    buffer->ClearLines();
+    for (auto &line : lines) {
+        buffer->AddLine(line);
+    }
+    if (buffer->NumLines() == 0) {
+        buffer->AddLineUTF8("");
+    }
+    buffer->ChangeBufferState(kBuffer_Loaded);
+    buffer->TakeCleanBaseline();
+    buffer->SetReadOnly(true);
+    return buffer;
+}
 
 TextBuffer::~TextBuffer() {
     // Close the debugging thread if it is running...

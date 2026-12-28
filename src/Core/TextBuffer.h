@@ -68,6 +68,9 @@ namespace gedit {
         static TextBuffer::Ref CreateEmptyBuffer();
         static TextBuffer::Ref CreateFileReferenceBuffer();
         static TextBuffer::Ref CreateBufferFromFile(const std::filesystem::path &fromPath);
+        // A read-only buffer holding 'text', split as a file is - no file behind it: the left side of a diff, a file at
+        // another revision (hitlist #67). The language is the default one until the caller sets one.
+        static TextBuffer::Ref CreateReadOnlyFromText(std::string_view text);
 
         bool Save(const std::filesystem::path &pathName) override;
         bool SaveForce(const std::filesystem::path &pathName) override;

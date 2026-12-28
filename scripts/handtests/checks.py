@@ -2118,6 +2118,51 @@ def view_modes(n):
         g.kill()
 
 
+@check("#68 Diff view: Alt+G shows the file against HEAD side by side - an unsaved edit in it, N steps to the change, Enter opens the text there; '.diff HEAD~1' / '.diff BP' / a bad revision")
+def diff_view(n):
+    sb, work = sandbox('diff_view')
+    lines = [f'line {i}' for i in range(60)]
+    write(os.path.join(work, 'a.txt'), '\n'.join(lines) + '\n')
+    git(work, 'init', '-q', '-b', 'main')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-q', '-m', 'first')
+    lines[30] = 'line thirty'
+    write(os.path.join(work, 'a.txt'), '\n'.join(lines) + '\n')
+    git(work, 'commit', '-q', '-a', '-m', 'second')
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    row = lambda g, *texts: any(all(t in line for t in texts) for line in g.screen.lines())
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'a.txt'), 'tree: a.txt')
+        g.send(ENTER, 0.6)
+        g.send(alt('e'), 0.5)
+        g.type('typed here ', wait=0.3)
+        g.send(alt('g'), 1.0)
+        n(g.wait_for(lambda g: g.view() == 'DIF' and has(g, 'HEAD'), 4), f'Alt+G: the diff view, against HEAD ({g.view()})')
+        n(g.wait_for(lambda g: row(g, 'line 0', 'typed here line 0'), 3), '... the unsaved edit, the line as it was beside it')
+        n(has(g, 'unchanged lines'), '... the rest folded')
+        # (Autosave writes the edit within a second here - the right side is the buffer either way)
+        g.send(b'n', 0.5)
+        n(has(g, 'No change after this one'), 'N: one change only - it says so')
+        g.send(ENTER, 0.8)
+        n(g.wait_for(lambda g: g.view() == 'EDT', 3), f'Enter: the text view ({g.view()})')
+        g.send(alt('t'), 0.4)
+        g.type('.diff HEAD~1', wait=0.2)
+        g.send(ENTER, 1.0)
+        n(g.wait_for(lambda g: row(g, 'line 30', 'line thirty'), 4), ".diff HEAD~1: against the commit before - 'line 30' beside 'line thirty'")
+        g.type('.diff BP', wait=0.2)
+        g.send(ENTER, 1.0)
+        n(g.wait_for(lambda g: has(g, 'BP: main'), 4), '.diff BP: the branch point with main')
+        g.type('.diff nosuchrevision', wait=0.2)
+        g.send(ENTER, 1.0)
+        n(g.wait_for(lambda g: has(g, 'No diff against nosuchrevision'), 4), 'a revision git lacks: it says so')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#13 Image view: a .png opens as the image (here the ANSI summary), Text refused, Hex / Image switch, never written')
 def image_view(n):
     import hashlib

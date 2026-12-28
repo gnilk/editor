@@ -145,6 +145,7 @@ macos:
   hexview_keymap: macOS/hexview_keymap.yml
   imageview_keymap: macOS/imageview_keymap.yml
   graphview_keymap: macOS/graphview_keymap.yml
+  diffview_keymap: macOS/diffview_keymap.yml
   messages_keymap: macOS/messages_keymap.yml
   openfiles_keymap: macOS/openfiles_keymap.yml
 
@@ -157,6 +158,7 @@ linux:
   hexview_keymap: Linux/hexview_keymap.yml
   imageview_keymap: Linux/imageview_keymap.yml
   graphview_keymap: Linux/graphview_keymap.yml
+  diffview_keymap: Linux/diffview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
   openfiles_keymap: Linux/openfiles_keymap.yml
 
@@ -171,6 +173,7 @@ windows:
   hexview_keymap: Linux/hexview_keymap.yml
   imageview_keymap: Linux/imageview_keymap.yml
   graphview_keymap: Linux/graphview_keymap.yml
+  diffview_keymap: Linux/diffview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
   openfiles_keymap: Linux/openfiles_keymap.yml
   # Folders that may hold projects, besides your home folder (a project is a real sub-folder of one). Read from your
@@ -423,6 +426,13 @@ image:
   max_side: 8192
   max_decoded_mb: 256
   max_load_mb: 1024
+
+# The diff view (hitlist #68, Alt+G / '.diff'): the text against a base revision. 'BP' (the branch point) is where this
+# branch left the default branch: base_branch names it (your branches come off 'dev': dev), else origin's HEAD, else
+# main / master.
+diff:
+  # base_branch: dev
+  context: 3            # unchanged lines kept around a change ('C' in the view: the whole file)
 
 # What kind of file a path is, by its extension (docs/image-view.md §2.5): the view it opens in and the view modes it
 # allows. A file no kind lists is text (Text and Hex). Text is never allowed for an image - nothing runs it through the

@@ -2,6 +2,17 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-28 - #68 steps 1-2: the diff view (on `feature/diff-view`)
+
+- [ ] a file with changes against HEAD, Alt+G: base left, now right; added / removed / changed rows tinted, the changed
+      part of a line stronger - readable in the default theme and in Dark 2026
+- [ ] N / P (and F7 / Shift+F7) step between the changes, a third down the view; C shows the whole file and back, the
+      same line under the cursor
+- [ ] the wheel scrolls both sides; a click puts the cursor on a row; a double-click (or Enter) opens the text there
+- [ ] `.diff BP` in this repo with `diff: { base_branch: dev }` in the project config: the branch's own changes;
+      `.diff HEAD~3`; `.diff nosuch` says so
+- [ ] type in the text (Alt+R), back to the diff (Alt+G): the edit is there at once
+
 ## 2026-12-28 - #109: zoom and pan in the session (on dev, Mac hand-tested)
 
 - [x] a project folder: zoom and pan in `graphdiff.svg` and in a PNG, quit (`.q`), start again - both open where they were

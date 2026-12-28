@@ -11,6 +11,7 @@
 #include "Core/UI/Modals/ConfirmModal.h"
 #include "Core/UnicodeHelper.h"
 #include "Core/ClipBoard.h"
+#include "Core/ActionHelper.h"
 
 using namespace gedit;
 
@@ -43,6 +44,10 @@ std::vector<std::string> EditorAPI::SetEditorAgentModel(const std::string &name)
 
 std::vector<std::string> EditorAPI::RunTool(const std::string &text) {
     return Editor::Instance().RunTool(text);
+}
+
+std::vector<std::string> EditorAPI::ShowDiff(const std::string &base) {
+    return ActionHelper::ShowDiff(base);
 }
 
 std::vector<std::string> EditorAPI::AskEditorAgent(const std::string &text) {

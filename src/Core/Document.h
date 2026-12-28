@@ -245,7 +245,18 @@ namespace gedit {
             return fileKind;
         }
         bool AllowsViewMode(DocumentViewMode mode) const {
+            // A diff is of text: any document with a text buffer, whatever its kind lists (an SVG's too)
+            if (mode == DocumentViewMode::kDiff) {
+                return textBuffer != nullptr;
+            }
             return fileKind.Allows(mode);
+        }
+        // What the diff view compares the text with ('.diff <base>': HEAD, BP, a revision - hitlist #68)
+        const std::string &GetDiffBase() const {
+            return documentViewState->diffBase;
+        }
+        void SetDiffBase(const std::string &newDiffBase) {
+            documentViewState->diffBase = newDiffBase;
         }
         DocumentViewMode GetViewMode() const {
             return documentViewState->viewMode;

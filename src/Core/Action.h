@@ -100,6 +100,10 @@ namespace gedit {
         kActionGraphBack,               // Backspace      - the graph before the last focus
         kActionGraphMoreContext,        // ]              - a step more around the focus
         kActionGraphLessContext,        // [              - a step less around the focus
+        kActionViewModeDiff,            // Opt+G / Alt+G   - the diff view: the text against a base revision (#68)
+        kActionDiffNextHunk,            // N, F7 (diff)    - the next change
+        kActionDiffPreviousHunk,        // P, Shift+F7     - the one before
+        kActionDiffToggleContext,       // C (diff)        - the whole file / the changes with a few lines around
         kActionGraphLive,               // L (graph)      - keep the graph up to date: its run again when the code changes (#72 step 5)
     };
 

@@ -551,6 +551,7 @@ list(APPEND editorsrc src/Core/Editor/Views/EditorView.cpp src/Core/Editor/Views
 list(APPEND editorsrc src/Core/Editor/Views/HexView.cpp src/Core/Editor/Views/HexView.h)
 list(APPEND editorsrc src/Core/Editor/Views/ImageView.cpp src/Core/Editor/Views/ImageView.h)
 list(APPEND editorsrc src/Core/Editor/Views/GraphView.cpp src/Core/Editor/Views/GraphView.h)
+list(APPEND editorsrc src/Core/Editor/Views/DiffView.cpp src/Core/Editor/Views/DiffView.h)
 list(APPEND editorsrc src/Core/Editor/Modals/FindModal.cpp src/Core/Editor/Modals/FindModal.h src/Core/Editor/Modals/SymbolSearchModal.cpp src/Core/Editor/Modals/SymbolSearchModal.h src/Core/Editor/Modals/RelationshipModal.cpp src/Core/Editor/Modals/RelationshipModal.h src/Core/Editor/Modals/OpenFilesModal.cpp src/Core/Editor/Modals/OpenFilesModal.h src/Core/Editor/Modals/QuickOpenModal.cpp src/Core/Editor/Modals/QuickOpenModal.h)
 list(APPEND editorsrc src/Core/Editor/Modals/BuildMessagesModal.cpp src/Core/Editor/Modals/BuildMessagesModal.h)
 list(APPEND editorsrc src/Core/Editor/Views/GutterView.cpp src/Core/Editor/Views/GutterView.h)

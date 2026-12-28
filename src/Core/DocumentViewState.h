@@ -147,7 +147,7 @@ namespace gedit {
         }
 
         // Session serialisation (owner serialises itself — docs/session-cache.md §11.3). Covers the
-        // cursor, scroll window, selection and view-mode; the file path is owned by Document, not here.
+        // cursor, scroll window, selection, view-mode and a picture's place; the file path is owned by Document, not here.
         DocumentSession ToSession() const;
         void FromSession(const DocumentSession &session);
 

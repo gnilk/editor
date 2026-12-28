@@ -22,7 +22,7 @@ namespace gedit {
         virtual ~CommitListModal() = default;
 
         // The commits that match 'query' (every word in the hash, date or subject, any case), in history order
-        static std::vector<size_t> Filter(const std::vector<GitRevision::Commit> &commits, const std::u32string &query);
+        static std::vector<size_t> Filter(const std::vector<GitRevision::Commit> &list, const std::u32string &query);
     protected:
         std::vector<std::u32string> OnQuery(const std::u32string &query) override;
         std::u32string OnRowDetail(int idxRow) override;

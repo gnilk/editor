@@ -25,7 +25,7 @@ CommitListModal::CommitListModal(Document::Ref newDocument, std::vector<GitRevis
     QueryListModal("Diff against a commit", U"Commit: "), document(std::move(newDocument)), commits(std::move(newCommits)) {
 }
 
-std::vector<size_t> CommitListModal::Filter(const std::vector<GitRevision::Commit> &commits, const std::u32string &query) {
+std::vector<size_t> CommitListModal::Filter(const std::vector<GitRevision::Commit> &list, const std::u32string &query) {
     std::vector<std::string> words;
     std::string word;
     for (auto ch : Lower(UnicodeHelper::utf32to8(query)) + " ") {
@@ -39,8 +39,8 @@ std::vector<size_t> CommitListModal::Filter(const std::vector<GitRevision::Commi
         }
     }
     std::vector<size_t> matches;
-    for (size_t idx = 0; idx < commits.size(); idx++) {
-        auto &commit = commits[idx];
+    for (size_t idx = 0; idx < list.size(); idx++) {
+        auto &commit = list[idx];
         auto haystack = Lower(commit.sha + " " + commit.date + " " + commit.subject);
         bool isMatch = std::all_of(words.begin(), words.end(), [&haystack](const std::string &each) {
             return haystack.find(each) != std::string::npos;

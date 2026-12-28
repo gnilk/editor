@@ -100,7 +100,7 @@ namespace gedit {
             std::string problem;
         };
         using AnswerDelegate = std::function<void(const Answer &answer)>;
-        static void Lookup(const std::filesystem::path &path, const std::string &base, AnswerDelegate onDone);
+        static void Lookup(const std::filesystem::path &path, const std::string &baseName, AnswerDelegate onDone);
         void Apply(const Answer &answer);
         static std::vector<uint64_t> Hashes(const std::vector<Line::Ref> &lines);
     private:

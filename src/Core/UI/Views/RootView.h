@@ -253,12 +253,20 @@ namespace gedit {
         // instances, see AddTopView), (3) activate the enclosing top view (focus-follows-click), (4)
         // call OnMouseEvent on the hit view, bubbling to parentView while it returns false.
         bool DispatchMouse(const MouseEvent &mouseEvent) {
-            // No button nor modifier held: only the pointer's shape follows - no view sees it, nothing is laid out. The
-            // view that had the buttonless moves (a modifier was held) is told they are over.
+            // No button nor modifier held: only the pointer's shape follows - nothing is laid out, and no view sees it but
+            // one under the pointer that asks (WantsHover). The view that had the last buttonless moves (a modifier was
+            // held) or hovers, if another, is told they are over.
             if (mouseEvent.kind == MouseEvent::kMouseEventKind_Hover) {
-                SendLeave(mouseEvent);
+                auto hoverView = HoverViewAt(mouseEvent.x, mouseEvent.y);
+                if (hoverView != leaveView) {
+                    SendLeave(mouseEvent);
+                }
                 lastMouseX = -1;
                 lastMouseY = -1;
+                if (hoverView != nullptr) {
+                    leaveView = hoverView;
+                    hoverView->OnMouseEvent(mouseEvent);
+                }
                 ShowPointerShape(PointerShapeUnder(mouseEvent.x, mouseEvent.y));
                 return true;
             }
@@ -436,6 +444,19 @@ namespace gedit {
             return nullptr;
         }
 
+        // The view under (x, y) that follows the plain pointer, itself or a view around it; none under a modal
+        ViewBase *HoverViewAt(int x, int y) {
+            if (HasModal()) {
+                return nullptr;
+            }
+            for (auto view = HitTest(x, y); view != nullptr; view = view->GetParentView()) {
+                if (view->WantsHover()) {
+                    return view;
+                }
+            }
+            return nullptr;
+        }
+
         // The view that took the last buttonless move hears it is over - unless it has left the tree since (a tab
         // closed with Cmd+W while Cmd is held: the pointer may be all that is left of it)
         void SendLeave(const MouseEvent &mouseEvent) {
@@ -545,7 +566,7 @@ namespace gedit {
         std::vector<TopViewInstance> topViews;
         std::vector<ModalView::Ptr> modals;     // Top of the stack (back) gets the input
         ViewBase *dragView = nullptr;           // the view a drag belongs to, up to its release (OnMouseDragStart)
-        ViewBase *leaveView = nullptr;          // the view that took the last buttonless move - told when it is over
+        ViewBase *leaveView = nullptr;          // the view that took the last buttonless move or hover - told when it is over
         kPointerShape shownPointerShape = kPointerShape::kDefault;
         int lastMouseX = -1;                    // the cell the pointer was last reported in
         int lastMouseY = -1;

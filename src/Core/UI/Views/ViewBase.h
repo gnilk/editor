@@ -312,6 +312,12 @@ namespace gedit {
         virtual bool IsSubCellDrag() const {
             return false;
         }
+        // The pointer moving with no button nor modifier held (kMouseEventKind_Hover, a cell at a time) is the root view's
+        // alone - only the pointer's shape follows it. A view that follows it (the graph view's highlight and tooltip)
+        // says so: it gets the hover while the pointer is over it, and a kMouseEventKind_Leave when the pointer goes on.
+        virtual bool WantsHover() const {
+            return false;
+        }
         // The pointer's shape over (x, y), absolute. Asked of the views from the outside in, as a drag is - none: no
         // opinion, ask the next one in. A view that takes a drag says what the pointer looks like while it lasts.
         virtual std::optional<kPointerShape> PointerShapeAt(int x, int y) {

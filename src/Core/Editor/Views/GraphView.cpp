@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "GraphView.h"
+#include "Core/ActionHelper.h"
 #include "Core/Config/Config.h"
 #include "Core/Editor.h"
 #include "Core/RuntimeConfig.h"
@@ -14,8 +15,23 @@
 
 using namespace gedit;
 
-// The config.yml section for this view; its keymap is the image view's unless it names one (the same zoom and pan)
+// The config.yml section for this view; its keymap (graphview_keymap) is the image view's keys and the clicks that open
 static const std::string cfgSectionName = "graphview";
+
+namespace {
+    // Dimmed: towards white, the drawing's own background - no blending needed
+    ColorRGBA Faded(const ColorRGBA &colour, float alpha) {
+        if (alpha >= 1.0f) {
+            return colour;
+        }
+        return ColorRGBA::FromRGBA(colour.R() + (1.0f - colour.R()) * (1.0f - alpha), colour.G() + (1.0f - colour.G()) * (1.0f - alpha),
+                                   colour.B() + (1.0f - colour.B()) * (1.0f - alpha), colour.A());
+    }
+
+    std::string KeymapName() {
+        return Config::Instance()[cfgSectionName].GetStr("keymap", "graphview_keymap");
+    }
+}
 
 void GraphView::InitView() {
     auto screen = RuntimeConfig::Instance().GetScreen();
@@ -45,6 +61,8 @@ void GraphView::SetDocument(Document::Ref newDocument) {
         centre = place.centre;
         drawing = nullptr;
         parsedBuffer = nullptr;
+        prepared = nullptr;
+        ClearHover();
     }
     document = newDocument;
 }
@@ -58,7 +76,7 @@ void GraphView::StorePlace() {
 
 void GraphView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetActiveKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "imageview_keymap"));
+        Editor::Instance().SetActiveKeyMapping(KeymapName());
     }
 }
 
@@ -92,6 +110,10 @@ std::string GraphView::BufferText(TextBuffer &textBuffer) {
 }
 
 bool GraphView::OnAction(const EditorAction &kpAction) {
+    if (kpAction.action == kAction::kActionOpenPlaceAtClick) {
+        OpenLinkAt(pressPoint);
+        return true;
+    }
     if (OnZoomAction(kpAction.action) || OnPanAction(kpAction)) {
         return true;
     }
@@ -166,6 +188,15 @@ bool GraphView::OnMouseEvent(const MouseEvent &mouseEvent) {
                 return false;
             }
             dragFrom = PointerInView(mouseEvent);
+            pressPoint = dragFrom;
+            // What the click stands for (a double-click / Cmd+click: OpenPlaceAtClick) - the keymap's 'mouse:'
+            Editor::Instance().DispatchMouseBinding(KeymapName(), mouseEvent);
+            return true;
+        case MouseEvent::kMouseEventKind_Hover:
+            UpdateHover(PointerInView(mouseEvent));
+            return true;
+        case MouseEvent::kMouseEventKind_Leave:
+            ClearHover();
             return true;
         default:
             return false;
@@ -176,6 +207,8 @@ void GraphView::OnMouseDrag(const MouseEvent &mouseEvent) {
     if (mouseEvent.kind != MouseEvent::kMouseEventKind_Move) {
         return;
     }
+    // The tooltip would stay where the pointer was
+    isHovering = false;
     auto pointer = PointerInView(mouseEvent);
     PanBy({dragFrom.x - pointer.x, dragFrom.y - pointer.y});
     dragFrom = pointer;
@@ -278,44 +311,231 @@ void GraphView::DrawViewContents() {
         DrawCells(dc, {Describe(*current), U"This screen draws no pixels - Text (Alt+R) shows the SVG"});
         return;
     }
+    auto mapping = CurrentMapping();
+    if (mapping.placement.dst.IsEmpty()) {
+        return;
+    }
+    Prepare(*current);
+    DrawShapes(dc, *current, mapping);
+    if (isHovering && (hoveredLink >= 0) && (hoveredLink < (int)current->Links().size())) {
+        DrawTooltip(dc, current->Links()[hoveredLink].title);
+    }
+}
+
+GraphView::Mapping GraphView::CurrentMapping() {
     auto extents = CurrentExtents();
     Mapping mapping;
     mapping.density = Density();
     mapping.placement = ImageViewport::Place(extents.drawing, extents.view, zoom, centre);
-    if (mapping.placement.dst.IsEmpty()) {
+    return mapping;
+}
+
+// Each shape's node / edge, each node's title - once per drawing; a new drawing forgets the hover's indices
+void GraphView::Prepare(const SvgDocument &current) {
+    if (prepared == &current) {
         return;
     }
-    DrawShapes(dc, *current, mapping);
+    prepared = &current;
+    // One pass: a node's title is its first text (TitleOf, without walking the shapes per node)
+    shapeOwners.clear();
+    nodeTitles.assign(current.Groups().size(), -1);
+    auto &shapes = current.Shapes();
+    for (size_t i = 0; i < shapes.size(); i++) {
+        auto owner = OwnerOf(current, shapes[i]);
+        shapeOwners.push_back(owner);
+        if ((owner >= 0) && (nodeTitles[owner] < 0) && (shapes[i].kind == SvgDocument::kShape::kText) &&
+            !shapes[i].text.empty() && current.Groups()[owner].HasClass("node")) {
+            nodeTitles[owner] = (int)i;
+        }
+    }
+    if (highlight.IsActive() && (highlight.isLit.size() != current.Groups().size())) {
+        highlight = {};
+        hoveredLink = -1;
+    }
 }
 
 // In paint order; a shape wholly outside the view is skipped
 void GraphView::DrawShapes(const DrawContext &dc, const SvgDocument &current, const Mapping &mapping) {
     auto view = dc.PixelExtent();
     PixelRect viewRect = {0.0f, 0.0f, view.width, view.height};
-    for (auto &shape : current.Shapes()) {
+    auto readable = kReadableTextPixels * mapping.density;
+    auto &shapes = current.Shapes();
+    // A box zoomed out to its name alone: drawn after everything, so its rows' cells don't cover it
+    std::vector<std::pair<size_t, int>> names;
+    for (size_t i = 0; i < shapes.size(); i++) {
+        auto &shape = shapes[i];
         auto bounds = mapping.ToScreen(shape.bounds);
         // A line's bounds can be flat - grow them by a pixel so a straight edge isn't skipped
         PixelRect padded = {bounds.x - 1.0f, bounds.y - 1.0f, bounds.width + 2.0f, bounds.height + 2.0f};
         if (padded.Intersect(viewRect).IsEmpty()) {
             continue;
         }
+        auto owner = (i < shapeOwners.size()) ? shapeOwners[i] : -1;
+        bool isDimmed = highlight.IsActive() && (owner >= 0) && !highlight.isLit[owner];
+        bool isLitEdge = highlight.IsActive() && (owner >= 0) && (owner != highlight.node) && highlight.isLit[owner] &&
+                         current.Groups()[owner].HasClass("edge");
+        auto alpha = isDimmed ? kDimAlpha : 1.0f;
+        auto widthFactor = isLitEdge ? 2.0f : 1.0f;
         switch (shape.kind) {
             case SvgDocument::kShape::kArea:
-                DrawArea(dc, shape, mapping);
+                DrawArea(dc, shape, mapping, alpha, widthFactor);
                 break;
             case SvgDocument::kShape::kLines:
-                DrawRuns(dc, shape, mapping, false);
+                DrawRuns(dc, shape, mapping, false, alpha, widthFactor);
                 break;
-            case SvgDocument::kShape::kText:
-                DrawTextShape(dc, shape, mapping);
+            case SvgDocument::kShape::kText: {
+                // Zoomed out past reading a box's title: the box shows its name alone, as large as reads
+                bool isNode = (owner >= 0) && (owner < (int)nodeTitles.size()) && (nodeTitles[owner] >= 0);
+                if (isNode && (mapping.ToScreenLength(shapes[nodeTitles[owner]].fontSize) < readable)) {
+                    if ((int)i == nodeTitles[owner]) {
+                        names.push_back({i, owner});
+                    }
+                    break;
+                }
+                DrawTextShape(dc, shape, mapping, alpha);
                 break;
+            }
         }
+    }
+    for (auto &[index, owner] : names) {
+        bool isDimmed = highlight.IsActive() && !highlight.isLit[owner];
+        DrawNodeName(dc, current, shapes[index], owner, mapping, isDimmed ? kDimAlpha : 1.0f);
+    }
+}
+
+// The name centred in its box at a readable size - smaller if the box is narrow, not drawn when that is too small
+void GraphView::DrawNodeName(const DrawContext &dc, const SvgDocument &current, const SvgDocument::Shape &title, int node,
+                             const Mapping &mapping, float alpha) {
+    if (title.text.empty() || !title.fill.isSet) {
+        return;
+    }
+    auto box = mapping.ToScreen(current.Groups()[node].outline);
+    auto height = kReadableTextPixels * mapping.density;
+    auto measured = dc.MeasureSizedTextPixels(title.text, height).width;
+    height = FitTextHeight(height, measured, box.width * 0.92f);
+    if (height < kMinTextPixels) {
+        return;
+    }
+    auto size = dc.MeasureSizedTextPixels(title.text, height);
+    PixelPoint start = {box.x + (box.width - size.width) / 2.0f, box.y + box.height / 2.0f + height * 0.35f};
+    dc.DrawSizedTextPixels(start, title.text, Faded(title.fill.colour, alpha), height);
+}
+
+// A box with the link's tooltip, a line per '\n', next to the pointer and inside the view
+void GraphView::DrawTooltip(const DrawContext &dc, const std::string &text) {
+    if (text.empty()) {
+        return;
+    }
+    std::vector<std::u32string> lines;
+    size_t start = 0;
+    while (start <= text.size()) {
+        auto end = text.find('\n', start);
+        lines.push_back(UnicodeHelper::utf8to32(text.substr(start, (end == std::string::npos) ? std::string::npos : end - start)));
+        if (end == std::string::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+    auto density = Density();
+    auto height = kTooltipTextPixels * density;
+    float width = 0.0f;
+    float lineHeight = height;
+    for (auto &line : lines) {
+        auto size = dc.MeasureSizedTextPixels(line, height);
+        width = std::max(width, size.width);
+        lineHeight = std::max(lineHeight, size.height);
+    }
+    auto pad = 6.0f * density;
+    PixelRect box = {hoverPoint.x + 14.0f * density, hoverPoint.y + 18.0f * density, width + 2.0f * pad,
+                     lineHeight * (float)lines.size() + 2.0f * pad};
+    auto view = dc.PixelExtent();
+    if (box.Right() > view.width) {
+        box.x = std::max(0.0f, view.width - box.width);
+    }
+    if (box.Bottom() > view.height) {
+        box.y = std::max(0.0f, hoverPoint.y - box.height - 6.0f * density);
+    }
+    auto border = ColorRGBA::FromRGBA(110, 110, 110, 255);
+    dc.FillRectPixels(box, border);
+    dc.FillRectPixels({box.x + density, box.y + density, box.width - 2.0f * density, box.height - 2.0f * density},
+                      ColorRGBA::FromRGBA(255, 251, 230, 255));
+    auto ink = ColorRGBA::FromRGBA(30, 30, 30, 255);
+    for (size_t i = 0; i < lines.size(); i++) {
+        dc.DrawSizedTextPixels({box.x + pad, box.y + pad + lineHeight * (float)i + height * 0.8f}, lines[i], ink, height);
+    }
+}
+
+// The innermost link under the press: the file and line it names, opened
+void GraphView::OpenLinkAt(const PixelPoint &viewPoint) {
+    auto current = Drawing();
+    if (current == nullptr) {
+        return;
+    }
+    auto mapping = CurrentMapping();
+    auto point = mapping.ToDrawing(viewPoint);
+    auto link = current->LinkAt(point, HitTolerance(mapping));
+    if (link < 0) {
+        return;
+    }
+    std::string path;
+    size_t line = 0;
+    if (!ParseLink(current->Links()[link].href, path, line)) {
+        return;
+    }
+    auto base = (document != nullptr) ? document->GetPath().parent_path() : std::filesystem::path();
+    auto resolved = ResolveLink(path, Editor::Instance().GetProjectRootPath(), base);
+    if (resolved.empty()) {
+        Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32(path + " not found"));
+        return;
+    }
+    // The tools count from 1, the editor from 0
+    ActionHelper::JumpTo(resolved, (line > 0) ? (uint32_t)(line - 1) : 0, 0);
+}
+
+// The box under the pointer lights what it is joined to; the link under it shows its tooltip - drawn again only on a change
+void GraphView::UpdateHover(const PixelPoint &viewPoint) {
+    auto current = Drawing();
+    if (current == nullptr) {
+        ClearHover();
+        return;
+    }
+    Prepare(*current);
+    auto mapping = CurrentMapping();
+    auto point = mapping.ToDrawing(viewPoint);
+    auto link = current->LinkAt(point, HitTolerance(mapping));
+    auto node = current->GroupAt(point, "node");
+    bool isChanged = !isHovering || (link != hoveredLink) || (node != highlight.node) ||
+                     ((link >= 0) && ((viewPoint.x != hoverPoint.x) || (viewPoint.y != hoverPoint.y)));
+    isHovering = true;
+    hoverPoint = viewPoint;
+    hoveredLink = link;
+    if (node != highlight.node) {
+        highlight = (node >= 0) ? HighlightOf(*current, node) : Highlight();
+    }
+    if (isChanged) {
+        InvalidateView();
+    }
+}
+
+// A few logical pixels, in the drawing's units at this zoom - a thin edge can be hit
+float GraphView::HitTolerance(const Mapping &mapping) {
+    auto unit = mapping.ToScreenLength(1.0f);
+    return (unit > 0.0f) ? (4.0f * mapping.density) / unit : 2.0f;
+}
+
+void GraphView::ClearHover() {
+    bool wasShown = isHovering || highlight.IsActive();
+    isHovering = false;
+    hoveredLink = -1;
+    highlight = {};
+    if (wasShown && (window != nullptr)) {
+        InvalidateView();
     }
 }
 
 // Filled as a convex polygon per outline (what Graphviz writes: boxes, rounded boxes, arrowheads, diamonds), then its
 // outline stroked
-void GraphView::DrawArea(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping) {
+void GraphView::DrawArea(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, float alpha, float widthFactor) {
     if (shape.fill.isSet) {
         for (auto &run : shape.runs) {
             if (run.size() < 3) {
@@ -326,17 +546,19 @@ void GraphView::DrawArea(const DrawContext &dc, const SvgDocument::Shape &shape,
             for (auto &point : run) {
                 corners.push_back(mapping.ToScreen(point));
             }
-            dc.FillConvexPolygonPixels(corners, shape.fill.colour);
+            dc.FillConvexPolygonPixels(corners, Faded(shape.fill.colour, alpha));
         }
     }
-    DrawRuns(dc, shape, mapping, true);
+    DrawRuns(dc, shape, mapping, true, alpha, widthFactor);
 }
 
-void GraphView::DrawRuns(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, bool isClosed) {
+void GraphView::DrawRuns(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, bool isClosed, float alpha,
+                         float widthFactor) {
     if (!shape.stroke.isSet) {
         return;
     }
-    auto width = std::max(1.0f, mapping.ToScreenLength(shape.strokeWidth));
+    auto colour = Faded(shape.stroke.colour, alpha);
+    auto width = std::max(1.0f, mapping.ToScreenLength(shape.strokeWidth)) * widthFactor;
     std::vector<float> pattern;
     float patternLength = 0.0f;
     for (auto dash : shape.dashes) {
@@ -358,13 +580,13 @@ void GraphView::DrawRuns(const DrawContext &dc, const SvgDocument::Shape &shape,
             auto a = mapping.ToScreen(run[i]);
             auto b = mapping.ToScreen(run[(i + 1) % run.size()]);
             if (pattern.empty()) {
-                dc.DrawLinePixels(a, b, shape.stroke.colour, width);
+                dc.DrawLinePixels(a, b, colour, width);
                 continue;
             }
             segments.clear();
             phase = DashSegment(a, b, pattern, phase, segments);
             for (auto &[from, to] : segments) {
-                dc.DrawLinePixels(from, to, shape.stroke.colour, width);
+                dc.DrawLinePixels(from, to, colour, width);
             }
         }
     }
@@ -372,7 +594,7 @@ void GraphView::DrawRuns(const DrawContext &dc, const SvgDocument::Shape &shape,
 
 // At the drawing's size, scaled - shrunk to its room (its cell, the next run on its line) when this face is wider than
 // the one the layout measured
-void GraphView::DrawTextShape(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping) {
+void GraphView::DrawTextShape(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, float alpha) {
     if (shape.text.empty() || !shape.fill.isSet) {
         return;
     }
@@ -397,10 +619,11 @@ void GraphView::DrawTextShape(const DrawContext &dc, const SvgDocument::Shape &s
     } else if (shape.anchor == SvgDocument::kAnchor::kEnd) {
         start.x -= measured;
     }
-    dc.DrawSizedTextPixels(start, shape.text, shape.fill.colour, height);
+    auto colour = Faded(shape.fill.colour, alpha);
+    dc.DrawSizedTextPixels(start, shape.text, colour, height);
     // Bold: drawn again a little to the right - the face has no bold of its own here
     if (shape.isBold) {
-        dc.DrawSizedTextPixels({start.x + std::max(1.0f, height / 18.0f), start.y}, shape.text, shape.fill.colour, height);
+        dc.DrawSizedTextPixels({start.x + std::max(1.0f, height / 18.0f), start.y}, shape.text, colour, height);
     }
 }
 
@@ -456,6 +679,98 @@ float GraphView::DashSegment(const PixelPoint &a, const PixelPoint &b, const std
         }
     }
     return std::fmod(phase + length, total);
+}
+
+bool GraphView::ParseLink(const std::string &href, std::string &path, size_t &line) {
+    if (href.empty() || (href.find("://") != std::string::npos) || (href[0] == '#')) {
+        return false;
+    }
+    line = 0;
+    auto hash = href.rfind("#L");
+    path = href.substr(0, hash);
+    if (hash != std::string::npos) {
+        line = (size_t)std::strtoul(href.c_str() + hash + 2, nullptr, 10);
+    }
+    return !path.empty();
+}
+
+bool GraphView::EdgeEnds(const std::string &title, std::string &tail, std::string &head) {
+    for (auto arrow : {"->", "--"}) {
+        auto pos = title.find(arrow);
+        if ((pos != std::string::npos) && (pos > 0) && (pos + 2 < title.size())) {
+            tail = title.substr(0, pos);
+            head = title.substr(pos + 2);
+            return true;
+        }
+    }
+    return false;
+}
+
+GraphView::Highlight GraphView::HighlightOf(const SvgDocument &current, int node) {
+    Highlight highlight;
+    auto &groups = current.Groups();
+    if ((node < 0) || (node >= (int)groups.size())) {
+        return highlight;
+    }
+    highlight.node = node;
+    highlight.isLit.assign(groups.size(), false);
+    highlight.isLit[node] = true;
+    auto &name = groups[node].title;
+    std::vector<std::string> others;
+    for (size_t g = 0; g < groups.size(); g++) {
+        std::string tail, head;
+        if (!groups[g].HasClass("edge") || !EdgeEnds(groups[g].title, tail, head)) {
+            continue;
+        }
+        if ((tail == name) || (head == name)) {
+            highlight.isLit[g] = true;
+            others.push_back((tail == name) ? head : tail);
+        }
+    }
+    for (size_t g = 0; g < groups.size(); g++) {
+        if (groups[g].HasClass("node") && (std::find(others.begin(), others.end(), groups[g].title) != others.end())) {
+            highlight.isLit[g] = true;
+        }
+    }
+    return highlight;
+}
+
+int GraphView::OwnerOf(const SvgDocument &current, const SvgDocument::Shape &shape) {
+    for (int g = shape.group; g >= 0; g = current.Groups()[g].parent) {
+        auto &group = current.Groups()[g];
+        if (group.HasClass("node") || group.HasClass("edge")) {
+            return g;
+        }
+    }
+    return -1;
+}
+
+int GraphView::TitleOf(const SvgDocument &current, int node) {
+    auto &shapes = current.Shapes();
+    for (size_t i = 0; i < shapes.size(); i++) {
+        if ((shapes[i].kind == SvgDocument::kShape::kText) && !shapes[i].text.empty() && (OwnerOf(current, shapes[i]) == node)) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+std::string GraphView::ResolveLink(const std::string &path, const std::filesystem::path &root, const std::filesystem::path &base) {
+    std::error_code error;
+    std::filesystem::path link(path);
+    if (link.is_absolute()) {
+        return std::filesystem::is_regular_file(link, error) ? link.string() : std::string();
+    }
+    for (auto &folder : {root, base}) {
+        if (folder.empty()) {
+            continue;
+        }
+        auto candidate = folder / link;
+        if (std::filesystem::is_regular_file(candidate, error)) {
+            return candidate.lexically_normal().string();
+        }
+    }
+    return {};
 }
 
 std::u32string GraphView::Describe(const SvgDocument &current) {

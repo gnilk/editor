@@ -16,6 +16,7 @@
 #include "Core/Editor/Views/GraphView.h"
 #include "Core/FileKinds.h"
 #include "Core/Graphics/SDL3/SDLFontManager.h"
+#include "Core/KeyMappingCache.h"
 
 using namespace gedit;
 namespace fs = std::filesystem;
@@ -33,6 +34,13 @@ extern "C" {
     DLL_EXPORT int test_graphview_dashes(ITesting *t);
     DLL_EXPORT int test_graphview_fontsizes(ITesting *t);
     DLL_EXPORT int test_graphview_keepsplace(ITesting *t);
+    DLL_EXPORT int test_graphview_links(ITesting *t);
+    DLL_EXPORT int test_graphview_resolve(ITesting *t);
+    DLL_EXPORT int test_graphview_edgeends(ITesting *t);
+    DLL_EXPORT int test_graphview_highlight(ITesting *t);
+    DLL_EXPORT int test_graphview_titles(ITesting *t);
+    DLL_EXPORT int test_graphview_todrawing(ITesting *t);
+    DLL_EXPORT int test_graphview_keymap(ITesting *t);
 }
 
 namespace {
@@ -49,6 +57,14 @@ namespace {
         std::ofstream out(path, std::ios::binary);
         out << text;
         return path;
+    }
+
+    SvgDocument::Ref LoadGraph() {
+        std::ifstream in(kGraph);
+        std::stringstream text;
+        text << in.rdbuf();
+        SvgDocument::Error error;
+        return SvgDocument::Parse(text.str(), error);
     }
 
     // A document opened through the workspace and loaded, made the active one (the view reads the active document)
@@ -242,5 +258,136 @@ DLL_EXPORT int test_graphview_keepsplace(ITesting *t) {
     view.SetDocument(first);
     TR_ASSERT(t, IsNear(view.Zoom(), 2.0f));
     TR_ASSERT(t, IsNear(view.Centre().x, 30.0f) && IsNear(view.Centre().y, 12.0f));
+    return kTR_Pass;
+}
+
+// A link names a file and a line, from the project root; a web link or an anchor isn't one
+DLL_EXPORT int test_graphview_links(ITesting *t) {
+    std::string path;
+    size_t line = 99;
+    TR_ASSERT(t, GraphView::ParseLink("src/Core/Document.h#L20", path, line));
+    TR_ASSERT(t, (path == "src/Core/Document.h") && (line == 20));
+    TR_ASSERT(t, GraphView::ParseLink("docs/graph-view.md", path, line));
+    TR_ASSERT(t, (path == "docs/graph-view.md") && (line == 0));
+    TR_ASSERT(t, !GraphView::ParseLink("https://example.com/a#L3", path, line));
+    TR_ASSERT(t, !GraphView::ParseLink("#top", path, line));
+    TR_ASSERT(t, !GraphView::ParseLink("", path, line));
+    // Every link graphdiff writes with an href names a file and a line; an edge's has only a tooltip
+    auto graph = LoadGraph();
+    TR_ASSERT(t, graph != nullptr);
+    size_t withHref = 0;
+    for (auto &link : graph->Links()) {
+        if (link.href.empty()) {
+            TR_ASSERT(t, !link.title.empty());
+            continue;
+        }
+        withHref++;
+        TR_ASSERT(t, GraphView::ParseLink(link.href, path, line) && (line > 0));
+    }
+    TR_ASSERT(t, withHref > 80);
+    return kTR_Pass;
+}
+
+// From the project root first, then the SVG's folder; a file in neither: nothing
+DLL_EXPORT int test_graphview_resolve(ITesting *t) {
+    auto root = fs::canonical(fs::temp_directory_path()) / "goatedit_graphview" / "resolve";
+    fs::create_directories(root / "src");
+    fs::create_directories(root / ".goatedit" / "runs");
+    std::ofstream(root / "src" / "a.h") << "x";
+    std::ofstream(root / ".goatedit" / "runs" / "near.txt") << "x";
+    auto base = root / ".goatedit" / "runs";
+    TR_ASSERT(t, GraphView::ResolveLink("src/a.h", root, base) == (root / "src" / "a.h").string());
+    TR_ASSERT(t, GraphView::ResolveLink("near.txt", root, base) == (base / "near.txt").string());
+    TR_ASSERT(t, GraphView::ResolveLink("src/missing.h", root, base).empty());
+    TR_ASSERT(t, GraphView::ResolveLink("src", root, base).empty());
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_graphview_edgeends(ITesting *t) {
+    std::string tail, head;
+    TR_ASSERT(t, GraphView::EdgeEnds("gedit::Document->gedit::BufferBase", tail, head));
+    TR_ASSERT(t, (tail == "gedit::Document") && (head == "gedit::BufferBase"));
+    TR_ASSERT(t, GraphView::EdgeEnds("a--b", tail, head) && (tail == "a") && (head == "b"));
+    TR_ASSERT(t, !GraphView::EdgeEnds("gedit::Document", tail, head));
+    TR_ASSERT(t, !GraphView::EdgeEnds("->b", tail, head));
+    return kTR_Pass;
+}
+
+// Hovering a type lights it, every edge at it, and every type at their other ends - nothing else
+DLL_EXPORT int test_graphview_highlight(ITesting *t) {
+    auto graph = LoadGraph();
+    TR_ASSERT(t, graph != nullptr);
+    auto node = graph->FindGroup("type:gedit::Document");
+    TR_ASSERT(t, node >= 0);
+    auto highlight = GraphView::HighlightOf(*graph, node);
+    TR_ASSERT(t, highlight.IsActive() && highlight.isLit[node]);
+    auto &groups = graph->Groups();
+    auto &name = groups[node].title;
+    size_t litEdges = 0;
+    for (size_t g = 0; g < groups.size(); g++) {
+        std::string tail, head;
+        if (groups[g].HasClass("edge") && GraphView::EdgeEnds(groups[g].title, tail, head)) {
+            bool isAtIt = (tail == name) || (head == name);
+            TR_ASSERT(t, highlight.isLit[g] == isAtIt);
+            litEdges += isAtIt ? 1 : 0;
+        }
+    }
+    TR_ASSERT(t, litEdges >= 3);
+    // BufferBase is held by Document: lit; ImageViewport isn't joined to it: not
+    TR_ASSERT(t, highlight.isLit[graph->FindGroup("type:gedit::BufferBase")]);
+    TR_ASSERT(t, !highlight.isLit[graph->FindGroup("type:gedit::ImageViewport")]);
+    // A folder is neither node nor edge: never lit, never dimmed (OwnerOf -1 for its shapes)
+    TR_ASSERT(t, !GraphView::HighlightOf(*graph, -1).IsActive());
+    return kTR_Pass;
+}
+
+// A box's title is its first text - the type's short name; what the box shows alone zoomed out
+DLL_EXPORT int test_graphview_titles(ITesting *t) {
+    auto graph = LoadGraph();
+    TR_ASSERT(t, graph != nullptr);
+    auto title = GraphView::TitleOf(*graph, graph->FindGroup("type:gedit::Document"));
+    TR_ASSERT(t, title >= 0 && graph->Shapes()[title].text == U"Document");
+    TR_ASSERT(t, GraphView::OwnerOf(*graph, graph->Shapes()[title]) == graph->FindGroup("type:gedit::Document"));
+    // The background polygon belongs to no node or edge
+    TR_ASSERT(t, GraphView::OwnerOf(*graph, graph->Shapes().front()) == -1);
+    return kTR_Pass;
+}
+
+// A screen point back to the drawing is where ToScreen put it
+DLL_EXPORT int test_graphview_todrawing(ITesting *t) {
+    GraphView::Mapping mapping;
+    mapping.density = 2.0f;
+    mapping.placement = ImageViewport::Place({2000, 1000}, {400, 300}, 1.5f, {800, 500});
+    for (auto point : {PixelPoint{0, 0}, PixelPoint{123.5f, 77.25f}, PixelPoint{999, 499}}) {
+        auto back = mapping.ToDrawing(mapping.ToScreen(point));
+        TR_ASSERT(t, IsNear(back.x, point.x, 0.01f) && IsNear(back.y, point.y, 0.01f));
+    }
+    return kTR_Pass;
+}
+
+// The graph view's keys are the image view's; a double-click and Cmd / Ctrl+click open the link
+DLL_EXPORT int test_graphview_keymap(ITesting *t) {
+    auto keymap = KeyMappingCache::Instance().GetOrLoad("graphview_keymap");
+    TR_ASSERT(t, keymap != nullptr);
+    KeyPress kp = {};
+    kp.isKeyValid = true;
+    kp.key = 'e';
+    auto zoom = keymap->ActionFromKeyPress(kp);
+    TR_ASSERT(t, zoom.has_value() && (zoom->action == kAction::kActionImageZoomIn));
+    MouseEvent press;
+    press.kind = MouseEvent::kMouseEventKind_Press;
+    press.button = MouseEvent::kButtonLeft;
+    press.clicks = 2;
+    auto open = keymap->ActionFromMouse(press);
+    TR_ASSERT(t, open.has_value() && (open->action == kAction::kActionOpenPlaceAtClick));
+    press.clicks = 1;
+    TR_ASSERT(t, !keymap->ActionFromMouse(press).has_value());
+#ifdef GEDIT_MACOS
+    press.modifiers = Keyboard::kMod_LeftCommand;
+#else
+    press.modifiers = Keyboard::kMod_LeftCtrl;
+#endif
+    open = keymap->ActionFromMouse(press);
+    TR_ASSERT(t, open.has_value() && (open->action == kAction::kActionOpenPlaceAtClick));
     return kTR_Pass;
 }

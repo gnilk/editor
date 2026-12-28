@@ -1,0 +1,13 @@
+#
+# Keymap file for the graph view - an SVG drawn (docs/graph-view.md, hitlist #72).
+#
+# The image view's keys (imageview_keymap: W A S D / the arrows pan, E / Q zoom, F fits, R is 1:1), and the clicks
+# that open what a box or a row links to: a double-click, or Ctrl+click (as a 'file:line' in the terminal). A plain drag
+# pans; the pointer over a box lights what it is joined to and shows the tooltip (GraphView).
+#
+keymap: {
+  inherit: imageview_keymap,
+  mouse: {
+    OpenPlaceAtClick: ["DoubleClick", "KeyCode_Ctrl + Click"],
+  }
+}

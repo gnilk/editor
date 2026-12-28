@@ -144,6 +144,7 @@ macos:
   modal_keymap: macOS/modal_keymap.yml
   hexview_keymap: macOS/hexview_keymap.yml
   imageview_keymap: macOS/imageview_keymap.yml
+  graphview_keymap: macOS/graphview_keymap.yml
   messages_keymap: macOS/messages_keymap.yml
   openfiles_keymap: macOS/openfiles_keymap.yml
 
@@ -155,6 +156,7 @@ linux:
   modal_keymap: Linux/modal_keymap.yml
   hexview_keymap: Linux/hexview_keymap.yml
   imageview_keymap: Linux/imageview_keymap.yml
+  graphview_keymap: Linux/graphview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
   openfiles_keymap: Linux/openfiles_keymap.yml
 
@@ -168,6 +170,7 @@ windows:
   modal_keymap: Linux/modal_keymap.yml
   hexview_keymap: Linux/hexview_keymap.yml
   imageview_keymap: Linux/imageview_keymap.yml
+  graphview_keymap: Linux/graphview_keymap.yml
   messages_keymap: Linux/messages_keymap.yml
   openfiles_keymap: Linux/openfiles_keymap.yml
   # Folders that may hold projects, besides your home folder (a project is a real sub-folder of one). Read from your

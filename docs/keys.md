@@ -196,6 +196,20 @@ Inherits `default_keymap`.
 
 Files: `Assets/Resources/macOS/imageview_keymap.yml`, `Assets/Resources/Linux/imageview_keymap.yml`
 
+## Graph view (an SVG drawn - the image view's keys too)
+
+No bindings of its own.
+
+Mouse:
+
+| Action | macOS | Linux / terminal |
+|---|---|---|
+| Open place at click (`OpenPlaceAtClick`) | `double-click`, `Cmd+click` | `double-click`, `Ctrl+click` |
+
+Inherits `imageview_keymap`.
+
+Files: `Assets/Resources/macOS/graphview_keymap.yml`, `Assets/Resources/Linux/graphview_keymap.yml`
+
 ## Commands
 
 Typed in quick mode (`Esc`, then `.name` or `.short`, `Enter`) or at the terminal's prompt. `!` after a command

@@ -700,6 +700,47 @@ extern "C" int test_layout_modifier_move(ITesting *t) {
     return kTR_Pass;
 }
 
+// A view that asks for hover (the graph view, WantsHover) gets the plain pointer moves over it and hears when the
+// pointer leaves it; a view that doesn't ask still gets none, and the focus never moves
+namespace {
+    struct HoverView : public RecordingView {
+        bool WantsHover() const override {
+            return true;
+        }
+    };
+}
+
+extern "C" int test_layout_hover_optin(ITesting *t) {
+    RootView rootView;
+    HSplitView hSplitView;
+    rootView.AddView(&hSplitView);
+    HoverView upperView;
+    RecordingView lowerView;
+    hSplitView.SetUpper(&upperView);
+    hSplitView.SetLower(&lowerView);
+    rootView.AddTopView(&lowerView, "lower");
+    rootView.AddTopView(&upperView, "upper");
+    rootView.Initialize();
+    auto focused = rootView.GetTopViewName().value();
+    int x = hSplitView.GetContentRect().Width() / 2;
+    int lowerY = hSplitView.GetSplitterPos() + 3;
+
+    TR_ASSERT(t, rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Hover, x, 1)));
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Hover) == 1);
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Hover, x, 2));
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Hover) == 2);
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Leave) == 0);
+    TR_ASSERT(t, rootView.GetTopViewName().value() == focused);
+
+    // Over the view that didn't ask: the hover view is told the pointer left, once; the other hears nothing
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Hover, x, lowerY));
+    rootView.DispatchMouse(Mouse(MouseEvent::kMouseEventKind_Hover, x, lowerY + 1));
+    TR_ASSERT(t, upperView.Count(MouseEvent::kMouseEventKind_Leave) == 1);
+    TR_ASSERT(t, lowerView.events.empty());
+    TR_ASSERT(t, rootView.GetTopViewName().value() == focused);
+    return kTR_Pass;
+}
+
 // A drag whose release was lost (let go outside the window): the next move comes with no button - the drag is over, and
 // the move goes to the view under the pointer, not to the drag
 extern "C" int test_layout_modifier_move_stuckdrag(ITesting *t) {

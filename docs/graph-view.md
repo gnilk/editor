@@ -69,8 +69,20 @@ SVG wherever `dot` is installed.
    room (`Shape::room` - its cell's edge, or the next run on its line), because the editor's face is wider than the
    Helvetica Graphviz measured; under 5 screen pixels it isn't drawn. `.run graphdiff` writes `graphdiff.svg`.
    Checks: `test_graphview`, `checks.py graph_view` (the ANSI summary, the mode switches).
-3. **Interaction:** a click jumps to the link; hover highlights a type's edges and dims the rest, and shows the tooltip;
-   detail by zoom (names only when far out, rows when close).
+3. **Interaction** (done 2026-12-28):
+   - **Open:** a double-click or Cmd / Ctrl+click (`graphview_keymap`, which inherits the image view's keys; the
+     `mouse:` binding `OpenPlaceAtClick`) opens the innermost link under the pointer - `path#Lline` from the project
+     root, else the SVG's folder (`ActionHelper::JumpTo`). A plain drag still pans.
+   - **Hover:** the toolkit's plain hover reaches a view that asks (`ViewBase::WantsHover`, `RootView::HoverViewAt`; a
+     Leave when the pointer goes on). The box under the pointer, the edges at it and the boxes at their other ends stay;
+     the rest is dimmed (mixed towards the drawing's white - no blending needed); the lit edges are drawn thicker. The
+     innermost link's tooltip shows next to the pointer. Hits are on what is drawn (`SvgDocument::LinkAt`: inside an
+     outline, near a line, over a text), not on the rectangle around an edge's curve; boxes by their outline
+     (`Group::outline` - the box, not the text spilling out of it). Edges are told apart by Graphviz's title
+     (`tail->head`), so it works on any Graphviz SVG.
+   - **Detail by zoom:** when a box's title would be drawn under `kReadableTextPixels` (10 logical), the box shows its
+     name alone, centred, as large as reads and fits - drawn after every shape so the rows' cells don't cover it; its
+     rows come back as you zoom in.
 4. **Expand:** focus / context / methods by re-running the tool, and Back.
 5. **Live:** an opt-in re-run on save (debounced), keeping the view's position.
 6. **The terminal version:** a text tree, close to typediff's report.

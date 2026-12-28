@@ -9,9 +9,16 @@
 // A graph the tools write (the root group's class 'goatedit-graph') says so on the status line; any other SVG draws as
 // far as the part of SVG SvgDocument reads goes, and the status line counts what it left out.
 //
+// Interaction (step 3): a double-click or Cmd / Ctrl+click (graphview_keymap's 'mouse:', OpenPlaceAtClick) opens what
+// the link under the pointer names - 'src/Core/Document.h#L20', from the project root (else the SVG's folder). The
+// pointer over a box (a Graphviz node) highlights it, the edges at it and the boxes at their other ends, dims the rest,
+// and shows the tooltip of the innermost link under it. Detail by zoom: zoomed out until a box's title would be smaller
+// than kReadableTextPixels, the box shows only its name, as large as reads and fits the box; its rows come back zoomed in.
+//
 #ifndef GEDIT_GRAPHVIEW_H
 #define GEDIT_GRAPHVIEW_H
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -32,6 +39,11 @@ namespace gedit {
         // A wheel notch pans this many cells and zooms by this factor (with Alt) - as the image view
         static constexpr float kWheelPanCells = 3.0f;
         static constexpr float kWheelZoomFactor = 1.41421356f;
+        // Logical pixels: a box's name below this shows alone, at this size; a tooltip's text
+        static constexpr float kReadableTextPixels = 10.0f;
+        static constexpr float kTooltipTextPixels = 12.0f;
+        // What is left of what the hover dims
+        static constexpr float kDimAlpha = 0.18f;
 
         // Where the drawing is on the screen: a point of the drawing (document units) to the view's screen pixels
         struct Mapping {
@@ -48,6 +60,21 @@ namespace gedit {
             PixelRect ToScreen(const PixelRect &rect) const {
                 auto topLeft = ToScreen(PixelPoint{rect.x, rect.y});
                 return {topLeft.x, topLeft.y, ToScreenLength(rect.width), ToScreenLength(rect.height)};
+            }
+            // The point of the drawing under a screen point
+            PixelPoint ToDrawing(const PixelPoint &screen) const {
+                auto scale = (placement.scale > 0.0f) ? placement.scale : 1.0f;
+                return {((screen.x - placement.dst.x) / scale + placement.src.x) / density,
+                        ((screen.y - placement.dst.y) / scale + placement.src.y) / density};
+            }
+        };
+
+        // What hovering a box lights up: the box, the edges at it, the boxes at their other ends - group indices
+        struct Highlight {
+            int node = -1;
+            std::vector<bool> isLit;            // by group
+            bool IsActive() const {
+                return node >= 0;
             }
         };
 
@@ -84,6 +111,9 @@ namespace gedit {
         bool IsSubCellDrag() const override {
             return true;
         }
+        bool WantsHover() const override {
+            return true;
+        }
 
         // The drawing of the document's text: parsed again only when the buffer changed; null (and Problem() says why)
         // when there is no text buffer or it isn't SVG
@@ -101,6 +131,19 @@ namespace gedit {
         // phase at b is returned, so a run's dashes carry on round a corner
         static float DashSegment(const PixelPoint &a, const PixelPoint &b, const std::vector<float> &pattern, float phase,
                                  std::vector<std::pair<PixelPoint, PixelPoint>> &out);
+        // 'src/Core/Document.h#L20' -> the path and line 20; no '#L': line 0. False for a web link or nothing
+        static bool ParseLink(const std::string &href, std::string &path, size_t &line);
+        // Graphviz's edge title 'tail->head' ('--' undirected): the two node names; false when it isn't one
+        static bool EdgeEnds(const std::string &title, std::string &tail, std::string &head);
+        // The node 'node' (a group index) and what it is joined to, lit; everything else of a node or an edge dimmed
+        static Highlight HighlightOf(const SvgDocument &drawing, int node);
+        // The node or edge group a shape belongs to (walking out), -1 for the rest (the background, a folder)
+        static int OwnerOf(const SvgDocument &drawing, const SvgDocument::Shape &shape);
+        // A node's title: its first text - Graphviz writes a box's title cell first; -1 when it has none
+        static int TitleOf(const SvgDocument &drawing, int node);
+        // Where a link leads: the path from the project root if the file is there, else from 'base' (the SVG's folder);
+        // empty when neither has it
+        static std::string ResolveLink(const std::string &path, const std::filesystem::path &root, const std::filesystem::path &base);
 
     protected:
         void OnActivate(bool isActivated) override;
@@ -127,10 +170,18 @@ namespace gedit {
         PixelPoint PointerInView(const MouseEvent &mouseEvent);
         static std::string BufferText(TextBuffer &textBuffer);
         void DrawShapes(const DrawContext &dc, const SvgDocument &drawing, const Mapping &mapping);
-        void DrawArea(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping);
-        void DrawRuns(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, bool isClosed);
-        void DrawTextShape(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping);
+        void DrawArea(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, float alpha, float widthFactor);
+        void DrawRuns(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, bool isClosed, float alpha, float widthFactor);
+        void DrawTextShape(const DrawContext &dc, const SvgDocument::Shape &shape, const Mapping &mapping, float alpha);
         void DrawCells(const DrawContext &dc, const std::vector<std::u32string> &lines);
+        void DrawNodeName(const DrawContext &dc, const SvgDocument &drawing, const SvgDocument::Shape &title, int node, const Mapping &mapping, float alpha);
+        void DrawTooltip(const DrawContext &dc, const std::string &text);
+        Mapping CurrentMapping();
+        void OpenLinkAt(const PixelPoint &viewPoint);
+        void UpdateHover(const PixelPoint &viewPoint);
+        void ClearHover();
+        static float HitTolerance(const Mapping &mapping);
+        void Prepare(const SvgDocument &drawing);
 
     private:
         Document::Ref document;
@@ -141,6 +192,16 @@ namespace gedit {
         float zoom = ImageViewport::kZoomFit;
         PixelPoint centre = {};
         PixelPoint dragFrom = {};
+        PixelPoint pressPoint = {};             // the last press, view pixels - what OpenPlaceAtClick opens
+        // The hover: where the pointer is (view pixels), the link under it, what it lights
+        bool isHovering = false;
+        PixelPoint hoverPoint = {};
+        int hoveredLink = -1;
+        Highlight highlight;
+        // Per drawing (Prepare): each shape's node / edge group, each node's title shape
+        const SvgDocument *prepared = nullptr;
+        std::vector<int> shapeOwners;
+        std::vector<int> nodeTitles;            // by group, -1 when not a node or no title
     };
 }
 

@@ -29,6 +29,8 @@ extern "C" {
     DLL_EXPORT int test_svgdocument_errors(ITesting *t);
     DLL_EXPORT int test_svgdocument_realgraph(ITesting *t);
     DLL_EXPORT int test_svgdocument_textroom(ITesting *t);
+    DLL_EXPORT int test_svgdocument_hit(ITesting *t);
+    DLL_EXPORT int test_svgdocument_hitline(ITesting *t);
 }
 
 namespace {
@@ -235,6 +237,13 @@ DLL_EXPORT int test_svgdocument_bounds(ITesting *t) {
     auto &typeBounds = groups[document->FindGroup("a_t_Document")].bounds;
     auto &rowBounds = groups[document->FindGroup("a_r1")].bounds;
     TR_ASSERT(t, rowBounds.y >= typeBounds.y && rowBounds.Bottom() <= typeBounds.Bottom() + 0.01f);
+    // The outline is the cells' rectangles (x 14 .. 226.25), not the estimate of a long text spilling past them
+    auto &node = groups[document->FindGroup("t_Document")];
+    TR_ASSERT(t, node.hasOutline && IsNear(node.outline.x, 14) && IsNear(node.outline.Right(), 226.25));
+    TR_ASSERT(t, node.outline.width <= node.bounds.width + 0.01f);
+    // A group with only text: its outline is its bounds
+    auto &plain = groups[document->FindGroup("node2")];
+    TR_ASSERT(t, !plain.hasOutline && IsNear(plain.outline.width, plain.bounds.width));
     return kTR_Pass;
 }
 
@@ -431,5 +440,38 @@ DLL_EXPORT int test_svgdocument_textroom(ITesting *t) {
     TR_ASSERT(t, IsNear(TextShape(*runs, U"structure diff")->room, 30));
     TR_ASSERT(t, std::isinf(TextShape(*runs, U"fixture/a .. b")->room));
     TR_ASSERT(t, std::isinf(TextShape(*runs, U"alone")->room));
+    return kTR_Pass;
+}
+
+// A point on a row hits the row's link, not the box's; on the box's title the title's; outside every box nothing. The
+// node group around a point is the type's
+DLL_EXPORT int test_svgdocument_hit(ITesting *t) {
+    auto document = Parse(kGraphviz);
+    TR_ASSERT(t, document != nullptr);
+    // The row's cell: x 14 .. 226.25, y 123.75 .. 147 (after the translate)
+    auto row = document->LinkAt({100.0f, 135.0f});
+    TR_ASSERT(t, row >= 0 && document->Links()[row].href == "src/Core/Document.cpp#L42");
+    auto title = document->LinkAt({100.0f, 110.0f});
+    TR_ASSERT(t, title >= 0 && document->Links()[title].title == "type");
+    TR_ASSERT(t, document->LinkAt({5.0f, 5.0f}) == -1);
+    auto node = document->GroupAt({100.0f, 135.0f}, "node");
+    TR_ASSERT(t, node == document->FindGroup("t_Document"));
+    TR_ASSERT(t, document->GroupAt({5.0f, 5.0f}, "node") == -1);
+    // The DOMNode text's node
+    TR_ASSERT(t, document->GroupAt({120.0f, 22.0f}, "node") == document->FindGroup("node2"));
+    return kTR_Pass;
+}
+
+// An edge's link is hit on its line - not anywhere in the rectangle around its curve
+DLL_EXPORT int test_svgdocument_hitline(ITesting *t) {
+    auto document = Parse(Svg(R"svg(<g class="edge"><a xlink:title="curve" xmlns:xlink="http://www.w3.org/1999/xlink">)svg"
+                              R"svg(<path d="M0,0 C0,90 90,90 90,0" stroke="black" fill="none"/></a></g>)svg"));
+    TR_ASSERT(t, document != nullptr && document->Links().size() == 1);
+    // On the curve's lowest point (45, 67.5) and near it
+    TR_ASSERT(t, document->LinkAt({45.0f, 67.5f}) == 0);
+    TR_ASSERT(t, document->LinkAt({45.0f, 66.0f}) == 0);
+    // Inside its bounds, far from the line
+    TR_ASSERT(t, document->LinkAt({45.0f, 30.0f}) == -1);
+    TR_ASSERT(t, document->LinkAt({45.0f, 30.0f}, 40.0f) == 0);
     return kTR_Pass;
 }

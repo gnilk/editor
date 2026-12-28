@@ -578,7 +578,12 @@ SvgDocument::Ref SvgDocument::Parse(const std::string &text, Error &error) {
     // A group's bounds: all it holds, nested ones included. A link's: its outlines and lines, its texts when it has none
     for (auto &shape : document->shapes) {
         for (int group = shape.group; group >= 0; group = document->groups[group].parent) {
-            document->groups[group].bounds = Union(document->groups[group].bounds, shape.bounds);
+            auto &target = document->groups[group];
+            target.bounds = Union(target.bounds, shape.bounds);
+            if (shape.kind != kShape::kText) {
+                target.outline = target.hasOutline ? Union(target.outline, shape.bounds) : shape.bounds;
+                target.hasOutline = true;
+            }
         }
         if (shape.kind != kShape::kText) {
             for (int link = shape.link; link >= 0; link = document->links[link].parent) {
@@ -593,6 +598,11 @@ SvgDocument::Ref SvgDocument::Parse(const std::string &text, Error &error) {
             for (int link = shape.link; (link >= 0) && !document->links[link].hasOutline; link = document->links[link].parent) {
                 document->links[link].bounds = Union(document->links[link].bounds, shape.bounds);
             }
+        }
+    }
+    for (auto &group : document->groups) {
+        if (!group.hasOutline) {
+            group.outline = group.bounds;
         }
     }
     document->MeasureTextRoom();
@@ -654,6 +664,105 @@ int SvgDocument::FindGroup(const std::string &id) const {
         }
     }
     return -1;
+}
+
+namespace {
+    bool Holds(const PixelRect &rect, const PixelPoint &point) {
+        return (point.x >= rect.x) && (point.x <= rect.Right()) && (point.y >= rect.y) && (point.y <= rect.Bottom());
+    }
+}
+
+int SvgDocument::LinkAt(const PixelPoint &point, float tolerance) const {
+    int found = -1;
+    int foundDepth = -1;
+    for (auto &shape : shapes) {
+        if ((shape.link < 0) || !IsOnShape(shape, point, tolerance)) {
+            continue;
+        }
+        // Later shapes are drawn over earlier ones: '>=' keeps the topmost of the same depth
+        auto depth = LinkDepth(shape.link);
+        if (depth >= foundDepth) {
+            found = shape.link;
+            foundDepth = depth;
+        }
+    }
+    return found;
+}
+
+bool SvgDocument::IsOnShape(const Shape &shape, const PixelPoint &point, float tolerance) {
+    PixelRect grown = {shape.bounds.x - tolerance, shape.bounds.y - tolerance, shape.bounds.width + 2.0f * tolerance,
+                       shape.bounds.height + 2.0f * tolerance};
+    if (!Holds(grown, point)) {
+        return false;
+    }
+    if (shape.kind == kShape::kText) {
+        return true;
+    }
+    // Near a line of it (an outline's edges too)
+    bool isClosed = (shape.kind == kShape::kArea);
+    for (auto &run : shape.runs) {
+        auto count = isClosed ? run.size() : (run.empty() ? 0 : run.size() - 1);
+        for (size_t i = 0; (i < count) && (run.size() > 1); i++) {
+            auto &a = run[i];
+            auto &b = run[(i + 1) % run.size()];
+            auto dx = b.x - a.x, dy = b.y - a.y;
+            auto lengthSquared = dx * dx + dy * dy;
+            auto t = (lengthSquared > 0.0f) ? std::clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared, 0.0f, 1.0f) : 0.0f;
+            if (std::hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy)) <= tolerance) {
+                return true;
+            }
+        }
+    }
+    if (!isClosed) {
+        return false;
+    }
+    // Inside an outline (even-odd)
+    for (auto &run : shape.runs) {
+        bool isInside = false;
+        for (size_t i = 0, j = run.size() - 1; i < run.size(); j = i++) {
+            auto &a = run[i];
+            auto &b = run[j];
+            if (((a.y > point.y) != (b.y > point.y)) && (point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x)) {
+                isInside = !isInside;
+            }
+        }
+        if (isInside) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int SvgDocument::GroupAt(const PixelPoint &point, const std::string &className) const {
+    int found = -1;
+    int foundDepth = -1;
+    for (size_t i = 0; i < groups.size(); i++) {
+        if (!groups[i].HasClass(className) || !Holds(groups[i].outline, point)) {
+            continue;
+        }
+        auto depth = GroupDepth((int)i);
+        if (depth > foundDepth) {
+            found = (int)i;
+            foundDepth = depth;
+        }
+    }
+    return found;
+}
+
+int SvgDocument::GroupDepth(int group) const {
+    int depth = 0;
+    for (int g = (group >= 0) ? groups[group].parent : -1; g >= 0; g = groups[g].parent) {
+        depth++;
+    }
+    return depth;
+}
+
+int SvgDocument::LinkDepth(int link) const {
+    int depth = 0;
+    for (int l = (link >= 0) ? links[link].parent : -1; l >= 0; l = links[l].parent) {
+        depth++;
+    }
+    return depth;
 }
 
 bool SvgDocument::Group::HasClass(const std::string &name) const {

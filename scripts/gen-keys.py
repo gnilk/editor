@@ -29,6 +29,7 @@ KEYMAPS = [
     ('openfiles_keymap', 'Open files list (Cmd+E / Ctrl+E)'),
     ('hexview_keymap', 'Hex view'),
     ('imageview_keymap', 'Image view'),
+    ('graphview_keymap', 'Graph view (an SVG drawn - the image view\'s keys too)'),
 ]
 PLATFORMS = [('macos', 'macOS'), ('linux', 'Linux')]
 

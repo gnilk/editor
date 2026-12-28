@@ -77,7 +77,10 @@ namespace gedit {
             std::vector<std::string> classes;
             std::string title;                  // the text of its <title> child
             int parent = -1;
-            PixelRect bounds;
+            PixelRect bounds;                   // all it draws, nested groups included - texts by their estimate
+            // Its outlines' and lines' bounds - a box without the text that spills out of it; 'bounds' without one
+            PixelRect outline;
+            bool hasOutline = false;
             bool HasClass(const std::string &name) const;
         };
 
@@ -122,6 +125,17 @@ namespace gedit {
         }
         // The group with this id, -1 when none
         int FindGroup(const std::string &id) const;
+        // The link of what is drawn at 'point' (document units): inside an outline, within 'tolerance' of a line, over a
+        // text - the innermost link (a row's before the box around it), the topmost shape on a tie; -1 when none. An
+        // edge is hit on its line, not anywhere in the rectangle around its curve.
+        int LinkAt(const PixelPoint &point, float tolerance = 2.0f) const;
+        // Is 'point' on the shape - as LinkAt hits it
+        static bool IsOnShape(const Shape &shape, const PixelPoint &point, float tolerance);
+        // The innermost group with the class 'className' whose outline holds 'point'; -1 when none
+        int GroupAt(const PixelPoint &point, const std::string &className) const;
+        // How many groups / links 'index' is inside - innermost is deepest
+        int GroupDepth(int group) const;
+        int LinkDepth(int link) const;
 
     public:
         // A flattened cubic Bézier from p0 (not included) to p3, segments by length - exposed for the tests

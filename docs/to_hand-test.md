@@ -2,11 +2,11 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-28 - #109: zoom and pan in the session (on `feature/picture-view-session`)
+## 2026-12-28 - #109: zoom and pan in the session (on dev, Mac hand-tested)
 
-- [ ] a project folder: zoom and pan in `graphdiff.svg` and in a PNG, quit (`.q`), start again - both open where they were
+- [x] a project folder: zoom and pan in `graphdiff.svg` and in a PNG, quit (`.q`), start again - both open where they were
       left (also the one that wasn't the active file)
-- [ ] an image never zoomed comes back at fit; `.goatedit/session.yml` has a `picture:` entry only for the zoomed ones
+- [x] an image never zoomed comes back at fit; `.goatedit/session.yml` has a `picture:` entry only for the zoomed ones
 
 ## 2026-12-28 - #72 step 5: live graph (on dev, Mac hand-tested but the agent / many-files and focus items - deferred by the user to a larger project and screen)
 

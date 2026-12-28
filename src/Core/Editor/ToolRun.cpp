@@ -123,21 +123,37 @@ std::string ToolRun::Start(const RunRecipe::Ref &recipe, const std::vector<std::
     if (auto error = recipe->Prepare(words, runsFolder, values); !error.empty()) {
         return "Not run - " + error;
     }
+    std::string message;
+    Launch(recipe, values, recipe->ToolArguments(values), message);
+    return message;
+}
+
+// The tool started with 'arguments' in the project root, writing values["output"]
+bool ToolRun::Launch(const RunRecipe::Ref &recipe, const RunRecipe::Values &values, const std::vector<std::string> &arguments,
+                     std::string &outMessage) {
+    if (running != nullptr) {
+        outMessage = "Not run - '" + running->recipe->Name() + "' still runs (.run stop ends it)";
+        return false;
+    }
+    auto root = Editor::Instance().GetProjectRootPath();
     auto toolFile = ToolCommand::Find(ToolCommand::Folders(RuntimeConfig::Instance().GetAssetLoader()), recipe->ToolName());
     if (toolFile.empty()) {
-        return "Not run - no tool '" + recipe->ToolName() + "' in Tools/ (system) or tools/ (user config)";
+        outMessage = "Not run - no tool '" + recipe->ToolName() + "' in Tools/ (system) or tools/ (user config)";
+        return false;
     }
+    auto runsFolder = fs::path(values.at("output")).parent_path();
     std::error_code ec;
     fs::create_directories(runsFolder, ec);
     if (ec) {
-        return "Not run - can't make " + runsFolder.string() + ": " + ec.message();
+        outMessage = "Not run - can't make " + runsFolder.string() + ": " + ec.message();
+        return false;
     }
 
     auto newRunning = std::make_shared<Running>();
     newRunning->recipe = recipe;
     newRunning->values = values;
-    newRunning->outputFile = values["output"];
-    auto command = ToolCommand::ForFile(toolFile, recipe->ToolArguments(values));
+    newRunning->outputFile = values.at("output");
+    auto command = ToolCommand::ForFile(toolFile, arguments);
     newRunning->process = Process::Create(command.program, command.arguments);
     newRunning->process->SetWorkingDirectory(root);
     // On the process's reader - each stream only appends to its own string, read after the exit
@@ -159,8 +175,63 @@ std::string ToolRun::Start(const RunRecipe::Ref &recipe, const std::vector<std::
     // A failed start calls the exit callback here - posted, so 'running' is cleared after this returns
     newRunning->process->Start();
     auto description = recipe->Describe(values);
+    if (auto node = values.find("node"); (node != values.end()) && recipe->CanFocus()) {
+        description += " around " + node->second;
+    }
     ShowStatus("Running " + description);
-    return "Running " + description + " - opens " + newRunning->outputFile.filename().string() + " when it is done";
+    outMessage = "Running " + description + " - opens " + newRunning->outputFile.filename().string() + " when it is done";
+    return true;
+}
+
+std::string ToolRun::RunKey(const fs::path &output) {
+    std::error_code ec;
+    auto absolute = fs::absolute(output, ec);
+    return (ec ? output : absolute).lexically_normal().string();
+}
+
+bool ToolRun::CanFocus(const fs::path &output) const {
+    auto it = runs.find(RunKey(output));
+    return (it != runs.end()) && it->second.recipe->CanFocus();
+}
+
+std::optional<ToolRun::FocusPlace> ToolRun::FocusOf(const fs::path &output) const {
+    auto it = runs.find(RunKey(output));
+    if (it == runs.end()) {
+        return std::nullopt;
+    }
+    auto node = it->second.values.find("node");
+    if ((node == it->second.values.end()) || node->second.empty()) {
+        return std::nullopt;
+    }
+    FocusPlace place;
+    place.node = node->second;
+    auto steps = it->second.values.find("steps");
+    place.steps = (steps != it->second.values.end()) ? std::max(1, std::atoi(steps->second.c_str())) : 1;
+    return place;
+}
+
+bool ToolRun::Focus(const fs::path &output, const std::string &node, int steps, std::string &outMessage) {
+    auto it = runs.find(RunKey(output));
+    if (it == runs.end()) {
+        outMessage = "Can't focus - this editor didn't run what wrote " + output.filename().string() + " (.run it again)";
+        return false;
+    }
+    auto &ran = it->second;
+    if (!ran.recipe->CanFocus()) {
+        outMessage = "Can't focus - the recipe '" + ran.recipe->Name() + "' has no 'focus'";
+        return false;
+    }
+    auto values = ran.values;
+    values["node"] = node;
+    values["steps"] = std::to_string(std::max(1, steps));
+    auto origin = fs::path(ran.values.at("output"));
+    values["output"] = (origin.parent_path() / RunRecipe::FocusOutputName(origin.filename().string(), node, std::max(1, steps))).string();
+    auto arguments = ran.recipe->ToolArguments(values);
+    auto focusArguments = ran.recipe->FocusArguments(values);
+    arguments.insert(arguments.end(), focusArguments.begin(), focusArguments.end());
+    // Copied: a focus run's record replaces this one's when it is done
+    auto recipe = ran.recipe;
+    return Launch(recipe, values, arguments, outMessage);
 }
 
 std::string ToolRun::Stop() {
@@ -202,6 +273,7 @@ void ToolRun::OnExit(const Running::Ref &done, const Process::Result &result) {
                ".run " + name + " ran, but wrote no " + done->outputFile.string());
         return;
     }
+    runs[RunKey(done->outputFile)] = {done->recipe, done->values};
     OpenOutput(done);
 }
 

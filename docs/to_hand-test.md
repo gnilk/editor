@@ -2,6 +2,17 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-28 - #72 step 4: focus, a step more / less, back (on `feature/graph-view`, not merged)
+
+- [ ] `.run graphdiff fixture/image-view-base`, the pointer on `Document`, Enter: after a couple of seconds
+      `graphdiff.focus-gedit__Document.svg` opens - Document, what holds it above, what it holds below, the change's
+      lines in colour (status line: 'Running ... around gedit::Document')
+- [ ] `]`: two steps around it (`...-2.svg`); `[`: one again; `[` at one step says so
+- [ ] Enter on `BufferBase` in the focus graph: a focus on BufferBase; Backspace, Backspace: back to Document's, then
+      the whole graph - at once (no run), each where you left it
+- [ ] Enter with the pointer on no box: 'point at a box'; open `graphdiff.svg` from the tree after a restart, Enter:
+      'this editor didn't run what wrote it (.run it again)'
+
 ## 2026-12-28 - #72 step 3: open, hover, detail by zoom (on dev, Mac hand-tested)
 
 - [x] `.run graphdiff fixture/image-view-base`, at fit: each box shows only its name, readable; zoom in: the rows come back

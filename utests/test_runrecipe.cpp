@@ -28,6 +28,9 @@ DLL_EXPORT int test_runrecipe_output_safe(ITesting *t);
 DLL_EXPORT int test_runrecipe_loadall(ITesting *t);
 DLL_EXPORT int test_runrecipe_shipped(ITesting *t);
 DLL_EXPORT int test_runrecipe_caret_index(ITesting *t);
+DLL_EXPORT int test_runrecipe_focus(ITesting *t);
+DLL_EXPORT int test_runrecipe_focus_errors(ITesting *t);
+DLL_EXPORT int test_runrecipe_focus_output(ITesting *t);
 }
 
 DLL_EXPORT int test_runrecipe(ITesting *t) {
@@ -272,5 +275,55 @@ DLL_EXPORT int test_runrecipe_caret_index(ITesting *t) {
     TR_ASSERT(t, std::filesystem::path(body["output"]).filename() == "types_app__Item.png");
     // In no type and no word: said
     TR_ASSERT(t, recipe->Prepare({}, "/p/.goatedit/runs", past).find("the caret gives none") != std::string::npos);
+    return kTR_Pass;
+}
+
+// A recipe with 'focus' (#72): the words it adds are filled with {node} and {steps}, each word one argument whatever the
+// node's name holds - a name from a drawing can't become two arguments or a flag of its own
+DLL_EXPORT int test_runrecipe_focus(ITesting *t) {
+    std::string error;
+    auto recipe = RunRecipe::FromText("name: g\nargs: [\"revision?\"]\ntool: graphdiff.py {revision} -o {output}\n"
+                                      "output: g.svg\nfocus: \"--focus={node} --context={steps}\"\n", error);
+    TR_ASSERT(t, recipe != nullptr);
+    TR_ASSERT(t, recipe->CanFocus());
+    RunRecipe::Values values;
+    values["node"] = "a b --evil";
+    values["steps"] = "2";
+    auto arguments = recipe->FocusArguments(values);
+    TR_ASSERT(t, arguments.size() == 2);
+    TR_ASSERT(t, arguments[0] == "--focus=a b --evil");
+    TR_ASSERT(t, arguments[1] == "--context=2");
+    auto plain = RunRecipe::FromText("name: p\ntool: a.py\noutput: a.png\n", error);
+    TR_ASSERT(t, plain != nullptr && !plain->CanFocus());
+    // The shipped graphdiff recipe can focus
+    auto &assetLoader = RuntimeConfig::Instance().GetAssetLoader();
+    auto folders = assetLoader.ResolveExistingDirectories("Runs", AssetLoaderBase::kLocationType::kSystem);
+    std::vector<std::string> errors;
+    auto shipped = RunRecipe::Find(RunRecipe::LoadAll(folders, errors), "graphdiff");
+    TR_ASSERT(t, shipped != nullptr && shipped->CanFocus());
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_runrecipe_focus_errors(ITesting *t) {
+    std::string error;
+    TR_ASSERT(t, RunRecipe::FromText("name: g\ntool: a.py\noutput: g.svg\nfocus: \"--x={typo}\"\n", error) == nullptr);
+    TR_ASSERT(t, error.find("{typo}") != std::string::npos);
+    // With a focus, an arg can't be called what it fills
+    TR_ASSERT(t, RunRecipe::FromText("name: g\nargs: [node]\ntool: a.py {node}\noutput: g.svg\nfocus: \"--f={node}\"\n", error) == nullptr);
+    TR_ASSERT(t, error.find("'node'") != std::string::npos);
+    // Without one it may
+    TR_ASSERT(t, RunRecipe::FromText("name: g\nargs: [node]\ntool: a.py {node}\noutput: g.svg\n", error) != nullptr);
+    return kTR_Pass;
+}
+
+// A focus run's file: the recipe's own name with the node in it - from the recipe's name again when focused again
+DLL_EXPORT int test_runrecipe_focus_output(ITesting *t) {
+    TR_ASSERT(t, RunRecipe::FocusOutputName("graphdiff.svg", "gedit::Document", 1) == "graphdiff.focus-gedit__Document.svg");
+    TR_ASSERT(t, RunRecipe::FocusOutputName("graphdiff.svg", "gedit::Document", 2) == "graphdiff.focus-gedit__Document-2.svg");
+    TR_ASSERT(t, RunRecipe::FocusOutputName("graphdiff.focus-gedit__Document.svg", "gedit::BufferBase", 1) ==
+                 "graphdiff.focus-gedit__BufferBase.svg");
+    // Never a path out of the runs folder
+    auto name = RunRecipe::FocusOutputName("g.svg", "../../etc/passwd", 1);
+    TR_ASSERT(t, name.find('/') == std::string::npos);
     return kTR_Pass;
 }

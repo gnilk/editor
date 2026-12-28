@@ -15,6 +15,10 @@
 // and shows the tooltip of the innermost link under it. Detail by zoom: zoomed out until a box's title would be smaller
 // than kReadableTextPixels, the box shows only its name, as large as reads and fits the box; its rows come back zoomed in.
 //
+// Expanding (step 4): Enter on the box under the pointer has the tool that wrote the graph run again around it
+// (ToolRun::Focus - the recipe's 'focus:', never anything the file says); ] / [ a step more / less around the focus;
+// Backspace opens the graph before - a stack of the files this view came from.
+//
 #ifndef GEDIT_GRAPHVIEW_H
 #define GEDIT_GRAPHVIEW_H
 
@@ -159,6 +163,11 @@ namespace gedit {
         };
 
     private:
+        bool OnGraphAction(kAction action);
+        void FocusOnHovered();
+        void ChangeSteps(int delta);
+        void RunFocus(const std::string &node, int steps);
+        void GoBack();
         bool OnZoomAction(kAction action);
         bool OnPanAction(const EditorAction &kpAction);
         void OnWheel(const MouseEvent &mouseEvent);
@@ -202,6 +211,8 @@ namespace gedit {
         const SvgDocument *prepared = nullptr;
         std::vector<int> shapeOwners;
         std::vector<int> nodeTitles;            // by group, -1 when not a node or no title
+        // The graphs a focus left, the last on top - Backspace opens it again
+        std::vector<std::filesystem::path> backStack;
     };
 }
 

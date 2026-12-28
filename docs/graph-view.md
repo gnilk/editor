@@ -83,7 +83,19 @@ SVG wherever `dot` is installed.
    - **Detail by zoom:** when a box's title would be drawn under `kReadableTextPixels` (10 logical), the box shows its
      name alone, centred, as large as reads and fits - drawn after every shape so the rows' cells don't cover it; its
      rows come back as you zoom in.
-4. **Expand:** focus / context / methods by re-running the tool, and Back.
+4. **Expand** (done 2026-12-28): Enter on the box under the pointer runs the tool that wrote the graph again around it,
+   `]` / `[` a step more / less, Backspace opens the graph before (a stack of the files the view came from).
+   - **Only what this editor ran:** `ToolRun` remembers each run by the file it wrote (recipe and values); a recipe
+     with `focus:` (`graphdiff.yml`: `--focus={node} --context={steps}`) can run again with those words added, the
+     node's name from the drawing as one argument each (`--focus=<name>` - it can't become a flag). An SVG never says
+     what to run - a cloned repository's file can't. So a graph reopened after a restart (or written by hand) can't
+     be focused until it is `.run` again.
+   - **Files:** a focus writes its own file, `graphdiff.focus-<node>[-<steps>].svg`, so Back just opens the file
+     before - instant, no run.
+   - **`graphdiff --focus NAME`:** the type (qualified, or its short name when only one has it) and what is `--context`
+     steps away over inherits / holds at either revision, a moved member, a call - changed or not, nothing folded
+     (methods-only and value types are boxes), its own lines not cut, at most `--max`, the changed first. Unchanged
+     lines and calls are drawn only when they touch the focus; the change's own lines everywhere.
 5. **Live:** an opt-in re-run on save (debounced), keeping the view's position.
 6. **The terminal version:** a text tree, close to typediff's report.
 

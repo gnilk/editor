@@ -17,6 +17,7 @@
 #include "Core/FileKinds.h"
 #include "Core/Graphics/SDL3/SDLFontManager.h"
 #include "Core/KeyMappingCache.h"
+#include "Core/Editor/ToolRun.h"
 
 using namespace gedit;
 namespace fs = std::filesystem;
@@ -41,6 +42,8 @@ extern "C" {
     DLL_EXPORT int test_graphview_titles(ITesting *t);
     DLL_EXPORT int test_graphview_todrawing(ITesting *t);
     DLL_EXPORT int test_graphview_keymap(ITesting *t);
+    DLL_EXPORT int test_graphview_focusonlyours(ITesting *t);
+    DLL_EXPORT int test_graphview_focuskeys(ITesting *t);
 }
 
 namespace {
@@ -389,5 +392,40 @@ DLL_EXPORT int test_graphview_keymap(ITesting *t) {
 #endif
     open = keymap->ActionFromMouse(press);
     TR_ASSERT(t, open.has_value() && (open->action == kAction::kActionOpenPlaceAtClick));
+    return kTR_Pass;
+}
+
+// A graph can be focused only when this editor ran what wrote it - an SVG never says what to run (a cloned repo's file)
+DLL_EXPORT int test_graphview_focusonlyours(ITesting *t) {
+    auto path = fs::absolute(kGraph);
+    auto &toolRun = Editor::Instance().GetToolRun();
+    TR_ASSERT(t, !toolRun.CanFocus(path));
+    TR_ASSERT(t, !toolRun.FocusOf(path).has_value());
+    std::string message;
+    TR_ASSERT(t, !toolRun.Focus(path, "gedit::Document", 1, message));
+    TR_ASSERT(t, message.find("didn't run") != std::string::npos);
+    TR_ASSERT(t, !toolRun.IsRunning());
+    return kTR_Pass;
+}
+
+// The keys: Enter focuses, Backspace goes back, ] / [ a step more / less
+DLL_EXPORT int test_graphview_focuskeys(ITesting *t) {
+    auto keymap = KeyMappingCache::Instance().GetOrLoad("graphview_keymap");
+    TR_ASSERT(t, keymap != nullptr);
+    auto actionOf = [&](Keyboard::kKeyCode code, char32_t key) {
+        KeyPress kp = {};
+        kp.isKeyValid = true;
+        kp.isSpecialKey = (code != Keyboard::kKeyCode_None);
+        kp.specialKey = code;
+        kp.key = key;
+        auto action = keymap->ActionFromKeyPress(kp);
+        return action.has_value() ? action->action : kAction::kActionNone;
+    };
+    TR_ASSERT(t, actionOf(Keyboard::kKeyCode_Return, 0) == kAction::kActionGraphFocus);
+    TR_ASSERT(t, actionOf(Keyboard::kKeyCode_Backspace, 0) == kAction::kActionGraphBack);
+    TR_ASSERT(t, actionOf(Keyboard::kKeyCode_None, U']') == kAction::kActionGraphMoreContext);
+    TR_ASSERT(t, actionOf(Keyboard::kKeyCode_None, U'[') == kAction::kActionGraphLessContext);
+    // The image view's keys are still there
+    TR_ASSERT(t, actionOf(Keyboard::kKeyCode_None, U'e') == kAction::kActionImageZoomIn);
     return kTR_Pass;
 }

@@ -96,6 +96,10 @@ namespace gedit {
         kActionImageZoomOut,            // Q / - / Alt+-  - half the size
         kActionImageZoomFit,            // F / 0 / Alt+0  - fit the view (a small image enlarged too)
         kActionImageZoomActual,         // R / 1          - 1:1, one image pixel a screen pixel
+        kActionGraphFocus,              // Enter (graph)  - the box under the pointer and what is around it, by running the tool again (#72)
+        kActionGraphBack,               // Backspace      - the graph before the last focus
+        kActionGraphMoreContext,        // ]              - a step more around the focus
+        kActionGraphLessContext,        // [              - a step less around the focus
     };
 
     class ActionItem {

@@ -95,7 +95,11 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"ImageZoomIn",             kAction::kActionImageZoomIn},
         {"ImageZoomOut",            kAction::kActionImageZoomOut},
         {"ImageZoomFit",            kAction::kActionImageZoomFit},
-        {"ImageZoomActual",         kAction::kActionImageZoomActual}
+        {"ImageZoomActual",         kAction::kActionImageZoomActual},
+        {"GraphFocus",              kAction::kActionGraphFocus},
+        {"GraphBack",               kAction::kActionGraphBack},
+        {"GraphMoreContext",        kAction::kActionGraphMoreContext},
+        {"GraphLessContext",        kAction::kActionGraphLessContext}
 };
 
 // Toolkit-owned actions (kUIAction, AI-4) - the shared navigation set + view management,

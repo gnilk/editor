@@ -62,6 +62,7 @@ RunRecipe::Ref RunRecipe::FromText(const std::string &text, std::string &outErro
         toolText = node["tool"] ? node["tool"].as<std::string>() : "";
         result->output = node["output"] ? node["output"].as<std::string>() : "";
         result->isStdOut = node["stdout"] ? node["stdout"].as<bool>() : false;
+        result->focusCommand = ToolCommand::SplitOnSpaces(node["focus"] ? node["focus"].as<std::string>() : "");
     } catch (const YAML::Exception &ex) {
         outError = ex.what();
         return nullptr;
@@ -120,6 +121,22 @@ RunRecipe::Ref RunRecipe::FromText(const std::string &text, std::string &outErro
     }
     if (!check("'output'", result->output, true)) {
         return nullptr;
+    }
+    // 'focus' takes {node} and {steps} too - so no arg may be called that
+    for (auto &arg : result->args) {
+        if (!result->focusCommand.empty() && ((arg.name == "node") || (arg.name == "steps"))) {
+            outError = "the arg '" + arg.name + "' - 'focus' fills {node} and {steps} itself";
+            return nullptr;
+        }
+    }
+    for (auto &word : result->focusCommand) {
+        auto unknown = ToolCommand::UnknownPlaceholder(word, [&result](const std::string &placeholderName) {
+            return (placeholderName == "node") || (placeholderName == "steps") || result->IsKnownPlaceholder(placeholderName, false);
+        });
+        if (unknown.has_value()) {
+            outError = "'focus': unknown placeholder {" + unknown.value() + "} - not node, steps, an arg or a value the editor fills";
+            return nullptr;
+        }
     }
     for (auto &[argName, value] : result->defaults) {
         if (!check("the default of '" + argName + "'", value, true)) {
@@ -238,6 +255,29 @@ std::string RunRecipe::Prepare(const std::vector<std::string> &words, const fs::
 
 std::vector<std::string> RunRecipe::ToolArguments(const Values &values) const {
     return ToolCommand::FillArguments(command, values);
+}
+
+// Every word is an argument (FillArguments skips the first - a command's program); each filled word stays one argument
+std::vector<std::string> RunRecipe::FocusArguments(const Values &values) const {
+    std::vector<std::string> arguments;
+    for (auto &word : focusCommand) {
+        auto filled = ToolCommand::Fill(word, values);
+        if (!filled.empty()) {
+            arguments.push_back(filled);
+        }
+    }
+    return arguments;
+}
+
+std::string RunRecipe::FocusOutputName(const std::string &output, const std::string &node, int steps) {
+    auto path = fs::path(output);
+    auto stem = path.stem().string();
+    // A focus run's output focused again: from the recipe's own name, not 'x.focus-a.focus-b'
+    if (auto mark = stem.find(".focus-"); mark != std::string::npos) {
+        stem = stem.substr(0, mark);
+    }
+    auto name = stem + ".focus-" + SafeFileNamePart(node) + ((steps != 1) ? "-" + std::to_string(steps) : "");
+    return name + path.extension().string();
 }
 
 std::string RunRecipe::Describe(const Values &values) const {

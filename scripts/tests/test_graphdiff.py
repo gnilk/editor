@@ -36,7 +36,7 @@ def export(types):
 
 def options(**overrides):
     a = argparse.Namespace(context=0, max=40, rows=8, max_in=6, tests=False, nested=False, methods=True, values=True,
-                           no_calls=False)
+                           no_calls=False, focus=None)
     for key, value in overrides.items():
         setattr(a, key, value)
     return a
@@ -119,6 +119,57 @@ class DotText(unittest.TestCase):
         text = dot_text(BASE, NOW)
         self.assertIn('id="folder:src/Core"; class="folder"', text)
         self.assertIn('id="folder:src/Core/Editor"; class="folder"', text)
+
+
+# The graph view's Enter (#72 step 4): one type and what is around it
+FOCUS_BASE = {"Document": {"members": {"buffer": ("TextBuffer", 12)}},
+              "TextBuffer": {}, "Holder": {"members": {"doc": ("Document", 3), "other": ("Far", 4)}},
+              "Far": {"members": {"farther": ("Farther", 5)}}, "Farther": {}, "Alone": {}}
+FOCUS_NOW = {"Document": {"members": {"buffer": ("TextBuffer", 12), "kind": ("FileKind", 13)}},
+             "TextBuffer": {}, "FileKind": {}, "Holder": {"members": {"doc": ("Document", 3), "other": ("Far", 4)}},
+             "Far": {"members": {"farther": ("Farther", 5)}}, "Farther": {}, "Alone": {}}
+
+
+def focus_picture(base, now, focus, context=1):
+    a = options(focus=focus, context=context)
+    return graphdiff.Picture(structdiff.StructDiff(export(base), export(now)), a)
+
+
+class Focus(unittest.TestCase):
+    # One step: what Document holds (changed or not) and what holds it - not the type further out, not one unrelated
+    def test_one_step_around(self):
+        picture = focus_picture(FOCUS_BASE, FOCUS_NOW, "Document")
+        self.assertEqual(picture.nodes, {"Document", "TextBuffer", "FileKind", "Holder"})
+
+    def test_more_steps_reach_further(self):
+        self.assertIn("Far", focus_picture(FOCUS_BASE, FOCUS_NOW, "Document", 2).nodes)
+        self.assertIn("Farther", focus_picture(FOCUS_BASE, FOCUS_NOW, "Document", 3).nodes)
+        self.assertNotIn("Alone", focus_picture(FOCUS_BASE, FOCUS_NOW, "Document", 3).nodes)
+
+    # Unchanged lines that don't touch the focus aren't drawn - Holder -> Far at two steps
+    def test_only_the_focus_unchanged_lines(self):
+        picture = focus_picture(FOCUS_BASE, FOCUS_NOW, "Document", 2)
+        _, unchanged = picture.edges
+        self.assertIn(("Holder", "Document", "holds"), unchanged)
+        self.assertNotIn(("Holder", "Far", "holds"), unchanged)
+        out = io.StringIO()
+        picture.write_dot(out)
+        self.assertIn("focus: Document", out.getvalue())
+
+    def test_names(self):
+        self.assertEqual(focus_picture({"gedit::A": {}}, {"gedit::A": {}}, "A").focus, "gedit::A")
+        with self.assertRaises(SystemExit) as raised:
+            focus_picture({"x::A": {}, "y::A": {}}, {"x::A": {}, "y::A": {}}, "A")
+        self.assertIn("more than one", str(raised.exception))
+        with self.assertRaises(SystemExit):
+            focus_picture(FOCUS_BASE, FOCUS_NOW, "Nope")
+
+    # The focused type's lines aren't cut at --rows
+    def test_focus_rows_not_cut(self):
+        many = {"T": {"members": {f"m{i}": ("int", 10 + i) for i in range(12)}}}
+        picture = focus_picture({"T": {}}, many, "T")
+        rows = picture.rows(picture.diff.types["T"], "T")
+        self.assertEqual(len(rows), 12)
 
 
 @unittest.skipUnless(shutil.which("dot"), "Graphviz not installed")

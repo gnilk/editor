@@ -114,10 +114,82 @@ bool GraphView::OnAction(const EditorAction &kpAction) {
         OpenLinkAt(pressPoint);
         return true;
     }
+    if (OnGraphAction(kpAction.action)) {
+        return true;
+    }
     if (OnZoomAction(kpAction.action) || OnPanAction(kpAction)) {
         return true;
     }
     return ViewBase::OnAction(kpAction);
+}
+
+bool GraphView::OnGraphAction(kAction action) {
+    switch (action) {
+        case kAction::kActionGraphFocus:
+            FocusOnHovered();
+            return true;
+        case kAction::kActionGraphBack:
+            GoBack();
+            return true;
+        case kAction::kActionGraphMoreContext:
+            ChangeSteps(1);
+            return true;
+        case kAction::kActionGraphLessContext:
+            ChangeSteps(-1);
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The box under the pointer, at the steps of the focus this graph already has (one when it has none)
+void GraphView::FocusOnHovered() {
+    auto current = Drawing();
+    if ((current == nullptr) || !highlight.IsActive() || (highlight.node >= (int)current->Groups().size())) {
+        Editor::Instance().ShowStatusMessage(U"Focus: point at a box, then Enter");
+        return;
+    }
+    auto &node = current->Groups()[highlight.node].title;
+    auto place = (document != nullptr) ? Editor::Instance().GetToolRun().FocusOf(document->GetPath()) : std::nullopt;
+    RunFocus(node, place.has_value() ? place->steps : 1);
+}
+
+void GraphView::ChangeSteps(int delta) {
+    auto place = (document != nullptr) ? Editor::Instance().GetToolRun().FocusOf(document->GetPath()) : std::nullopt;
+    if (!place.has_value()) {
+        Editor::Instance().ShowStatusMessage(U"Not a focus - Enter on a box first");
+        return;
+    }
+    auto steps = std::max(1, place->steps + delta);
+    if (steps == place->steps) {
+        Editor::Instance().ShowStatusMessage(U"One step around it is the least");
+        return;
+    }
+    RunFocus(place->node, steps);
+}
+
+// The tool runs again; this graph goes on the back stack once it has started - its output opens when it is done
+void GraphView::RunFocus(const std::string &node, int steps) {
+    if (document == nullptr) {
+        return;
+    }
+    std::string message;
+    if (Editor::Instance().GetToolRun().Focus(document->GetPath(), node, steps, message)) {
+        backStack.push_back(document->GetPath());
+    }
+    Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32(message));
+}
+
+void GraphView::GoBack() {
+    while (!backStack.empty()) {
+        auto path = backStack.back();
+        backStack.pop_back();
+        std::error_code error;
+        if (std::filesystem::is_regular_file(path, error) && ActionHelper::JumpTo(path.string(), 0, 0)) {
+            return;
+        }
+    }
+    Editor::Instance().ShowStatusMessage(U"Nothing to go back to");
 }
 
 // The image view's keys: in / out a power of two around the view's centre, fit the view, 1:1

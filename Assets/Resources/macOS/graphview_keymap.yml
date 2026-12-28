@@ -5,8 +5,17 @@
 # that open what a box or a row links to: a double-click, or Cmd+click (as a 'file:line' in the terminal). A plain drag
 # pans; the pointer over a box lights what it is joined to and shows the tooltip (GraphView).
 #
+# Expanding (graphs from a '.run' recipe with 'focus:' - .run graphdiff): Enter on the box under the pointer draws it and
+# what is around it (the tool runs again), ] / [ a step more / less around it, Backspace the graph before.
+#
 keymap: {
   inherit: imageview_keymap,
+  actions: {
+    GraphFocus: KeyCode_Return,
+    GraphBack: KeyCode_Backspace,
+    GraphMoreContext: "']'",
+    GraphLessContext: "'['",
+  },
   mouse: {
     OpenPlaceAtClick: ["DoubleClick", "KeyCode_Cmd + Click"],
   }

@@ -10,12 +10,17 @@
 //     tool: typegraph.py --goatedit {goatedit} {type} -o {output}
 //     output: types_{type}.png         # a file name in <root>/.goatedit/runs/
 //     stdout: false                    # true: what the tool prints is written to the output file
+//     focus: "--focus={node} --context={steps}"   # what a view adds to run it again around one node (#72, optional)
 //
 // Placeholders: the args, {file} {line} {symbol} {class} {function} (the active document's caret, empty without one -
 // 'needs' makes one a must; Editor/CaretValues says what each is), {root}, {goatedit} (the running editor) and {output} (the output file's path; not in 'output' itself). An
 // unknown one is an error when the recipe is read. The command is split and filled as a question template's tool is
 // (Core/Tools/ToolCommand). In 'output' each value is made a safe file name part ('gedit::Node' -> 'gedit__Node'), and
 // 'output' can't name a folder - a recipe writes only into the runs folder.
+//
+// Focus (the graph view's Enter, docs/graph-view.md): a recipe with 'focus' can be run again with these words added,
+// {node} the node's name (from the drawing - data, so each filled word stays one argument) and {steps} how far around
+// it; the output is the recipe's own with '.focus-<node>' in it (FocusOutputName).
 //
 // Recipes live in the system 'Runs/' and the user's 'runs/' - never a project's: they run commands. Plain data -
 // running the tool and opening its output is the caller's (ToolRun).
@@ -73,6 +78,13 @@ namespace gedit {
         std::vector<std::string> ToolArguments(const Values &values) const;
         // 'The classes around a type (type TerminalView)'
         std::string Describe(const Values &values) const;
+        // Has a 'focus'; the words it adds, filled ({node}, {steps} among the values)
+        bool CanFocus() const {
+            return !focusCommand.empty();
+        }
+        std::vector<std::string> FocusArguments(const Values &values) const;
+        // 'graphdiff.svg' around 'gedit::Document' one step -> 'graphdiff.focus-gedit__Document.svg'; two: '...-2.svg'
+        static std::string FocusOutputName(const std::string &output, const std::string &node, int steps);
 
     private:
         bool IsKnownPlaceholder(const std::string &placeholderName, bool isInOutput) const;
@@ -84,6 +96,7 @@ namespace gedit {
         Values defaults;
         std::vector<std::string> needs;
         std::vector<std::string> command;
+        std::vector<std::string> focusCommand;
         std::string output;
         bool isStdOut = false;
         std::filesystem::path origin;

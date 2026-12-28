@@ -198,7 +198,12 @@ Files: `Assets/Resources/macOS/imageview_keymap.yml`, `Assets/Resources/Linux/im
 
 ## Graph view (an SVG drawn - the image view's keys too)
 
-No bindings of its own.
+| Action | macOS | Linux / terminal |
+|---|---|---|
+| Graph focus (`GraphFocus`) | `Enter` | `Enter` |
+| Graph back (`GraphBack`) | `Backspace` | `Backspace` |
+| Graph more context (`GraphMoreContext`) | `]` | `]` |
+| Graph less context (`GraphLessContext`) | `[` | `[` |
 
 Mouse:
 

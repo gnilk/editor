@@ -17,6 +17,9 @@
 #   --methods    draw the types that only gained / lost methods; default: a line each above the picture
 #   --values     draw the value types (held by value only, holding no other type - Point, Rect); default: named above
 #   --no-calls   leave out the calls between drawn types no inherits / holds edge joins
+#   --focus NAME one type and its neighbourhood: the types --context steps away (default 1) over inherits / holds at
+#                either revision, a member moved between them, a call between them - changed or not, nothing folded,
+#                the type's own lines not cut; at most --max types, the changed first. The graph view's Enter (#72).
 #
 # How it reads: green = added, red with a dashed border = removed (where it was), amber = changed (its lines say how:
 # + added, - removed, ~ the type changed; members that moved between types say where: up into a base, down into a derived
@@ -75,7 +78,10 @@ def main():
     ap.add_argument("--methods", action="store_true")
     ap.add_argument("--values", action="store_true")
     ap.add_argument("--no-calls", action="store_true")
+    ap.add_argument("--focus", help="one type (qualified or its short name) and its neighbourhood")
     a = ap.parse_args()
+    if a.focus and a.context <= 0:
+        a.context = 1
 
     diff = structdiff.diff_from_arguments(ap, a)
     picture = Picture(diff, a)
@@ -94,9 +100,20 @@ class Picture:
         self.folded_methods = []                        # types whose methods only changed, a line each above it
         self.move_how = {(m.source, m.target): m.how for m in diff.moves}
         self.member_places = None                       # (type, member) -> (file, line), now - member_place
-        self.changes = self.pick_changes()
-        self.nodes = set(self.changes)
-        self.edges = self.pick_edges()
+        self.focus = self.resolve_focus(a.focus) if getattr(a, "focus", None) else None
+        if self.focus:
+            self.nodes = self.neighbourhood(self.focus, a.context)
+            self.changes = sorted(n for n in self.nodes if n in diff.types)
+            # A changed nested type is a line in the drawn type around it, as without a focus
+            for change in diff.types.values():
+                outer = None if a.nested else self.outer_type(change.name)
+                if outer in self.nodes:
+                    self.nested_rows[outer].append(self.nested_row(change))
+            self.edges = self.pick_edges()
+        else:
+            self.changes = self.pick_changes()
+            self.nodes = set(self.changes)
+            self.edges = self.pick_edges()
 
     # The changed types the picture shows, the most telling first, up to --max
     def pick_changes(self):
@@ -127,6 +144,46 @@ class Picture:
         kind = self.diff.model_of(change.name).types[change.name]["symbol"]
         return sign, f"{kind} {change.name.rsplit('::', 1)[-1]}", change.name
 
+    # The type '--focus' names: a qualified name at either revision, else the one type whose short name it is
+    def resolve_focus(self, name):
+        known = set(self.diff.now.types) | set(self.diff.base.types)
+        if name in known:
+            return self.lift(name)
+        matches = sorted({self.lift(t) for t in known if t.rsplit("::", 1)[-1] == name or t.endswith("::" + name)})
+        if len(matches) == 1:
+            return matches[0]
+        if not matches:
+            raise SystemExit(f"graphdiff: --focus '{name}' - no such type")
+        raise SystemExit(f"graphdiff: --focus '{name}' - more than one: {', '.join(matches[:8])}")
+
+    # The focus and what is 'steps' away: inherits / holds at either revision, a member moved, a call - each step's
+    # types joined, the changed ones first when there are more than --max; test and value types only as the focus
+    def neighbourhood(self, focus, steps):
+        links = collections.defaultdict(set)
+        for model in (self.diff.now, self.diff.base):
+            for source, target, _, _ in model.edges:
+                source, target = self.lift(source), self.lift(target)
+                if source != target:
+                    links[source].add(target)
+                    links[target].add(source)
+        for pair in [(m.source, m.target) for m in self.diff.moves] + [(c.source, c.target) for c in self.diff.calls]:
+            source, target = self.lift(pair[0]), self.lift(pair[1])
+            if source != target:
+                links[source].add(target)
+                links[target].add(source)
+        nodes, frontier = {focus}, {focus}
+        for _ in range(steps):
+            reached = {n for name in frontier for n in links[name] if n not in nodes and self.is_context_type(n)}
+            nodes |= reached
+            frontier = reached
+        if len(nodes) > self.a.max:
+            ranked = sorted(nodes - {focus}, key=lambda n: (n not in self.diff.types, n))
+            kept = set(ranked[:self.a.max - 1])
+            for name in ranked[self.a.max - 1:]:
+                self.left_out[f"over --max {self.a.max}"].append(short_name(name))
+            nodes = kept | {focus}
+        return nodes
+
     # Vocabulary: held, and only by value, inheriting nothing and nothing deriving from it, holding no other type - a
     # point, a rect, a small record. typegraph's rule (held by 3+) as well, for the unchanged ones.
     def is_value_type(self, name):
@@ -148,11 +205,13 @@ class Picture:
                 continue
             if source not in self.nodes:
                 continue
-            if not self.is_shown_type(target) or self.is_hidden_value(target):
+            if self.focus and target not in self.nodes:
+                continue
+            if not self.is_shown_type(target) or (self.is_hidden_value(target) and not self.focus):
                 continue
             self.nodes.add(target)
             changed[(source, target, edge.kind)] = edge
-        for _ in range(self.a.context):
+        for _ in range(0 if self.focus else self.a.context):
             self.grow_context()
         unchanged = {}
         for model in (self.diff.now, self.diff.base):
@@ -160,6 +219,9 @@ class Picture:
                 source, target = self.lift(source), self.lift(target)
                 key = (source, target, kind)
                 if (source in self.nodes) and (target in self.nodes) and (source != target) and key not in changed:
+                    # A focus draws the unchanged lines at it only - the change's own lines everywhere
+                    if self.focus and self.focus not in (source, target):
+                        continue
                     if (model is self.diff.now) or (key not in unchanged and source not in self.diff.now.types):
                         unchanged.setdefault(key, own)
         return changed, unchanged
@@ -259,6 +321,8 @@ class Picture:
                 continue
             if frozenset((source, target)) in joined:
                 continue
+            if self.focus and self.focus not in (source, target):
+                continue
             for text in call.calls:
                 counts[(source, target, call.state)][1 if text.endswith(")") and "(via " in text else 0] += 1
                 texts[(source, target, call.state)].append(text)
@@ -346,8 +410,9 @@ class Picture:
                     rows.append(Row("", f"{len(methods)} methods", None, "\n".join(r.text for r in methods)))
             else:
                 rows += members + methods
-        if len(rows) > self.a.rows:
-            kept = self.a.rows - 1
+        limit = max(self.a.rows, 200) if (name == self.focus) else self.a.rows
+        if len(rows) > limit:
+            kept = limit - 1
             hidden = rows[kept:]
             rows = rows[:kept] + [Row("", f"... {len(hidden)} more", None, "\n".join(r.tooltip for r in hidden))]
         return rows
@@ -383,6 +448,9 @@ class Picture:
         counts = collections.Counter(c.state for c in diff.types.values())
         lines = [f'<b>structure diff</b>  {html(diff.title)}',
                  f'{counts["added"]} types added, {counts["removed"]} removed, {counts["changed"]} changed']
+        if self.focus:
+            steps = self.a.context
+            lines.append(f'<b>focus: {html(short_name(self.focus))}</b>, {steps} step{"s" if steps != 1 else ""} around it')
         for why, names in sorted(self.left_out.items()):
             shown = ", ".join(sorted(names)[:10]) + (" ..." if len(names) > 10 else "")
             lines.append(f'<font color="#777777">left out, {html(why)}: {html(shown)}</font>')

@@ -66,6 +66,19 @@ FetchContent_MakeAvailable(json)
 list(APPEND extlibs nlohmann_json::nlohmann_json)
 
 # ---------------------------------------------------------------------------
+# Marshalling (own lib) — pinned SHA; only its XML part (marshalling::xml: the parser, no INI / JSON) - the graph view
+# reads Graphviz SVG with it (hitlist #72, docs/graph-view.md). 2026-12-28: branch fix/xml-for-svg (character references,
+# DOCTYPE, CDATA, the tree no longer leaks; flags private, no test library as a subproject).
+# ---------------------------------------------------------------------------
+FetchContent_Declare(marshalling
+    GIT_REPOSITORY https://github.com/gnilk/Marshalling
+    GIT_TAG        1ef080ada37543fe39b3dbb32034abbfbbe18669
+    GIT_SHALLOW    FALSE
+)
+FetchContent_MakeAvailable(marshalling)
+list(APPEND extlibs marshalling::xml)
+
+# ---------------------------------------------------------------------------
 # dukglue — gnilk fork (carries return-type + GCC-warning fixes over upstream Aloshi/dukglue)
 # Header-only; SOURCE_SUBDIR points to a non-existent path so add_subdirectory is
 # skipped (CMake 3.28+ behaviour — dukglue's CMakeLists.txt uses an old cmake_minimum_required

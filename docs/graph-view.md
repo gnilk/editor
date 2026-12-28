@@ -19,7 +19,9 @@ It starts from the diff (#73): an operator's structural overview of a project wh
    - DOCTYPE handling, and smaller bugs;
    - an XML-only `marshalling::xml` target, with no flags leaking into the consumer.
 4. **Layers:**
-   - the reader (an XML tokenizer, shape model and flattened curves) sits below the editor, with no editor dependencies;
+   - the reader, `SvgDocument` (`src/Core/UI/Graphics/Svg/`, the generic UI toolkit, so the `ui-toolkit-*` architecture
+     rules keep it free of the editor): shapes in document units, transforms applied, curves flattened, groups and links
+     nested; it sits below the editor, with no editor dependencies;
    - the meaning (`GraphBuffer`: which shape is a type, a row, an edge, a link) is the editor's;
    - `GraphView` is modelled on `ImageView` / `ImageViewport` (zoom, pan, fit).
 5. **The tools choose what to draw** (folding, weights, context) for now; the editor only draws and handles input.
@@ -57,7 +59,8 @@ SVG wherever `dot` is installed.
 ## Steps
 
 1. **The document** (done 2026-12-28): `graphdiff` writes the attributes above; tests.
-2. **The view:** the SVG reader (once the Marshalling commit is pinned), the `goatedit-graph` file kind, `GraphBuffer`
+2. **The view:** the SVG reader (done 2026-12-28: `SvgDocument`, Marshalling pinned at `1ef080ad`; `test_svgdocument`,
+   including a whole graphdiff SVG from `Assets/testfiles`), the `goatedit-graph` file kind, `GraphBuffer`
    and `GraphView` drawing, zoom / pan / fit, the font question; `.run graphdiff` switched to `.svg`.
 3. **Interaction:** a click jumps to the link; hover highlights a type's edges and dims the rest, and shows the tooltip;
    detail by zoom (names only when far out, rows when close).

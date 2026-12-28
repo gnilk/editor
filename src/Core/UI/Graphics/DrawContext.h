@@ -137,6 +137,15 @@ namespace gedit {
         }
         // The part 'src' of the image (its pixels) over 'dst' - zoom and pan are a src/dst pair
         virtual void DrawImagePixels(const PixelImage &image, const PixelRect &src, const PixelRect &dst, kPixelScale scaleMode) const {}
+        // Text at a size of its own (the graph view, docs/graph-view.md): the active font's face, its baseline starting at
+        // 'baselineStart', about 'pixelHeight' screen pixels from the line's top to its bottom - the backend draws the
+        // nearest size it keeps, which MeasureSizedTextPixels reports. Steps by the face's own advance, not the grid's.
+        virtual void DrawSizedTextPixels(const PixelPoint &baselineStart, const std::u32string &str, const ColorRGBA &colour,
+                                         float pixelHeight) const {}
+        // What DrawSizedTextPixels covers for 'str' at 'pixelHeight' - the size it really draws; empty when it draws none
+        virtual PixelSize MeasureSizedTextPixels(const std::u32string &str, float pixelHeight) const {
+            return {};
+        }
 
         __inline void SetBGColor(const ColorRGBA &newBackgroundColor) {
             const_cast<DrawContext *>(this)->bgColor = newBackgroundColor;

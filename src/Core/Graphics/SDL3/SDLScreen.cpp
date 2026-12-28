@@ -243,17 +243,25 @@ void SDLScreen::LoadFontFromTheme(float density) {
         return;
     }
 
-    // Glyphs the font lacks (CJK, box drawing, symbols) from the fallback fonts, read when first needed
+    // Glyphs the font lacks (CJK, box drawing, symbols) from the fallback fonts, read when first needed; after them,
+    // whatever font the system would draw it with (docs/system-font-fallback.md); how heavy the text is drawn (hitlist
+    // #54) - 1 is the coverage as rasterised. The same for the face at other sizes (the graph view's zoomed text).
     auto fallbackNames = Config::Instance()["sdl"].GetSequenceOfStr("font_fallback");
-    font->SetFallbackFiles(std::vector<std::filesystem::path>(fallbackNames.begin(), fallbackNames.end()));
-    // ...and after them, whatever font the system would draw it with (docs/system-font-fallback.md)
-    if (Config::Instance()["sdl"].GetBool("system_font_fallback", true)) {
-        font->SetSystemFallback(SystemFonts::FindFaceFor);
-    }
-    // How heavy the text is drawn (hitlist #54) - 1 is the coverage as rasterised
-    font->SetTextGamma((float)Config::Instance()["sdl"].GetValue<double>("text_gamma", 1.2));
+    std::vector<std::filesystem::path> fallbackFiles(fallbackNames.begin(), fallbackNames.end());
+    bool isSystemFallback = Config::Instance()["sdl"].GetBool("system_font_fallback", true);
+    auto textGamma = (float)Config::Instance()["sdl"].GetValue<double>("text_gamma", 1.2);
+    auto setUp = [fallbackFiles, isSystemFallback, textGamma](SDLFont &newFont) {
+        newFont.SetFallbackFiles(fallbackFiles);
+        if (isSystemFallback) {
+            newFont.SetSystemFallback(SystemFonts::FindFaceFor);
+        }
+        newFont.SetTextGamma(textGamma);
+    };
+    setUp(*font);
 
+    auto bytes = fontAsset->GetPtrAs<const uint8_t *>();
     SDLFontManager::Instance().SetActiveFont(std::move(font));
+    SDLFontManager::Instance().SetFontSource(renderer, std::vector<uint8_t>(bytes, bytes + fontAsset->GetSize()), density, setUp);
 }
 
 // Called also from resize.

@@ -9,6 +9,12 @@
 // Text is refused for an image (§2.3): nothing ever runs an image through the text loader, so an edit and a save can't
 // write mangled bytes over it.
 //
+// A graph kind (docs/graph-view.md, hitlist #72) is text drawn as a picture - an SVG: a text buffer, Graph by default,
+// and Text always allowed (it is the file's own XML):
+//
+//   file_kinds:
+//     graph: { extensions: [".svg"], view: graph, allow: [graph, text, hex] }
+//
 #ifndef GEDIT_FILEKINDS_H
 #define GEDIT_FILEKINDS_H
 
@@ -49,6 +55,8 @@ namespace gedit {
         };
 
         static FileKind ImageKind(const ConfigNode &node);
+        static FileKind GraphKind(const ConfigNode &node);
+        void AddKind(const ConfigNode &section, const std::string &name, FileKind (*makeKind)(const ConfigNode &));
 
     private:
         std::vector<Entry> entries;

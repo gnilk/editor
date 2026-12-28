@@ -19,6 +19,7 @@ namespace gedit {
         kText,
         kHex,
         kImage,
+        kGraph,     // an SVG drawn (GraphView, docs/graph-view.md) - its buffer is text, Text edits it
     };
 
     // The names the session file (and the file_kinds table) uses ("text", "hex", "image") - one table, so a new mode is one line
@@ -30,6 +31,7 @@ namespace gedit {
         {DocumentViewMode::kText, "text"},
         {DocumentViewMode::kHex, "hex"},
         {DocumentViewMode::kImage, "image"},
+        {DocumentViewMode::kGraph, "graph"},
     };
 
     inline std::string_view DocumentViewModeToName(DocumentViewMode mode) {

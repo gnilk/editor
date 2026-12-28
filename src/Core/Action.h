@@ -90,7 +90,7 @@ namespace gedit {
         kActionSwitchToProject,
         kActionViewModeText,            // default: Alt+R  - present the active document as text
         kActionViewModeHex,             // default: Alt+H  - present the active document as a hex projection
-        kActionViewModeImage,           // default: Alt+I  - present the active document as the image it is (image-view §4)
+        kActionViewModeImage,           // default: Alt+I  - present the active document as the picture it is: an image's Image, an SVG's Graph (image-view §4, graph-view.md)
         // The image view (imageview_keymap, image-view §4) - panning is the Navigate* actions
         kActionImageZoomIn,             // E / = / Alt+=  - twice the size, around the view's centre
         kActionImageZoomOut,            // Q / - / Alt+-  - half the size

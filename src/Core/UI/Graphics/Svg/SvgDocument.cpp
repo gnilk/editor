@@ -575,16 +575,76 @@ SvgDocument::Ref SvgDocument::Parse(const std::string &text, Error &error) {
     Reader reader(*document);
     reader.ReadChildren(svg, transform, Style(), -1, -1);
 
-    // A group's and a link's bounds: all they hold, nested ones included
+    // A group's bounds: all it holds, nested ones included. A link's: its outlines and lines, its texts when it has none
     for (auto &shape : document->shapes) {
         for (int group = shape.group; group >= 0; group = document->groups[group].parent) {
             document->groups[group].bounds = Union(document->groups[group].bounds, shape.bounds);
         }
-        for (int link = shape.link; link >= 0; link = document->links[link].parent) {
-            document->links[link].bounds = Union(document->links[link].bounds, shape.bounds);
+        if (shape.kind != kShape::kText) {
+            for (int link = shape.link; link >= 0; link = document->links[link].parent) {
+                auto &bounds = document->links[link].bounds;
+                bounds = document->links[link].hasOutline ? Union(bounds, shape.bounds) : shape.bounds;
+                document->links[link].hasOutline = true;
+            }
         }
     }
+    for (auto &shape : document->shapes) {
+        if (shape.kind == kShape::kText) {
+            for (int link = shape.link; (link >= 0) && !document->links[link].hasOutline; link = document->links[link].parent) {
+                document->links[link].bounds = Union(document->links[link].bounds, shape.bounds);
+            }
+        }
+    }
+    document->MeasureTextRoom();
     return document;
+}
+
+// A text's room: to its cell's edge (the innermost link with an outline), and for a text that starts at its point, to
+// the next text that starts on the same baseline - Graphviz writes a line of mixed fonts as one text per run
+void SvgDocument::MeasureTextRoom() {
+    std::vector<size_t> texts;
+    for (size_t i = 0; i < shapes.size(); i++) {
+        if (shapes[i].kind == kShape::kText) {
+            texts.push_back(i);
+        }
+    }
+    for (auto index : texts) {
+        auto &shape = shapes[index];
+        int link = shape.link;
+        while ((link >= 0) && !links[link].hasOutline) {
+            link = links[link].parent;
+        }
+        if (link < 0) {
+            continue;
+        }
+        auto &cell = links[link].bounds;
+        switch (shape.anchor) {
+            case kAnchor::kStart:
+                shape.room = cell.Right() - shape.position.x;
+                break;
+            case kAnchor::kMiddle:
+                shape.room = 2.0f * std::min(shape.position.x - cell.x, cell.Right() - shape.position.x);
+                break;
+            case kAnchor::kEnd:
+                shape.room = shape.position.x - cell.x;
+                break;
+        }
+        shape.room = std::max(shape.room, 0.0f);
+    }
+    // By baseline, then left to right
+    std::sort(texts.begin(), texts.end(), [this](size_t a, size_t b) {
+        auto &first = shapes[a].position;
+        auto &second = shapes[b].position;
+        return (first.y != second.y) ? (first.y < second.y) : (first.x < second.x);
+    });
+    for (size_t i = 0; i + 1 < texts.size(); i++) {
+        auto &shape = shapes[texts[i]];
+        auto &next = shapes[texts[i + 1]];
+        bool isSameLine = std::fabs(next.position.y - shape.position.y) < 0.5f;
+        if (isSameLine && (shape.anchor == kAnchor::kStart) && (next.position.x > shape.position.x)) {
+            shape.room = std::min(shape.room, next.position.x - shape.position.x);
+        }
+    }
 }
 
 int SvgDocument::FindGroup(const std::string &id) const {

@@ -3,7 +3,7 @@
 //
 // EditorViewContainer — the single editing slot in the layout, and the registered *top view* for that
 // slot (focus/keymap/status hub). It holds one view per view mode of the active document - the text
-// EditorView, the read-only HexView, later the ImageView (docs/image-view.md §2.5, hitlist #65) - and swaps
+// EditorView, the read-only HexView, the ImageView, the GraphView (an SVG, docs/graph-view.md) - and swaps
 // between them on a view-mode action or a document switch. Exactly one item is active+visible at a time; the
 // container forwards input, status and focus to that active item, so the rest of the app keeps talking to one
 // stable top view regardless of which representation is showing. A mode with no view (Image on a backend that
@@ -103,7 +103,7 @@ namespace gedit {
                 return true;
             }
             if (kpAction.action == kAction::kActionViewModeImage) {
-                SwitchToViewMode(DocumentViewMode::kImage);
+                SwitchToViewMode(PictureModeOfActiveDocument());
                 return true;
             }
             if (kpAction.action == kAction::kActionCycleActiveBufferNext) {
@@ -178,6 +178,16 @@ namespace gedit {
                 RuntimeConfig::Instance().GetRootView().Initialize();
                 RuntimeConfig::Instance().GetRootView().InvalidateAll();
             }
+        }
+
+        // 'Show it as the picture it is' (Alt+I): an image's Image, an SVG's Graph (docs/graph-view.md)
+        static DocumentViewMode PictureModeOfActiveDocument() {
+            auto document = Editor::Instance().GetActiveDocument();
+            if ((document != nullptr) && !document->AllowsViewMode(DocumentViewMode::kImage) &&
+                document->AllowsViewMode(DocumentViewMode::kGraph)) {
+                return DocumentViewMode::kGraph;
+            }
+            return DocumentViewMode::kImage;
         }
 
         static std::u32string RefusedModeMessage(DocumentViewMode mode) {

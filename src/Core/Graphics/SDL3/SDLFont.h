@@ -25,7 +25,7 @@ namespace gedit::SDL3 {
     public:
         using Ptr = std::unique_ptr<SDLFont>;
 
-        SDLFont(SDL_Renderer *renderer, GlyphFont::Ref glyphFont, float density);
+        SDLFont(SDL_Renderer *renderer, GlyphFont::Ref glyphFont, float density, float pixelHeight = 0.0f);
         virtual ~SDLFont() = default;
 
         // A font from its file's bytes at a logical pixel height, rasterised at 'density' screen pixels per logical
@@ -41,6 +41,14 @@ namespace gedit::SDL3 {
 
         // The font's own advance - what the grid is laid out from
         float MeasureText(const char *text) const;
+        // What a character steps by, in logical pixels: the grid's cell when one is set, else the face's own advance
+        float Advance() const {
+            return (cellWidth > 0.0f) ? cellWidth : glyphFont->CellAdvance() / density;
+        }
+        // The size it was made at, in logical pixels
+        float PixelHeight() const {
+            return pixelHeight;
+        }
 
         // The grid's cell in logical pixels: each character steps by it, so text lands on the same columns as the caret
         // and anything else placed by column (open-bugs #39). 0 = the font's own advance.
@@ -88,6 +96,7 @@ namespace gedit::SDL3 {
         SDL_Renderer *renderer = nullptr;
         GlyphFont::Ref glyphFont;
         float density = 1.0f;
+        float pixelHeight = 0.0f;
         float cellWidth = 0.0f;
         std::vector<TexturePtr> textures;           // by page, made the first time the page is drawn from
         std::array<uint8_t, 256> coverageCurve = GlyphFont::CoverageCurve(1.0f);

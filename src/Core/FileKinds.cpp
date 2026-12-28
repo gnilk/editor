@@ -22,23 +22,29 @@ bool FileKind::Allows(DocumentViewMode mode) const {
 
 FileKinds FileKinds::FromConfig(const ConfigNode &section) {
     FileKinds kinds;
-    // One kind with a buffer of its own today; a new one is a name here and its buffer
-    if (section.HasKey("image")) {
-        auto node = section.GetNode("image");
-        Entry entry;
-        for (auto &extension : node.GetSequenceOfStr("extensions")) {
-            if (extension.empty()) {
-                continue;
-            }
-            auto lower = ToLower(extension);
-            entry.extensions.push_back((lower.front() == '.') ? lower : ("." + lower));
-        }
-        if (!entry.extensions.empty()) {
-            entry.kind = ImageKind(node);
-            kinds.entries.push_back(entry);
-        }
-    }
+    // The kinds this build knows; a new one is a name here and how its FileKind is made
+    kinds.AddKind(section, "image", &FileKinds::ImageKind);
+    kinds.AddKind(section, "graph", &FileKinds::GraphKind);
     return kinds;
+}
+
+void FileKinds::AddKind(const ConfigNode &section, const std::string &name, FileKind (*makeKind)(const ConfigNode &)) {
+    if (!section.HasKey(name)) {
+        return;
+    }
+    auto node = section.GetNode(name);
+    Entry entry;
+    for (auto &extension : node.GetSequenceOfStr("extensions")) {
+        if (extension.empty()) {
+            continue;
+        }
+        auto lower = ToLower(extension);
+        entry.extensions.push_back((lower.front() == '.') ? lower : ("." + lower));
+    }
+    if (!entry.extensions.empty()) {
+        entry.kind = makeKind(node);
+        entries.push_back(entry);
+    }
 }
 
 FileKinds FileKinds::FromEditorConfig() {
@@ -61,6 +67,30 @@ FileKind FileKinds::ImageKind(const ConfigNode &node) {
     for (auto &name : allow) {
         auto mode = DocumentViewModeFromName(name);
         if ((mode != DocumentViewMode::kText) && !kind.Allows(mode)) {
+            kind.allowedModes.push_back(mode);
+        }
+    }
+    return kind;
+}
+
+// A text buffer drawn as a picture: Graph by default, Text always allowed (the XML is the file), Hex unless 'allow' leaves
+// it out
+FileKind FileKinds::GraphKind(const ConfigNode &node) {
+    FileKind kind;
+    kind.bufferKind = BufferBase::kBufferKind::kText;
+    kind.defaultMode = DocumentViewModeFromName(node.GetStr("view", "graph"));
+    if (kind.defaultMode == DocumentViewMode::kImage) {
+        kind.defaultMode = DocumentViewMode::kGraph;
+    }
+    kind.allowedModes = {kind.defaultMode};
+    auto allow = node.GetSequenceOfStr("allow");
+    if (allow.empty()) {
+        allow = {"graph", "text", "hex"};
+    }
+    allow.push_back("text");
+    for (auto &name : allow) {
+        auto mode = DocumentViewModeFromName(name);
+        if ((mode != DocumentViewMode::kImage) && !kind.Allows(mode)) {
             kind.allowedModes.push_back(mode);
         }
     }

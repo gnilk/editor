@@ -16,6 +16,7 @@
 #ifndef GEDIT_SVGDOCUMENT_H
 #define GEDIT_SVGDOCUMENT_H
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +66,10 @@ namespace gedit {
             int group = -1;                     // innermost group (index into Groups), -1: none
             int link = -1;                      // innermost link (index into Links), -1: none
             PixelRect bounds;                   // a text's is an estimate (no font here): fontSize tall, 0.6 em per char
+            // kText: how wide it may be drawn before it meets the edge of the box it is in (its link's outline - a table
+            // cell) or the next text on its baseline; INFINITY when nothing limits it. A text drawn in another face than
+            // the one the layout measured shrinks to this.
+            float room = INFINITY;
         };
 
         struct Group {
@@ -81,7 +86,10 @@ namespace gedit {
             std::string title;                  // xlink:title - a tooltip
             int group = -1;                     // the group it is in
             int parent = -1;                    // the link around it
+            // What it draws: its outlines' and lines' bounds (a table cell's rectangle), its texts' only when it has no
+            // other shape - a text's bounds are an estimate
             PixelRect bounds;
+            bool hasOutline = false;            // 'bounds' are outlines / lines
         };
 
         struct Error {
@@ -125,6 +133,8 @@ namespace gedit {
     private:
         class Reader;
         friend class Reader;
+
+        void MeasureTextRoom();
 
     private:
         PixelSize size;

@@ -2167,6 +2167,41 @@ def image_view(n):
     n(digest() == before, 'pic.png is byte for byte what it was (.s and the quit wrote nothing)')
 
 
+@check('#72 Graph view: an .svg opens drawn (here the ANSI summary), Alt+R its text, Alt+I drawn again, Hex, never written')
+def graph_view(n):
+    import hashlib
+    import shutil
+    sb, work = sandbox('graph_view')
+    fixture = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Assets', 'testfiles', 'graphdiff_imageview.svg')
+    picture = os.path.join(work, 'diff.svg')
+    shutil.copyfile(fixture, picture)
+    digest = lambda: hashlib.sha256(open(picture, 'rb').read()).hexdigest()
+    before = digest()
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'diff.svg'), 'tree: diff.svg')
+        g.send(ENTER, 0.6)
+        g.send(alt('e'), 0.5)
+        n(g.wait_for(lambda g: has(g, 'graph \u00b7 19 types') and g.view() == 'GRF', 3),
+          f'opens in the graph view: "graph \u00b7 19 types" ({g.view()})')
+        n('graph \u00b7 19 types' in g.status_line(), f'the status line says what it is ({g.status_line().strip()[:60]})')
+        g.send(alt('r'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'EDT' and has(g, '<svg'), 3), f'Alt+R: its text, the XML ({g.view()})')
+        g.send(alt('i'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'GRF', 3), f'Alt+I: drawn again ({g.view()})')
+        g.send(alt('h'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'HEX' and has(g, '3C 3F 78 6D 6C'), 3), f"Alt+H: hex, the file's bytes (<?xml) ({g.view()})")
+        g.send(alt('i'), 0.8)
+        n(g.wait_for(lambda g: g.view() == 'GRF', 3), f'Alt+I: drawn ({g.view()})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+    n(digest() == before, 'diff.svg is byte for byte what it was (nothing wrote it)')
+
+
 @check('#75 .run: a recipe runs its tool, the picture / report it writes opens; run again reloads it; list, failures')
 def run_tool(n):
     sb, work = sandbox('run_tool')

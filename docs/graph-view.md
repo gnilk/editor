@@ -59,9 +59,16 @@ SVG wherever `dot` is installed.
 ## Steps
 
 1. **The document** (done 2026-12-28): `graphdiff` writes the attributes above; tests.
-2. **The view:** the SVG reader (done 2026-12-28: `SvgDocument`, Marshalling pinned at `1ef080ad`; `test_svgdocument`,
-   including a whole graphdiff SVG from `Assets/testfiles`), the `goatedit-graph` file kind, `GraphBuffer`
-   and `GraphView` drawing, zoom / pan / fit, the font question; `.run graphdiff` switched to `.svg`.
+2. **The view** (done 2026-12-28): the SVG reader (`SvgDocument`, Marshalling pinned at `1ef080ad`; `test_svgdocument`,
+   including a whole graphdiff SVG from `Assets/testfiles`). No `GraphBuffer`: an SVG's buffer is a plain `TextBuffer`
+   (the `graph` file kind, `.svg`: Graph by default, Text and Hex allowed - Text is the file's XML, and an edit there
+   shows when drawn again); `GraphView` parses it when the buffer's revision changes. Alt+I is "the picture it is":
+   Image for an image, Graph for an SVG. Zoom / pan / fit as the image view (its keymap, `ImageViewport`; 100 % = a
+   point per logical pixel). Fonts: `DrawContext::DrawSizedTextPixels` - the SDL3 backend keeps the active face at a
+   ladder of sizes (whole pixels to 16, about an eighth apart above), made when first asked; a text shrinks to its
+   room (`Shape::room` - its cell's edge, or the next run on its line), because the editor's face is wider than the
+   Helvetica Graphviz measured; under 5 screen pixels it isn't drawn. `.run graphdiff` writes `graphdiff.svg`.
+   Checks: `test_graphview`, `checks.py graph_view` (the ANSI summary, the mode switches).
 3. **Interaction:** a click jumps to the link; hover highlights a type's edges and dims the rest, and shows the tooltip;
    detail by zoom (names only when far out, rows when close).
 4. **Expand:** focus / context / methods by re-running the tool, and Back.

@@ -28,6 +28,7 @@ extern "C" {
     DLL_EXPORT int test_svgdocument_unsupported(ITesting *t);
     DLL_EXPORT int test_svgdocument_errors(ITesting *t);
     DLL_EXPORT int test_svgdocument_realgraph(ITesting *t);
+    DLL_EXPORT int test_svgdocument_textroom(ITesting *t);
 }
 
 namespace {
@@ -406,5 +407,29 @@ DLL_EXPORT int test_svgdocument_realgraph(ITesting *t) {
     TR_ASSERT(t, rows == CountOf(text, "<g id=\"a_row:"));
     TR_ASSERT(t, document->FindGroup("graphdiff") >= 0);
     TR_ASSERT(t, document->Groups()[document->FindGroup("graphdiff")].HasClass("goatedit-graph"));
+    return kTR_Pass;
+}
+
+// A text's room: to its cell's edge (the link's outline, not the text's own estimate), to the next run on its baseline;
+// none for a text nothing bounds
+DLL_EXPORT int test_svgdocument_textroom(ITesting *t) {
+    auto document = Parse(kGraphviz);
+    TR_ASSERT(t, document != nullptr);
+    auto row = TextShape(*document, U"+ std::vector<int> Load()");
+    TR_ASSERT(t, row != nullptr);
+    // The cell is x 14 .. 226.25 (after the translate); the text starts at 17
+    TR_ASSERT(t, IsNear(row->room, 209.25));
+    auto &cell = document->Links()[row->link];
+    TR_ASSERT(t, cell.hasOutline && IsNear(cell.bounds.x, 14) && IsNear(cell.bounds.Right(), 226.25));
+    // A middle-anchored text with no box: no limit
+    auto label = TextShape(*document, U"holds");
+    TR_ASSERT(t, label != nullptr && std::isinf(label->room));
+
+    auto runs = Parse(Svg(R"svg(<text x="10" y="20">structure diff</text><text x="40" y="20">fixture/a .. b</text>)svg"
+                          R"svg(<text x="10" y="40">alone</text>)svg"));
+    TR_ASSERT(t, runs != nullptr);
+    TR_ASSERT(t, IsNear(TextShape(*runs, U"structure diff")->room, 30));
+    TR_ASSERT(t, std::isinf(TextShape(*runs, U"fixture/a .. b")->room));
+    TR_ASSERT(t, std::isinf(TextShape(*runs, U"alone")->room));
     return kTR_Pass;
 }

@@ -389,6 +389,36 @@ PixelSize SDLDrawContext::MeasureTextPixels(const std::u32string &str) const {
     return {SDLTranslate::ColToXPos((int)str.length()) * density, SDLTranslate::RowToYPos(1) * density};
 }
 
+// The active font's face at the size the manager keeps nearest 'pixelHeight' (screen pixels -> logical)
+void SDLDrawContext::DrawSizedTextPixels(const PixelPoint &baselineStart, const std::u32string &str, const ColorRGBA &colour,
+                                         float pixelHeight) const {
+    if ((renderer == nullptr) || str.empty()) {
+        return;
+    }
+    auto density = SDLTranslate::PixelDensity();
+    auto font = SDLFontManager::Instance().FontAtSize(pixelHeight / density);
+    if (font == nullptr) {
+        return;
+    }
+    SDL_SetRenderTarget(renderer, renderTarget);
+    ClipToContext clip(*this);
+    SDLColor(colour).Use(renderer);
+    auto pen = PixelsToLogical(baselineStart);
+    font->RenderText(pen.x, pen.y, str);
+}
+
+PixelSize SDLDrawContext::MeasureSizedTextPixels(const std::u32string &str, float pixelHeight) const {
+    if (renderer == nullptr) {
+        return {};
+    }
+    auto density = SDLTranslate::PixelDensity();
+    auto font = SDLFontManager::Instance().FontAtSize(pixelHeight / density);
+    if (font == nullptr) {
+        return {};
+    }
+    return {font->Advance() * (float)str.length() * density, font->PixelHeight() * density};
+}
+
 // The image's texture from the screen's cache - uploaded only when it is new or changed
 void SDLDrawContext::DrawImagePixels(const PixelImage &image, const PixelRect &src, const PixelRect &dst, kPixelScale scaleMode) const {
     if ((renderer == nullptr) || (textureCache == nullptr) || image.IsEmpty() || src.IsEmpty() || dst.IsEmpty()) {

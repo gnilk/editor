@@ -51,6 +51,9 @@ namespace gedit::SDL3 {
         void DrawTextPixels(const PixelPoint &topLeft, const std::u32string &str, const ColorRGBA &colour) const override;
         PixelSize MeasureTextPixels(const std::u32string &str) const override;
         void DrawImagePixels(const PixelImage &image, const PixelRect &src, const PixelRect &dst, kPixelScale scaleMode) const override;
+        void DrawSizedTextPixels(const PixelPoint &baselineStart, const std::u32string &str, const ColorRGBA &colour,
+                                 float pixelHeight) const override;
+        PixelSize MeasureSizedTextPixels(const std::u32string &str, float pixelHeight) const override;
     protected:
         void SetRenderColor() const;
         void SetRenderColor(kTextAttributes attrib) const;

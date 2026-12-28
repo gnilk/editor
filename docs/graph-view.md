@@ -96,7 +96,22 @@ SVG wherever `dot` is installed.
      steps away over inherits / holds at either revision, a moved member, a call - changed or not, nothing folded
      (methods-only and value types are boxes), its own lines not cut, at most `--max`, the changed first. Unchanged
      lines and calls are drawn only when they touch the focus; the change's own lines everywhere.
-5. **Live:** an opt-in re-run on save (debounced), keeping the view's position.
-6. **The terminal version:** a text tree, close to typediff's report.
+5. **Live** (done 2026-12-28): `l` in a graph keeps it up to date - `ToolRun`'s live outputs.
+   - **What counts:** the folder monitor's changed folders (a save, an agent writing files - not only the editor's
+     saves), through the one dirty-folders handler the editor has (`Editor::WireCodeIndex`, which also feeds the code
+     index - and does when the index is off). Not under `.goatedit/` (the runs' own output) or `.git/` (what the tools'
+     git commands touch) - either would run it forever (`ToolRun::IsLiveTrigger`).
+   - **When:** `kLiveDelayMs` (800 ms) quiet after the last change; a change during a run gives one more run after it;
+     more than one live graph run one after another.
+   - **How:** the run that wrote the graph again with the same words (`Ran::arguments` - a focus graph keeps its focus);
+     the open file reloads where it is (zoom and pan kept) and is never made the active file - the file the operator is
+     in stays in front. Live ends when the graph is closed.
+   - **Needs a watched folder:** a launch with a file (`goatedit a.txt`) opens no project folder and watches none - `l`
+     says so instead of waiting for nothing.
+   - Checks: `checks.py graph_live` (a file written from outside runs it, reloaded in place, no loop, off, not the
+     active file, a file launch), `test_graphview livetrigger / liveonlyours`.
+6. **The terminal version** - deferred (2026-12-28, the user: the ANSI backend isn't a priority). Meanwhile the graph
+   view there says what the drawing is (`graph · N types`), Alt+R shows the XML, and `.run structure` is the diff as
+   text. When it comes: a text tree close to typediff's report.
 
 Also: `typegraph.py` and `flowgraph.py` get the same attributes so they open in the view too (folders already have them).

@@ -2,6 +2,7 @@
 // See ToolRun.h
 //
 
+#include <algorithm>
 #include <set>
 #include <sstream>
 
@@ -130,7 +131,7 @@ std::string ToolRun::Start(const RunRecipe::Ref &recipe, const std::vector<std::
 
 // The tool started with 'arguments' in the project root, writing values["output"]
 bool ToolRun::Launch(const RunRecipe::Ref &recipe, const RunRecipe::Values &values, const std::vector<std::string> &arguments,
-                     std::string &outMessage) {
+                     std::string &outMessage, bool isLive) {
     if (running != nullptr) {
         outMessage = "Not run - '" + running->recipe->Name() + "' still runs (.run stop ends it)";
         return false;
@@ -153,6 +154,8 @@ bool ToolRun::Launch(const RunRecipe::Ref &recipe, const RunRecipe::Values &valu
     newRunning->recipe = recipe;
     newRunning->values = values;
     newRunning->outputFile = values.at("output");
+    newRunning->arguments = arguments;
+    newRunning->isLive = isLive;
     auto command = ToolCommand::ForFile(toolFile, arguments);
     newRunning->process = Process::Create(command.program, command.arguments);
     newRunning->process->SetWorkingDirectory(root);
@@ -273,8 +276,113 @@ void ToolRun::OnExit(const Running::Ref &done, const Process::Result &result) {
                ".run " + name + " ran, but wrote no " + done->outputFile.string());
         return;
     }
-    runs[RunKey(done->outputFile)] = {done->recipe, done->values};
-    OpenOutput(done);
+    runs[RunKey(done->outputFile)] = {done->recipe, done->values, done->arguments};
+    if (done->isLive) {
+        // Reloaded where it is; the file the user is in stays the active one
+        if (auto workspace = Editor::Instance().GetWorkspace(); workspace != nullptr) {
+            workspace->CheckOpenDocumentsOnDisk({done->outputFile.parent_path()}, false);
+        }
+        ShowStatus(name + " - " + done->outputFile.filename().string() + " updated (live)");
+    } else {
+        OpenOutput(done);
+    }
+    if (isLivePending) {
+        isLivePending = false;
+        RunLive();
+    }
+}
+
+bool ToolRun::SetLive(const fs::path &output, bool isLive) {
+    auto key = RunKey(output);
+    if (!isLive) {
+        liveOutputs.erase(key);
+        return true;
+    }
+    if (runs.count(key) == 0) {
+        return false;
+    }
+    liveOutputs.insert(key);
+    return true;
+}
+
+bool ToolRun::IsLive(const fs::path &output) const {
+    return liveOutputs.count(RunKey(output)) > 0;
+}
+
+bool ToolRun::IsLiveTrigger(const fs::path &folder, const fs::path &root) {
+    auto relative = folder.lexically_normal().lexically_relative(root.lexically_normal());
+    if (relative.empty() || (relative.begin()->string() == "..")) {
+        // Outside the project: not ours to follow; the root itself: a file in it changed
+        return relative.empty() || (relative == ".");
+    }
+    auto first = relative.begin()->string();
+    return (first != ".goatedit") && (first != ".git");
+}
+
+// Quiet kLiveDelayMs after the last change, then RunLive on the UI thread
+void ToolRun::OnFoldersChanged(const std::set<fs::path> &folders, const fs::path &root) {
+    if (liveOutputs.empty()) {
+        return;
+    }
+    if (std::none_of(folders.begin(), folders.end(), [&root](const fs::path &folder) { return IsLiveTrigger(folder, root); })) {
+        return;
+    }
+    if (!RuntimeConfig::Instance().HasRootView()) {
+        return;
+    }
+    Timer::DurationMS delay(kLiveDelayMs);
+    if (liveTimer != nullptr) {
+        liveTimer->Restart(delay);
+        return;
+    }
+    liveTimer = Timer::Create(delay, []() {
+        if (!RuntimeConfig::Instance().HasRootView()) {
+            return;
+        }
+        RuntimeConfig::Instance().GetRootView().PostMessage([]() {
+            Editor::Instance().GetToolRun().RunLive();
+        });
+    });
+}
+
+// The live outputs still open, one run at a time - the next when this one is done (OnExit, isLivePending)
+void ToolRun::RunLive() {
+    if (running != nullptr) {
+        isLivePending = true;
+        return;
+    }
+    for (auto it = liveOutputs.begin(); it != liveOutputs.end();) {
+        if (!IsOpen(*it) || (runs.count(*it) == 0)) {
+            it = liveOutputs.erase(it);
+            continue;
+        }
+        ++it;
+    }
+    if (liveOutputs.empty()) {
+        return;
+    }
+    // More than one live output: the first now, the others after it
+    auto key = *liveOutputs.begin();
+    if (liveOutputs.size() > 1) {
+        isLivePending = true;
+        liveOutputs.erase(key);
+        liveOutputs.insert(key);
+    }
+    auto &ran = runs.at(key);
+    std::string message;
+    Launch(ran.recipe, ran.values, ran.arguments, message, true);
+}
+
+bool ToolRun::IsOpen(const fs::path &output) {
+    auto workspace = Editor::Instance().GetWorkspace();
+    if (workspace == nullptr) {
+        return false;
+    }
+    auto key = RunKey(output);
+    auto &documents = workspace->GetOpenDocuments();
+    return std::any_of(documents.begin(), documents.end(), [&key](const Document::Ref &document) {
+        return (document != nullptr) && (RunKey(document->GetPath()) == key);
+    });
 }
 
 void ToolRun::OpenOutput(const Running::Ref &done) {

@@ -204,6 +204,7 @@ Files: `Assets/Resources/macOS/imageview_keymap.yml`, `Assets/Resources/Linux/im
 | Graph back (`GraphBack`) | `Backspace` | `Backspace` |
 | Graph more context (`GraphMoreContext`) | `]` | `]` |
 | Graph less context (`GraphLessContext`) | `[` | `[` |
+| Graph live (`GraphLive`) | `l` | `l` |
 
 Mouse:
 

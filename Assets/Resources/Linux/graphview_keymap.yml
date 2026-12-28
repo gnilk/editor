@@ -6,7 +6,8 @@
 # pans; the pointer over a box lights what it is joined to and shows the tooltip (GraphView).
 #
 # Expanding (graphs from a '.run' recipe with 'focus:' - .run graphdiff): Enter on the box under the pointer draws it and
-# what is around it (the tool runs again), ] / [ a step more / less around it, Backspace the graph before.
+# what is around it (the tool runs again), ] / [ a step more / less around it, Backspace the graph before. L keeps the
+# graph live: its run again when the code changes (a save, an agent writing files), reloaded where it is.
 #
 keymap: {
   inherit: imageview_keymap,
@@ -15,6 +16,7 @@ keymap: {
     GraphBack: KeyCode_Backspace,
     GraphMoreContext: "']'",
     GraphLessContext: "'['",
+    GraphLive: "'l'",
   },
   mouse: {
     OpenPlaceAtClick: ["DoubleClick", "KeyCode_Ctrl + Click"],

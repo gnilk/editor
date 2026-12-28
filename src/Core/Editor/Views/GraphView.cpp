@@ -137,6 +137,9 @@ bool GraphView::OnGraphAction(kAction action) {
         case kAction::kActionGraphLessContext:
             ChangeSteps(-1);
             return true;
+        case kAction::kActionGraphLive:
+            ToggleLive();
+            return true;
         default:
             return false;
     }
@@ -178,6 +181,33 @@ void GraphView::RunFocus(const std::string &node, int steps) {
         backStack.push_back(document->GetPath());
     }
     Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32(message));
+}
+
+void GraphView::ToggleLive() {
+    if (document == nullptr) {
+        return;
+    }
+    auto &toolRun = Editor::Instance().GetToolRun();
+    auto &path = document->GetPath();
+    // Changes come from the folder monitor - a launch with a file, not a folder, watches none
+    auto workspace = Editor::Instance().GetWorkspace();
+    bool isWatching = false;
+    if (workspace != nullptr) {
+        for (auto &root : workspace->GetProjectRoots()) {
+            isWatching = isWatching || root->HasFolderMonitor();
+        }
+    }
+    if (toolRun.IsLive(path)) {
+        toolRun.SetLive(path, false);
+        Editor::Instance().ShowStatusMessage(U"Live off");
+    } else if (!isWatching) {
+        Editor::Instance().ShowStatusMessage(U"Can't follow - no folder is watched (open the project folder: goatedit <folder>)");
+    } else if (toolRun.SetLive(path, true)) {
+        Editor::Instance().ShowStatusMessage(U"Live: the graph runs again when the code changes (L stops it)");
+    } else {
+        Editor::Instance().ShowStatusMessage(U"Can't follow - this editor didn't run what wrote it (.run it again)");
+    }
+    InvalidateView();
 }
 
 void GraphView::GoBack() {
@@ -887,6 +917,9 @@ std::pair<std::u32string, std::u32string> GraphView::GetStatusBarInfo() {
         char buf[32];
         snprintf(buf, sizeof(buf), "%d%%%s", (int)std::lround(scale * 100.0f), ImageViewport::IsFit(zoom) ? " (fit)" : "");
         statusRight = UnicodeHelper::utf8to32(buf);
+    }
+    if ((document != nullptr) && Editor::Instance().GetToolRun().IsLive(document->GetPath())) {
+        statusRight = U"live \u00b7 " + statusRight;
     }
     return {statusCenter, statusRight};
 }

@@ -44,6 +44,8 @@ extern "C" {
     DLL_EXPORT int test_graphview_keymap(ITesting *t);
     DLL_EXPORT int test_graphview_focusonlyours(ITesting *t);
     DLL_EXPORT int test_graphview_focuskeys(ITesting *t);
+    DLL_EXPORT int test_graphview_livetrigger(ITesting *t);
+    DLL_EXPORT int test_graphview_liveonlyours(ITesting *t);
 }
 
 namespace {
@@ -425,7 +427,35 @@ DLL_EXPORT int test_graphview_focuskeys(ITesting *t) {
     TR_ASSERT(t, actionOf(Keyboard::kKeyCode_Backspace, 0) == kAction::kActionGraphBack);
     TR_ASSERT(t, actionOf(Keyboard::kKeyCode_None, U']') == kAction::kActionGraphMoreContext);
     TR_ASSERT(t, actionOf(Keyboard::kKeyCode_None, U'[') == kAction::kActionGraphLessContext);
+    TR_ASSERT(t, actionOf(Keyboard::kKeyCode_None, U'l') == kAction::kActionGraphLive);
     // The image view's keys are still there
     TR_ASSERT(t, actionOf(Keyboard::kKeyCode_None, U'e') == kAction::kActionImageZoomIn);
+    return kTR_Pass;
+}
+
+// What counts as a change for a live graph: the project's folders - not the runs' own output (.goatedit), not what the
+// tools' git commands touch (.git): either would run it again forever
+DLL_EXPORT int test_graphview_livetrigger(ITesting *t) {
+    fs::path root = "/work/project";
+    TR_ASSERT(t, ToolRun::IsLiveTrigger(root, root));
+    TR_ASSERT(t, ToolRun::IsLiveTrigger(root / "src" / "Core", root));
+    TR_ASSERT(t, ToolRun::IsLiveTrigger(root / "src" / ".goatedit_like", root));
+    TR_ASSERT(t, !ToolRun::IsLiveTrigger(root / ".goatedit" / "runs", root));
+    TR_ASSERT(t, !ToolRun::IsLiveTrigger(root / ".goatedit", root));
+    TR_ASSERT(t, !ToolRun::IsLiveTrigger(root / ".git", root));
+    TR_ASSERT(t, !ToolRun::IsLiveTrigger(root / ".git" / "refs" / "heads", root));
+    TR_ASSERT(t, !ToolRun::IsLiveTrigger("/elsewhere/src", root));
+    return kTR_Pass;
+}
+
+// Live only for what this editor ran; a change with no live output does nothing
+DLL_EXPORT int test_graphview_liveonlyours(ITesting *t) {
+    auto path = fs::absolute(kGraph);
+    auto &toolRun = Editor::Instance().GetToolRun();
+    TR_ASSERT(t, !toolRun.SetLive(path, true));
+    TR_ASSERT(t, !toolRun.IsLive(path));
+    TR_ASSERT(t, toolRun.SetLive(path, false));
+    toolRun.OnFoldersChanged({fs::path("/work/project/src")}, "/work/project");
+    TR_ASSERT(t, !toolRun.IsRunning());
     return kTR_Pass;
 }

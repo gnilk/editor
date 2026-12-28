@@ -2,15 +2,15 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-28 - #72 step 5: live graph (on `feature/graph-view`, not merged)
+## 2026-12-28 - #72 step 5: live graph (on `feature/graph-view`, Mac hand-tested but the agent / many-files and focus items - deferred by the user to a larger project and screen)
 
-- [ ] the repo opened as a folder, `.run graphdiff fixture/image-view-base`, `l` in the graph: 'Live: ...', the status
+- [x] the repo opened as a folder, `.run graphdiff fixture/image-view-base`, `l` in the graph: 'Live: ...', the status
       line says `live`
-- [ ] edit and save a header (add a member to a class): about a second later the graph updates where it is (zoom and pan
+- [x] edit and save a header (add a member to a class): about a second later the graph updates where it is (zoom and pan
       kept) - the file you edit stays in front; the status line says 'graphdiff.svg updated (live)'
 - [ ] an agent (or `git checkout` of a few files) changing several files: one run after it settles, not one per file
 - [ ] a focus graph live (Enter on a box, then `l`): it stays focused as it updates
-- [ ] `l` again: 'Live off', a save runs nothing; close the graph with live on: later saves run nothing
+- [x] `l` again: 'Live off', a save runs nothing; close the graph with live on: later saves run nothing
 
 ## 2026-12-28 - #72 step 4: focus, a step more / less, back (on `feature/graph-view`, Mac hand-tested)
 

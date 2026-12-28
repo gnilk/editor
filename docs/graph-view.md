@@ -110,6 +110,8 @@ SVG wherever `dot` is installed.
      says so instead of waiting for nothing.
    - Checks: `checks.py graph_live` (a file written from outside runs it, reloaded in place, no loop, off, not the
      active file, a file launch), `test_graphview livetrigger / liveonlyours`.
-6. **The terminal version:** a text tree, close to typediff's report.
+6. **The terminal version** - deferred (2026-12-28, the user: the ANSI backend isn't a priority). Meanwhile the graph
+   view there says what the drawing is (`graph · N types`), Alt+R shows the XML, and `.run structure` is the diff as
+   text. When it comes: a text tree close to typediff's report.
 
 Also: `typegraph.py` and `flowgraph.py` get the same attributes so they open in the view too (folders already have them).

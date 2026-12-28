@@ -1,0 +1,11 @@
+# '.run featurediff [revision]' - what the change in progress did, as a feature: the types it touched with the methods
+# it added, removed or changed the body of, and the calls between them - who reaches the new code and what it reaches;
+# an unchanged type only where a new call lands (a helper many types call is a 'uses' line, not a box). The same diff as
+# '.run graphdiff' (Tools/graphdiff.py --view feature), which stays the structure picture for refactors (hitlist #114).
+# Against a git revision - by default where this branch left its trunk. 'l' in the graph keeps it live.
+name: featurediff
+title: What this change did, as a feature
+args: ["revision?"]
+tool: graphdiff.py --view feature --goatedit {goatedit} --root {root} {revision} -o {output}
+output: featurediff.svg
+focus: "--focus={node} --context={steps}"

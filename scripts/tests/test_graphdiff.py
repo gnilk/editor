@@ -36,7 +36,7 @@ def export(types):
 
 def options(**overrides):
     a = argparse.Namespace(context=0, max=40, rows=8, max_in=6, tests=False, nested=False, methods=True, values=True,
-                           no_calls=False, focus=None)
+                           no_calls=False, focus=None, view="structure")
     for key, value in overrides.items():
         setattr(a, key, value)
     return a
@@ -198,6 +198,66 @@ class Hooks(unittest.TestCase):
         self.assertIn(" added ", legend)
         self.assertNotIn(" changed ", legend)
         self.assertNotIn(" methods only ", legend)
+
+
+# #114: the feature picture - methods touched, calls, unchanged types only where a call lands
+def feature_picture(base, now, calls=(), bodies=None, callers=None, **overrides):
+    diff = structdiff.StructDiff(export(base), export(now))
+    diff.calls = list(calls)
+    for owner, methods in (bodies or {}).items():
+        diff.bodies[owner] = {m: None for m in methods}
+    a = options(**{"view": "feature", "methods": False, **overrides})
+    a.callers = callers or {}
+    return graphdiff.Picture(diff, a)
+
+
+FEATURE_BASE = {"Runner": {"methods": {"Start": 3}}, "Config": {"methods": {"Get": 4}}, "Pipe": {"methods": {"Read": 5}},
+                "Log": {}, "Str": {}, "View": {"methods": {"Draw": 6}}, "Base": {}}
+FEATURE_NOW = {"Runner": {"methods": {"Start": 3}}, "Config": {"methods": {"Get": 4, "IsTrun": 5}},
+               "Pipe": {"methods": {"Read": 5}}, "Log": {}, "Str": {}, "View": {"methods": {"Draw": 6, "Name": 7}, "bases": ["Base"]},
+               "Base": {}}
+
+
+class Feature(unittest.TestCase):
+    # tcov Phase 3: a body calls a new method of an unchanged-structure type - both drawn, the call between them
+    def test_a_body_calling_a_new_method(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW, [call("Runner", "Config", "added", "Start -> IsTrun")],
+                                  bodies={"Runner": ["Start"]})
+        self.assertTrue({"Runner", "Config"} <= picture.nodes)
+        self.assertEqual(picture.state_of("Runner"), "methods")
+        out = io.StringIO()
+        picture.write_dot(out)
+        self.assertIn("~ Start()", out.getvalue())
+        self.assertIn('id="call:Runner->Config:added"', out.getvalue())
+        self.assertIn("feature diff", out.getvalue())
+
+    # An unchanged type a new call reaches is drawn; one many types call is a 'uses' line on the caller
+    def test_unchanged_callee_and_helpers(self):
+        callers = {"Log": 40, "Str": 3, **{f"T{i}": 1 for i in range(30)}}
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW,
+                                  [call("Config", "Str", "added", "IsTrun -> Lower"), call("Config", "Log", "added", "IsTrun -> Write")],
+                                  callers=callers)
+        self.assertIn("Str", picture.nodes)
+        self.assertEqual(picture.state_of("Str"), "context")
+        self.assertNotIn("Log", picture.nodes)
+        self.assertEqual(picture.uses["Config"], {"Log"})
+
+    # A fix that is one method body: that box, even with nothing joined to it
+    def test_one_body_alone_is_drawn(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_BASE, bodies={"Pipe": ["Read"]})
+        self.assertEqual(picture.nodes, {"Pipe"})
+
+    # Touched but joined by no call while the picture has more: a line above it
+    def test_unlinked_touched_type_is_a_line(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW, [call("Runner", "Config", "added", "Start -> IsTrun")],
+                                  bodies={"Runner": ["Start"], "Pipe": ["Read"]})
+        self.assertNotIn("Pipe", picture.nodes)
+        self.assertIn("Pipe", picture.folded_methods)
+
+    # What a type holds or derives from, unchanged, is the structure picture's
+    def test_no_unchanged_structure_edges(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW, [call("View", "Base", "added", "Name -> Id")])
+        self.assertEqual(picture.edges[1], {})
 
 
 # The graph view's Enter (#72 step 4): one type and what is around it

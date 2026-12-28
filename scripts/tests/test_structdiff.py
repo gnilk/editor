@@ -227,6 +227,33 @@ class Calls(unittest.TestCase):
         self.assertEqual(result, [])
 
 
+def bodies(base, now):
+    (base_records, base_text), (now_records, now_text) = code("a.h", base), code("a.h", now)
+    result = structdiff.StructDiff(base_records, now_records)
+    result.compare_calls({"a.h"}, {"a.h": base_text}.get, {"a.h": now_text}.get)
+    return {owner: dict(methods) for owner, methods in result.bodies.items()}
+
+
+# featurediff (#114): the methods a change touched the body of - a fix that is only bodies
+class Bodies(unittest.TestCase):
+    def test_a_line_changed_in_a_body(self):
+        result = bodies({"Pipe": {"bodies": {"Read": ["n = read();", "forward(buf);"], "Close": ["close();"]}}},
+                        {"Pipe": {"bodies": {"Read": ["n = read();", "forward(buf, n);"], "Close": ["close();"]}}})
+        self.assertEqual(list(result), ["Pipe"])
+        self.assertEqual(list(result["Pipe"]), ["Read"])
+        self.assertEqual(result["Pipe"]["Read"][0], "a.h")
+
+    # A line only removed counts too - it is found in the base's body
+    def test_a_line_removed(self):
+        result = bodies({"Pipe": {"bodies": {"Read": ["n = read();", "log(n);"]}}},
+                        {"Pipe": {"bodies": {"Read": ["n = read();"]}}})
+        self.assertEqual(list(result.get("Pipe", {})), ["Read"])
+
+    def test_nothing_changed(self):
+        same = {"Pipe": {"bodies": {"Read": ["n = read();"]}}}
+        self.assertEqual(bodies(same, same), {})
+
+
 class FunctionsAndIncludes(unittest.TestCase):
     # A free function by its qualified name; an out-of-line method definition ('Doc::Load', the namespace left out in
     # the .cpp) is no free function

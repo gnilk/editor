@@ -381,6 +381,11 @@ void DiffView::DrawViewContents() {
     auto colours = CurrentColours();
     dc.SetColor(colours.foreground, colours.background);
     dc.Clear();
+    // Always the file in front - never one closed since this view was set up
+    auto active = Editor::Instance().GetActiveDocument();
+    if (active != document) {
+        SetDocument(active);
+    }
     EnsureDiff();
     if (diff == nullptr) {
         DrawMessage(dc, colours, U"Nothing to diff - not a text file");

@@ -2163,6 +2163,42 @@ def diff_view(n):
         g.kill()
 
 
+@check("#68 Diff view: a file closed while in the diff view stays closed; the next file shows in its own mode")
+def diff_close(n):
+    sb, work = sandbox('diff_close')
+    write(os.path.join(work, 'a.txt'), 'alpha\n')
+    write(os.path.join(work, 'b.txt'), 'bravo\n')
+    git(work, 'init', '-q', '-b', 'main')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-q', '-m', 'first')
+    write(os.path.join(work, 'a.txt'), 'alpha changed\n')
+    git(work, 'commit', '-q', '-a', '-m', 'second')      # committed: no change mark after the name in the tree
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    dump = lambda g, what: print(what, '\n'.join(g.screen.lines()[:6]), g.status_line(), sep='\n')
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'b.txt'), 'tree: b.txt')
+        g.send(ENTER, 0.6)
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'a.txt'), 'tree: a.txt')
+        g.send(ENTER, 0.6)
+        g.send(alt('t'), 0.4)
+        g.type('.diff HEAD~1', wait=0.2)
+        g.send(ENTER, 1.0)
+        g.send(alt('e'), 0.4)
+        n(g.wait_for(lambda g: g.view() == 'DIF' and has(g, 'alpha changed'), 4), f'a.txt in the diff view ({g.view()})')
+        g.send(ctrl('w'), 1.5)
+        dump(g, '--- after Ctrl+W')
+        n(g.wait_for(lambda g: has(g, 'bravo'), 3) and not has(g, 'alpha'), 'Ctrl+W: a.txt closed, b.txt (open before it) in front')
+        g.send(alt('e'), 0.4)
+        n(g.view() == 'EDT', f'... in its own mode, the text ({g.view()})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#13 Image view: a .png opens as the image (here the ANSI summary), Text refused, Hex / Image switch, never written')
 def image_view(n):
     import hashlib

@@ -12,6 +12,8 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [ ] `.diff BP` in this repo with `diff: { base_branch: dev }` in the project config: the branch's own changes;
       `.diff HEAD~3`; `.diff nosuch` says so
 - [ ] type in the text (Alt+R), back to the diff (Alt+G): the edit is there at once
+- [ ] close a file while it is in the diff view (Cmd+W, `.cb!`) - with other files open and as the last one: it stays
+      closed, the next file shows in its own mode (fixed 12-28 - the user saw it come back in diff mode)
 
 ## 2026-12-28 - #109: zoom and pan in the session (on dev, Mac hand-tested)
 

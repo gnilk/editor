@@ -2,18 +2,20 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-28 - #68 steps 1-2: the diff view (on `feature/diff-view`)
+## 2026-12-28 - #68 steps 1-2: the diff view (on `feature/diff-view`, Mac hand-tested)
 
-- [ ] a file with changes against HEAD, Alt+G: base left, now right; added / removed / changed rows tinted, the changed
+- [x] a file with changes against HEAD, Alt+G: base left, now right; added / removed / changed rows tinted, the changed
       part of a line stronger - readable in the default theme and in Dark 2026
-- [ ] N / P (and F7 / Shift+F7) step between the changes, a third down the view; C shows the whole file and back, the
+- [x] N / P (and F7 / Shift+F7) step between the changes, a third down the view; C shows the whole file and back, the
       same line under the cursor
-- [ ] the wheel scrolls both sides; a click puts the cursor on a row; a double-click (or Enter) opens the text there
-- [ ] `.diff BP` in this repo with `diff: { base_branch: dev }` in the project config: the branch's own changes;
+- [x] the wheel scrolls both sides; a click puts the cursor on a row; a double-click (or Enter) opens the text there
+- [x] `.diff BP` in this repo with `diff: { base_branch: dev }` in the project config: the branch's own changes;
       `.diff HEAD~3`; `.diff nosuch` says so
-- [ ] type in the text (Alt+R), back to the diff (Alt+G): the edit is there at once
-- [ ] close a file while it is in the diff view (Cmd+W, `.cb!`) - with other files open and as the last one: it stays
+- [x] type in the text (Alt+R), back to the diff (Alt+G): the edit is there at once
+- [x] close a file while it is in the diff view (Cmd+W, `.cb!`) - with other files open and as the last one: it stays
       closed, the next file shows in its own mode (fixed 12-28 - the user saw it come back in diff mode)
+- [x] `.diff HEAD~40` from quick mode (Esc): N / P / C at once; closed and opened again: the text; a restart: the diff
+      back, against HEAD~40 (fixed 12-28, the user)
 
 ## 2026-12-28 - #109: zoom and pan in the session (on dev, Mac hand-tested)
 

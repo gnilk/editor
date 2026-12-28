@@ -2,20 +2,20 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-28 - #72 step 3: open, hover, detail by zoom (on `feature/graph-view`, not merged)
+## 2026-12-28 - #72 step 3: open, hover, detail by zoom (on dev, Mac hand-tested)
 
-- [ ] `.run graphdiff fixture/image-view-base`, at fit: each box shows only its name, readable; zoom in: the rows come back
+- [x] `.run graphdiff fixture/image-view-base`, at fit: each box shows only its name, readable; zoom in: the rows come back
       (the names give way to the boxes' own titles)
-- [ ] the pointer over a box: it, the edges at it and the boxes at their ends stay, the rest fades; the tooltip (the
+- [x] the pointer over a box: it, the edges at it and the boxes at their ends stay, the rest fades; the tooltip (the
       type's name and file:line) next to the pointer; over a row: the row's own tooltip; over an edge's line: what the
       edge is (`Document holds BufferBase (shares) - added`); off the drawing / onto another view: it all clears
-- [ ] double-click a row (`+ fileKind: FileKind` in Document): the editor opens `Document.h` on that line; Cmd+click a
+- [x] double-click a row (`+ fileKind: FileKind` in Document): the editor opens `Document.h` on that line; Cmd+click a
       box's title: its declaration; a plain drag still pans, a single click opens nothing
-- [ ] a moved row (`↑ from TextBuffer: ...` in BufferBase) opens TextBuffer; `... N more` / `N methods` show the hidden
+- [x] a moved row (`↑ from TextBuffer: ...` in BufferBase) opens TextBuffer; `... N more` / `N methods` show the hidden
       rows in their tooltip
-- [ ] the terminal's Cmd+hover underline (#92) still works (the hover routing changed)
+- [x] the terminal's Cmd+hover underline (#92) still works (the hover routing changed)
 
-## 2026-12-28 - #72 step 2: the graph view (on `feature/graph-view`, not merged)
+## 2026-12-28 - #72 step 2: the graph view (on dev)
 
 - [x] `.run graphdiff fixture/image-view-base` on the repo: `graphdiff.svg` opens drawn, at fit (`GRF`, `graph · 19
       types`, the zoom on the right of the status line)

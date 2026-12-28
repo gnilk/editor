@@ -152,6 +152,13 @@ class Hooks(unittest.TestCase):
         picture = hook_picture([call("Modal", "Util", "added", "Create -> DoMore")])
         self.assertIn("Util", picture.nodes)
 
+    # A hook unplugged: a call removed into a removed type draws its caller too
+    def test_a_removed_call_into_a_removed_type(self):
+        diff = structdiff.StructDiff(export({**HOOK_BASE, "Checker": {"members": {"kind": ("int", 2)}}}), export(HOOK_NOW))
+        diff.calls = [call("Helper", "Checker", "removed", "Old -> Classify")]
+        picture = graphdiff.Picture(diff, options(methods=False))
+        self.assertIn("Helper", picture.nodes)
+
     # One step: joined only to a methods-only type, even a drawn one, it stays a line
     def test_one_step(self):
         picture = hook_picture([call("Helper", "Modal", "added", "ShowModal -> Create"),

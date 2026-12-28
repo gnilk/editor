@@ -15,7 +15,7 @@
 #   --tests      keep the types of test files (utests/, tests/, test_*.cpp); default: left out, named
 #   --nested     draw nested types as their own boxes; default: a line in the type around them
 #   --methods    draw the types that only gained / lost methods; default: a line each above the picture, unless a
-#                call the change added joins one to a type drawn for its structure - where a feature plugs in (#113)
+#                call the change added / removed joins one to a type drawn for its structure - where a feature plugs in (#113)
 #   --values     draw the value types (held by value only, holding no other type - Point, Rect); default: named above
 #   --no-calls   leave out the calls between drawn types no inherits / holds edge joins
 #   --focus NAME one type and its neighbourhood: the types --context steps away (default 1) over inherits / holds at
@@ -142,8 +142,8 @@ class Picture:
                 chosen.append(outer)
         return chosen
 
-    # A type whose only change is methods is drawn when a call the change added joins it to a type drawn for its
-    # structure (added, changed) - the place a feature is plugged in (#113: ActionHelper::ShowAllActions creating
+    # A type whose only change is methods is drawn when a call the change added or removed joins it to a type drawn for
+    # its structure (added, removed, changed) - the place a feature is plugged in (#113: ActionHelper::ShowAllActions creating
     # AllActionsModal). One step: a methods-only type joined only to another methods-only one stays a line.
     def promote_hooks(self, chosen):
         if self.a.methods:
@@ -151,10 +151,11 @@ class Picture:
         drawn = {name for name in chosen if self.diff.types[name].state in ("added", "removed")
                  or self.diff.types[name].weight > WEIGHT_METHODS}
         joined = collections.defaultdict(set)
+        # A call removed counts too: a hook unplugged (tcov's BreakpointManager losing its call into the removed
+        # SymbolTypeChecker) is as telling as one plugged in
         for (source, target, state) in self.net_calls():
-            if state == "added":
-                joined[source].add(target)
-                joined[target].add(source)
+            joined[source].add(target)
+            joined[target].add(source)
         for name in list(self.folded_methods):
             if not (joined[name] & drawn):
                 continue

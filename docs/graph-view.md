@@ -1,0 +1,68 @@
+# Graph view (hitlist #72, with #73)
+
+A structure graph drawn natively in the editor area. It zooms and pans, links to the code, and expands into detail.
+It starts from the diff (#73): an operator's structural overview of a project while working with agents
+(user, 2026-12-27). Decided 2026-12-28.
+
+## Decisions
+
+1. **The document is SVG, written by Graphviz** (`dot -Tsvg`). The tools (`graphdiff.py`, later `typegraph.py` and
+   `flowgraph.py`) give each part an id and a class, plus a link and a tooltip. The same file opens in a browser.
+2. **We read and draw it ourselves.** The reader handles the subset of SVG Graphviz writes (`g` + transform, `polygon`,
+   `polyline`, `ellipse`, `path` with `M`/`C`, `text`, `a`). It is drawn with `DrawContext`'s pixel calls, so text stays
+   sharp at any zoom and a click knows which type or row it hit. A rasterising library (nanosvg drops text, lunasvg)
+   would give neither.
+3. **XML: gnilk/Marshalling's `XMLParser`,** pinned by hash through FetchContent like gnklog and dukglue (the user's own
+   library; nlohmann JSON stays as it is). It is being fixed upstream on `fix/xml-for-svg`:
+   - character references decoded;
+   - the parent/child `shared_ptr` cycle (it leaked every parse);
+   - DOCTYPE handling, and smaller bugs;
+   - an XML-only `marshalling::xml` target, with no flags leaking into the consumer.
+4. **Layers:**
+   - the reader (an XML tokenizer, shape model and flattened curves) sits below the editor, with no editor dependencies;
+   - the meaning (`GraphBuffer`: which shape is a type, a row, an edge, a link) is the editor's;
+   - `GraphView` is modelled on `ImageView` / `ImageViewport` (zoom, pan, fit).
+5. **The tools choose what to draw** (folding, weights, context) for now; the editor only draws and handles input.
+   Expanding means re-running the tool with other options (focus a type, one step of context, the methods) and
+   opening the new document, with Back stepping through a history.
+6. **Which files open as a graph:** an `.svg` whose root `<g>` has the class `goatedit-graph` opens in the graph view.
+   Any other SVG draws as far as the subset reaches, says so on the status line, and can always be opened as text.
+7. **Links are relative to the project root,** `src/Core/Document.h#L20`, which a browser and GitHub read as well.
+8. **Fonts:** Graphviz sizes the boxes before we draw. The plan is a monospace font at a fixed point size in the layout,
+   scaled to the editor's font when drawing, with text clipped to its cell. This is judged at step 2.
+9. **Live re-run on save** is opt-in per graph tab (step 5). `.run graphdiff` switches to the SVG once the view
+   can open it (step 2). Until then it keeps writing the PNG, and `-o x.png` always works. #70 (the diff as a tree) is closed: this view
+   and `typediff`'s report cover it.
+
+## The document (format 1)
+
+The root `<g>` written by Graphviz has the tool as its id and `goatedit-graph format-1` among its classes (Graphviz adds
+its own words, such as `graph`, `node`, `edge` and `cluster`, first). Ids and titles are XML-escaped (`&#45;&gt;` for `->`).
+
+| What | Element | id | class | Link / tooltip |
+|---|---|---|---|---|
+| The graph | root `<g>` | `graphdiff` | `goatedit-graph format-1` | Its label (header, legend) is plain shapes and text |
+| A folder | cluster `<g>` | `folder:src/Core/Editor` | `folder` | - |
+| A type | node `<g>` | `type:gedit::Document` | `type <state>`; state is `added`, `removed`, `changed`, `methods` (only methods changed) or `context` | `<a xlink:href="src/Core/Document.h#L20" xlink:title="<name>\n<file>:<line>">`. A removed type has no link (its file is the base's) |
+| A type's title | `<g id="a_title:<type>">` inside the node | as written by Graphviz | - | The type's link; the tooltip is the qualified name |
+| A row | `<g id="a_row:<type>:<n>">` inside the node, n from 0 top-down | as written by Graphviz | - | The member's line now. A moved row links to the other type, a nested-type row to that type. A row without a link of its own (removed, `N methods`, `... N more`) carries its type's link (Graphviz). The tooltip is the whole line; `... N more` and `N methods` list the hidden lines |
+| An edge | edge `<g>` | `edge:<from>-><to>:<kind>`, reading the way the relation reads (an inherits edge is drawn from the base, its id starts at the derived type) | `<kind> <state> [<own>]`; kind is `inherits` or `holds`, state is `added`, `removed`, `changed` or `unchanged`, own is `owns`, `shares` or `borrows` | Tooltip `Document holds BufferBase (shares) - added` |
+| Moved members | edge `<g>` | `move:<from>-><to>` | `move` | Tooltip lists the members |
+| Calls | edge `<g>` | `call:<from>-><to>:<state>` | `call added` / `call removed` | Tooltip lists the calls (`Load -> Load`) |
+
+Each row and title cell is filled with its box's colour, so Graphviz writes a polygon for it. That rectangle is what the
+view hits. Every `<g>` id is unique (tested). Tests: `scripts/tests/test_graphdiff.py` checks the DOT text, and the
+SVG wherever `dot` is installed.
+
+## Steps
+
+1. **The document** (done 2026-12-28): `graphdiff` writes the attributes above; tests.
+2. **The view:** the SVG reader (once the Marshalling commit is pinned), the `goatedit-graph` file kind, `GraphBuffer`
+   and `GraphView` drawing, zoom / pan / fit, the font question; `.run graphdiff` switched to `.svg`.
+3. **Interaction:** a click jumps to the link; hover highlights a type's edges and dims the rest, and shows the tooltip;
+   detail by zoom (names only when far out, rows when close).
+4. **Expand:** focus / context / methods by re-running the tool, and Back.
+5. **Live:** an opt-in re-run on save (debounced), keeping the view's position.
+6. **The terminal version:** a text tree, close to typediff's report.
+
+Also: `typegraph.py` and `flowgraph.py` get the same attributes so they open in the view too (folders already have them).

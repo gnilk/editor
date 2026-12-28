@@ -25,11 +25,15 @@
 # owns, dashed + hollow diamond = shares, dotted = borrows. A thin light line with an open arrow, 'calls N' (green) /
 # 'calls N gone' (red): calls the change added / removed between two drawn types nothing else joins ('posts' - in a lambda handed
 # to a poster); the methods are in typediff's report.
+#
+# As .svg it is the graph view's document (#72, docs/graph-view.md): every type, row, edge and folder carries an id and
+# a class saying what it is, a type and a row link to their line ('src/Core/Document.h#L20', from the project root) and
+# have a tooltip - read by GoatEdit's graph view, and by a browser (hover, click).
 import argparse, collections, io, os, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import structdiff
-from structdiff import WEIGHT_METHODS
+from structdiff import SIGN_RENAMED, WEIGHT_METHODS
 from typegraph import OWN_STYLE, PICTURE_FORMATS, dot_id, write_folders
 
 DEFAULT_MAX_TYPES = 40
@@ -50,6 +54,8 @@ ROW_COLOUR = {"+": "#2e7d32", "-": "#c62828", "~": "#b7791f", "=": "#b7791f", ">
 MOVE_COLOUR = "#1565c0"
 # Calls: lighter than an edge of the same state - a link through code, not through what a type holds
 CALL_COLOUR = {"added": "#7cb87f", "removed": "#e08080"}
+# The graph view's document (docs/graph-view.md): the root <g>'s class names it, the format's version with it
+GRAPH_CLASS = "goatedit-graph format-1"
 MOVE_ARROWS = {"pulled up": ("\u2191 to", "\u2191 from"), "pushed down": ("\u2193 to", "\u2193 from"),
                "moved": ("\u2192 to", "\u2190 from")}
 ROW_CHARS = 64                  # a grouped row's list of names is cut here
@@ -87,6 +93,7 @@ class Picture:
         self.folded_values = []                         # changed value types, named above the picture
         self.folded_methods = []                        # types whose methods only changed, a line each above it
         self.move_how = {(m.source, m.target): m.how for m in diff.moves}
+        self.member_places = None                       # (type, member) -> (file, line), now - member_place
         self.changes = self.pick_changes()
         self.nodes = set(self.changes)
         self.edges = self.pick_edges()
@@ -114,11 +121,11 @@ class Picture:
                 chosen.append(outer)
         return chosen
 
-    # 'struct Extents' - a line in the type around it
+    # 'struct Extents' - a line in the type around it; the nested type's name, for the line's link
     def nested_row(self, change):
         sign = {"added": "+", "removed": "-", "changed": "~"}[change.state]
         kind = self.diff.model_of(change.name).types[change.name]["symbol"]
-        return sign, f"{kind} {change.name.rsplit('::', 1)[-1]}", None
+        return sign, f"{kind} {change.name.rsplit('::', 1)[-1]}", change.name
 
     # Vocabulary: held, and only by value, inheriting nothing and nothing deriving from it, holding no other type - a
     # point, a rect, a small record. typegraph's rule (held by 3+) as well, for the unchanged ones.
@@ -213,23 +220,28 @@ class Picture:
     def write_dot(self, out):
         changed, unchanged = self.edges
         out.write("digraph graphdiff {\n")
+        out.write(f'  id="graphdiff"; class="{GRAPH_CLASS}";\n')
         out.write(f"  label=<{self.title_html()}>; labelloc=t; labeljust=l; fontname=\"Helvetica\";\n")
         out.write('  rankdir=TB; newrank=true; nodesep=0.3; ranksep=0.55;\n')
         out.write('  node [shape=box, fontname="Helvetica", fontsize=11, margin="0.12,0.06"];\n')
         out.write('  edge [fontname="Helvetica", fontsize=9];\n')
         write_folders(self.folder_tree(), "", 1, self.node_line, out, [0])
         for (source, target, kind), own in sorted(unchanged.items(), key=lambda item: item[0]):
-            write_edge(out, source, target, kind, own, UNCHANGED_EDGE[kind], 1, "")
+            write_edge(out, source, target, kind, own, "unchanged", UNCHANGED_EDGE[kind], 1, "")
         for (source, target, kind), edge in sorted(changed.items(), key=lambda item: item[0]):
             own = edge.own_now or edge.own_base
             label = f"was {edge.own_base}" if edge.state == "changed" else ""
-            write_edge(out, source, target, kind, own, EDGE_COLOUR[edge.state], 2, label)
+            write_edge(out, source, target, kind, own, edge.state, EDGE_COLOUR[edge.state], 2, label)
         # Members moved between types no inherits edge joins: the move is the only line between them
         moved = collections.Counter((m.source, m.target) for m in self.diff.moves if m.how == "moved")
         for (source, target), count in sorted(moved.items()):
             source, target = self.lift(source), self.lift(target)
             if (source in self.nodes) and (target in self.nodes) and (source != target):
-                out.write(f'  {dot_id(source)} -> {dot_id(target)} [style=dashed, color="{MOVE_COLOUR}", '
+                names = [m.member for m in self.diff.moves if (m.how == "moved") and
+                         (self.lift(m.source), self.lift(m.target)) == (source, target)]
+                tooltip = f"moved {short_name(source)} -> {short_name(target)}:\\n" + "\\n".join(sorted(names))
+                out.write(f'  {dot_id(source)} -> {dot_id(target)} [id={dot_id(f"move:{source}->{target}")}, '
+                          f'class="move", tooltip={dot_id(tooltip)}, style=dashed, color="{MOVE_COLOUR}", '
                           f'fontcolor="{MOVE_COLOUR}", label="{count} moved", constraint=false];\n')
         if not self.a.no_calls:
             self.write_calls(out, changed, unchanged)
@@ -240,6 +252,7 @@ class Picture:
         joined = {frozenset((s, t)) for s, t, _ in list(changed) + list(unchanged)}
         joined |= {frozenset((self.lift(m.source), self.lift(m.target))) for m in self.diff.moves}
         counts = collections.defaultdict(lambda: [0, 0])     # (source, target, state) -> [calls, posts]
+        texts = collections.defaultdict(list)                # (source, target, state) -> 'Load -> Load', for the tooltip
         for call in self.diff.calls:
             source, target = self.lift(call.source), self.lift(call.target)
             if (source not in self.nodes) or (target not in self.nodes) or (source == target):
@@ -248,11 +261,14 @@ class Picture:
                 continue
             for text in call.calls:
                 counts[(source, target, call.state)][1 if text.endswith(")") and "(via " in text else 0] += 1
+                texts[(source, target, call.state)].append(text)
         for (source, target, state), (calls, posts) in sorted(counts.items()):
             words = [f"calls {calls}"] * bool(calls) + [f"posts {posts}"] * bool(posts)
             label = ", ".join(words) if state == "added" else ", ".join(words) + " gone"
             colour = CALL_COLOUR[state]
-            out.write(f'  {dot_id(source)} -> {dot_id(target)} [arrowhead=open, penwidth=1, color="{colour}", '
+            tooltip = f"{short_name(source)} -> {short_name(target)}, {label}:\\n" + "\\n".join(texts[(source, target, state)])
+            out.write(f'  {dot_id(source)} -> {dot_id(target)} [id={dot_id(f"call:{source}->{target}:{state}")}, '
+                      f'class="call {state}", tooltip={dot_id(tooltip)}, arrowhead=open, penwidth=1, color="{colour}", '
                       f'fontcolor="{colour}", fontsize=8, label="{label}", constraint=false];\n')
 
     def folder_tree(self):
@@ -265,49 +281,89 @@ class Picture:
             here["names"].append(name)
         return tree
 
+    # A type: 'id="type:gedit::Document"', class 'type <state>', its line as the link - a removed type has none, its
+    # file is the base's
     def node_line(self, name):
         state = self.state_of(name)
         fill, border, style = NODE_STYLE[state]
         record = self.diff.model_of(name).types[name]
-        tooltip = f'{record["file"]}:{record["line"]}'
-        return (f'{dot_id(name)} [label=<{self.node_html(name, state)}>, tooltip="{tooltip}", style="{style}", '
+        place = self.type_place(name)
+        tooltip = f'{name}\\n{record["file"]}:{record["line"]}' + ("" if place else " (removed - where it was)")
+        href = f", href={dot_id(link(place))}" if place else ""
+        return (f'{dot_id(name)} [id={dot_id("type:" + name)}, class="type {state}"{href}, tooltip={dot_id(tooltip)}, '
+                f'label=<{self.node_html(name, state)}>, style="{style}", '
                 f'fillcolor="{fill}", color="{border}", penwidth={2 if state != "context" else 1}];')
 
+    # The title and the rows are cells with an id ('title:<type>', 'row:<type>:<n>' - Graphviz writes them 'a_<id>'),
+    # a tooltip (the whole line) and, where there is one, a link; a cell's colour is the box's, so the cell is drawn - its
+    # rectangle is what the graph view hits
     def node_html(self, name, state):
         change = self.diff.types.get(name)
+        fill = NODE_STYLE[state][0]
         title = html(short_name(name))
         moved = change.moved_from if change else None
         colour = "#616161" if state == "context" else "#000000"
-        cells = [f'<tr><td align="center"><font color="{colour}"><b>{title}</b></font></td></tr>']
+        cells = [f'<tr><td align="center"{cell_attributes(f"title:{name}", fill, name, self.type_place(name))}>'
+                 f'<font color="{colour}"><b>{title}</b></font></td></tr>']
         if moved:
             cells.append(f'<tr><td align="center"><font point-size="9" color="#777777">moved from {html(moved)}</font></td></tr>')
-        for sign, text, _ in self.rows(change, name):
-            colour = ROW_COLOUR.get(sign, "#777777")
-            shown = text if (not sign or sign in "<>=") else f"{sign} {text}"
-            cells.append(f'<tr><td align="left"><font point-size="9" color="{colour}">{html(shown)}</font></td></tr>')
+        for index, row in enumerate(self.rows(change, name)):
+            colour = ROW_COLOUR.get(row.sign, "#777777")
+            cells.append(f'<tr><td align="left"{cell_attributes(f"row:{name}:{index}", fill, row.tooltip, row.place)}>'
+                         f'<font point-size="9" color="{colour}">{html(row.text)}</font></td></tr>')
         return '<table border="0" cellborder="0" cellspacing="0" cellpadding="1">' + "".join(cells) + "</table>"
 
-    # A type's lines: nested types, data members, then methods - for an added / removed type its data members and a
-    # count of its methods (all of them say nothing about the change)
+    # Where a type is now: (file, line); None for a removed one
+    def type_place(self, name):
+        record = self.diff.now.types.get(name)
+        return (record["file"], record["line"]) if record else None
+
+    # Where a member is declared now - in its type's body; the type's place when the export has no line for it
+    def member_place(self, owner, member):
+        if self.member_places is None:
+            self.member_places = {}
+            for record in self.diff.now_records:
+                if (record.get("kind") == "symbol") and (record.get("symbol") in ("member", "method")) and record.get("parent"):
+                    key = (record["parent"], record["name"].rsplit("::", 1)[-1])
+                    place = (record["file"], record["line"])
+                    self.member_places[key] = min(place, self.member_places.get(key, place))
+        return self.member_places.get((owner, member)) or self.type_place(owner)
+
+    # A type's lines (Row): nested types, data members, then methods - for an added / removed type its data members and a
+    # count of its methods (all of them say nothing about the change). A line links to what it names - a removed one
+    # to nothing.
     def rows(self, change, name):
-        rows = list(self.nested_rows.get(name, []))
+        rows = [Row(sign, f"{sign} {text}", self.type_place(nested) if sign != "-" else None)
+                for sign, text, nested in self.nested_rows.get(name, [])]
         if change is not None:
             rows += self.move_rows(change)
             plain = [r for r in change.members if r[0] not in "<>"]
-            members = [r for r in plain if not r[1].endswith("()")]
-            methods = [r for r in plain if r[1].endswith("()")]
+            members = [self.member_row(name, sign, text) for sign, text, _ in plain if not text.endswith("()")]
+            methods = [self.member_row(name, sign, text) for sign, text, _ in plain if text.endswith("()")]
             if change.state in ("added", "removed"):
                 rows += members
                 if methods:
-                    rows.append(("", f"{len(methods)} methods", None))
+                    rows.append(Row("", f"{len(methods)} methods", None, "\n".join(r.text for r in methods)))
             else:
                 rows += members + methods
         if len(rows) > self.a.rows:
-            hidden = len(rows) - (self.a.rows - 1)
-            rows = rows[:self.a.rows - 1] + [("", f"... {hidden} more", None)]
+            kept = self.a.rows - 1
+            hidden = rows[kept:]
+            rows = rows[:kept] + [Row("", f"... {len(hidden)} more", None, "\n".join(r.tooltip for r in hidden))]
         return rows
 
-    # The members that moved, one line per other type: '↑ to BufferBase: bufferState, revision, GetBufferState() ...'
+    # '+ cache: TextureCache', '= bIsReadOnly -> isReadOnly: bool' - linked to the member's line now
+    def member_row(self, owner, sign, text):
+        shown = text if sign == SIGN_RENAMED else f"{sign} {text}"
+        if sign == "-":
+            return Row(sign, shown, None)
+        if sign == SIGN_RENAMED:
+            text = text.split(" -> ", 1)[1]
+        member = text.split(":", 1)[0]
+        return Row(sign, shown, self.member_place(owner, member[:-2] if member.endswith("()") else member))
+
+    # The members that moved, one line per other type: '↑ to BufferBase: bufferState, revision, GetBufferState() ...',
+    # linked to the other type
     def move_rows(self, change):
         by_peer = collections.defaultdict(list)
         for sign, text, peer in change.members:
@@ -318,7 +374,8 @@ class Picture:
             pair = (change.name, peer) if sign == ">" else (peer, change.name)
             arrows = MOVE_ARROWS[self.move_how.get(pair, "moved")]
             head = f"{arrows[0] if sign == '>' else arrows[1]} {short_name(peer)}: "
-            rows.append((sign, head + cut_list(names, ROW_CHARS - len(head)), peer))
+            rows.append(Row(sign, head + cut_list(names, ROW_CHARS - len(head)), self.type_place(peer),
+                            head + ", ".join(names)))
         return rows
 
     def title_html(self):
@@ -368,14 +425,36 @@ class Picture:
 
 # dot ranks an edge's tail above its head: a base is the tail (above what derives from it), a holder the tail (above
 # what it holds) - as typegraph.py draws them
-def write_edge(out, source, target, kind, own, colour, width, label):
+# 'id="edge:A->B:holds"', class '<kind> <state> [<ownership>]' - the way the edge reads, whichever way it is drawn
+def write_edge(out, source, target, kind, own, state, colour, width, label):
     text = f', label="{label}", fontcolor="{colour}"' if label else ""
+    tooltip = f"{short_name(source)} {kind} {short_name(target)}" + (f" ({own})" if own else "") + \
+              ("" if state == "unchanged" else f" - {state}") + (f", {label}" if label else "")
+    meta = (f'id={dot_id(f"edge:{source}->{target}:{kind}")}, class="{kind} {state}' + (f" {own}" if own else "") +
+            f'", tooltip={dot_id(tooltip)}')
     if kind == "inherits":
-        out.write(f'  {dot_id(target)} -> {dot_id(source)} [dir=back, arrowtail=onormal, color="{colour}", penwidth={width}{text}];\n')
+        out.write(f'  {dot_id(target)} -> {dot_id(source)} [{meta}, dir=back, arrowtail=onormal, color="{colour}", penwidth={width}{text}];\n')
     else:
         loose = ", constraint=false" if own == "borrows" else ""
-        out.write(f'  {dot_id(source)} -> {dot_id(target)} [dir=both, arrowhead=vee, {OWN_STYLE.get(own, "")}, '
+        out.write(f'  {dot_id(source)} -> {dot_id(target)} [{meta}, dir=both, arrowhead=vee, {OWN_STYLE.get(own, "")}, '
                   f'color="{colour}", penwidth={width}{loose}{text}];\n')
+
+
+# A line in a type's box: the text drawn, its link (file, line) or None, the whole line for its tooltip
+class Row(collections.namedtuple("Row", "sign text place tooltip")):
+    def __new__(cls, sign, text, place, tooltip=None):
+        return super().__new__(cls, sign, text, place, text if tooltip is None else tooltip)
+
+
+# 'src/Core/Document.h#L20' - from the project root, as a browser reads it too
+def link(place):
+    return f"{place[0]}#L{place[1]}"
+
+
+# A label cell's id, colour, tooltip and link - Graphviz writes an id only for a cell with a link or a tooltip
+def cell_attributes(cell_id, fill, tooltip, place):
+    out = f' ID="{html(cell_id)}" BGCOLOR="{fill}" TITLE="{html(tooltip).replace(chr(10), "&#10;")}"'
+    return out + (f' HREF="{html(link(place))}"' if place else "")
 
 
 # 'a, b, c ... +4' - as many as fit in 'width' characters

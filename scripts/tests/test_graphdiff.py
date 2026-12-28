@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# Tests for Tools/graphdiff.py as the graph view's document (hitlist #72, docs/graph-view.md): what a type, a row, an edge
+# and a folder say they are (id, class), where they link, in the DOT text - and, where Graphviz is installed, that it
+# survives into the SVG the editor reads.
+# Run: python3 scripts/tests/test_graphdiff.py (or python3 -m unittest discover scripts/tests)
+import argparse, io, os, re, shutil, subprocess, sys, unittest
+import xml.etree.ElementTree as ElementTree
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Assets", "Resources", "Tools"))
+import graphdiff, structdiff
+
+SVG = "{http://www.w3.org/2000/svg}"
+XLINK = "{http://www.w3.org/1999/xlink}"
+
+
+# An export with a line per thing: {type: {"file": ..., "line": n, "members": {name: (type, line)},
+# "methods": {name: line}, "bases": [...]}}
+def export(types):
+    records = [{"kind": "export", "version": 1, "at": None}]
+    for name, spec in types.items():
+        file = spec.get("file", "src/Core/a.h")
+        records.append({"kind": "symbol", "file": file, "symbol": "class", "name": name, "def": True,
+                        "line": spec.get("line", 1)})
+        for field, (written, line) in spec.get("members", {}).items():
+            records.append({"kind": "symbol", "file": file, "symbol": "member", "name": f"{name}::{field}",
+                            "parent": name, "type": written, "def": True, "line": line})
+            records.append({"kind": "edge", "file": file, "edge": "holds", "from": name, "to": written, "own": "owns",
+                            "line": line})
+        for method, line in spec.get("methods", {}).items():
+            records.append({"kind": "symbol", "file": file, "symbol": "method", "name": f"{name}::{method}",
+                            "parent": name, "def": False, "line": line})
+        for base in spec.get("bases", []):
+            records.append({"kind": "edge", "file": file, "edge": "inherits", "from": name, "to": base, "line": 1})
+    return records
+
+
+def options(**overrides):
+    a = argparse.Namespace(context=0, max=40, rows=8, max_in=6, tests=False, nested=False, methods=True, values=True,
+                           no_calls=False)
+    for key, value in overrides.items():
+        setattr(a, key, value)
+    return a
+
+
+def dot_text(base, now, **overrides):
+    picture = graphdiff.Picture(structdiff.StructDiff(export(base), export(now)), options(**overrides))
+    out = io.StringIO()
+    picture.write_dot(out)
+    return out.getvalue()
+
+
+# The image-view change, small: Document held a TextBuffer, now a BufferBase it shares with a new FileKind
+BASE = {"Document": {"file": "src/Core/Document.h", "line": 10, "members": {"buffer": ("TextBuffer", 12)},
+                     "methods": {"LoadData": 14}},
+        "TextBuffer": {"file": "src/Core/TextBuffer.h", "line": 5, "members": {"revision": ("int", 7)}}}
+NOW = {"Document": {"file": "src/Core/Document.h", "line": 11, "members": {"buffer": ("BufferBase", 13),
+                                                                           "kind": ("FileKind", 15)},
+                    "methods": {"Load": 17}},
+       "BufferBase": {"file": "src/Core/BufferBase.h", "line": 20, "members": {"revision": ("int", 22)}},
+       "TextBuffer": {"file": "src/Core/TextBuffer.h", "line": 5, "bases": ["BufferBase"]},
+       "FileKind": {"file": "src/Core/Editor/FileKinds.h", "line": 30}}
+
+
+class DotText(unittest.TestCase):
+    def test_the_graph_names_itself(self):
+        text = dot_text(BASE, NOW)
+        self.assertIn('id="graphdiff"; class="goatedit-graph format-1"', text)
+
+    # Every drawn type: one node with its id, its state as the class, its line as the link
+    def test_types(self):
+        text = dot_text(BASE, NOW)
+        self.assertIn('id="type:Document", class="type changed", href="src/Core/Document.h#L11"', text)
+        self.assertIn('id="type:BufferBase", class="type added", href="src/Core/BufferBase.h#L20"', text)
+        for name in ("Document", "BufferBase", "TextBuffer", "FileKind"):
+            self.assertEqual(text.count(f'id="type:{name}"'), 1, name)
+
+    # A removed type links nowhere - its file is the base's, the work tree may not have that line
+    def test_removed_type_has_no_link(self):
+        text = dot_text({"Old": {"file": "src/old.h", "line": 3}, "Keep": {"members": {"o": ("Old", 2)}}},
+                        {"Keep": {}})
+        line = next(l for l in text.splitlines() if 'id="type:Old"' in l)
+        self.assertIn('class="type removed"', line)
+        self.assertNotIn("href=", line.split("label=")[0])
+
+    # A row links to where its member is declared now; a removed one to nothing of its own
+    def test_rows_link_to_their_member(self):
+        text = dot_text(BASE, NOW)
+        cells = dict(re.findall(r'ID="(row:Document:\d+)"[^>]*?TITLE="([^"]*)"', text))
+        links = dict(re.findall(r'ID="(row:Document:\d+)"[^>]*?HREF="([^"]*)"', text))
+        by_text = {title: links.get(cell) for cell, title in cells.items()}
+        self.assertEqual(by_text["+ kind: FileKind"], "src/Core/Document.h#L15")
+        self.assertEqual(by_text["~ buffer: TextBuffer -&gt; BufferBase"], "src/Core/Document.h#L13")
+        self.assertEqual(by_text["+ Load()"], "src/Core/Document.h#L17")
+        self.assertIsNone(by_text["- LoadData()"])
+
+    # A move row links to the other type
+    def test_move_row_links_to_the_other_type(self):
+        text = dot_text(BASE, NOW)
+        moved = re.search(r'ID="row:TextBuffer:\d+"[^>]*?TITLE="[^"]*to BufferBase: revision[^"]*"[^>]*?HREF="([^"]*)"', text)
+        self.assertIsNotNone(moved, text)
+        self.assertEqual(moved.group(1), "src/Core/BufferBase.h#L20")
+
+    # The rows cut by --rows are in the '... N more' line's tooltip
+    def test_cut_rows_are_in_the_tooltip(self):
+        many = {"T": {"members": {f"m{i}": ("int", 10 + i) for i in range(6)}}}
+        text = dot_text({"T": {}}, many, rows=3)
+        more = re.search(r'TITLE="([^"]*)"[^>]*>(?:<font[^>]*>)?\.\.\. 4 more', text)
+        self.assertIsNotNone(more, text)
+        self.assertEqual(more.group(1).split("&#10;"), [f"+ m{i}: int" for i in range(2, 6)])
+
+    # An edge says what it is the way it reads - an inherits edge is drawn from the base, its id is from the derived type
+    def test_edges(self):
+        text = dot_text(BASE, NOW)
+        self.assertIn('id="edge:TextBuffer->BufferBase:inherits", class="inherits added"', text)
+        self.assertIn('id="edge:Document->BufferBase:holds", class="holds added owns"', text)
+        self.assertIn('id="edge:Document->TextBuffer:holds", class="holds removed owns"', text)
+
+    def test_folders(self):
+        text = dot_text(BASE, NOW)
+        self.assertIn('id="folder:src/Core"; class="folder"', text)
+        self.assertIn('id="folder:src/Core/Editor"; class="folder"', text)
+
+
+@unittest.skipUnless(shutil.which("dot"), "Graphviz not installed")
+class Svg(unittest.TestCase):
+    def setUp(self):
+        run = subprocess.run(["dot", "-Tsvg"], input=dot_text(BASE, NOW), text=True, capture_output=True, check=True)
+        self.root = ElementTree.fromstring(run.stdout)
+
+    def groups(self):
+        return {g.get("id"): g for g in self.root.iter(f"{SVG}g") if g.get("id")}
+
+    def test_the_root_group_is_the_graph(self):
+        graph = self.root.find(f"{SVG}g")
+        self.assertEqual(graph.get("id"), "graphdiff")
+        self.assertIn("goatedit-graph", graph.get("class").split())
+
+    def test_ids_are_unique(self):
+        ids = [g.get("id") for g in self.root.iter(f"{SVG}g") if g.get("id")]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    # A type: a group with its class, a link; each row a group 'a_row:..' holding its link and a rectangle to hit
+    def test_types_and_rows_survive(self):
+        groups = self.groups()
+        document = groups["type:Document"]
+        self.assertEqual(document.get("class").split()[:3], ["node", "type", "changed"])
+        rows = [g for id, g in groups.items() if id.startswith("a_row:Document:")]
+        self.assertGreaterEqual(len(rows), 4)
+        for row in rows:
+            anchor = row.find(f"{SVG}a")
+            self.assertIsNotNone(anchor.get(f"{XLINK}title"))
+            self.assertIsNotNone(anchor.find(f"{SVG}polygon"), "a row cell draws its rectangle")
+        titles = {g.find(f"{SVG}a").get(f"{XLINK}title"): g.find(f"{SVG}a").get(f"{XLINK}href") for g in rows}
+        self.assertEqual(titles["+ Load()"], "src/Core/Document.h#L17")
+
+    def test_edges_and_folders_survive(self):
+        groups = self.groups()
+        self.assertIn("inherits", groups["edge:TextBuffer->BufferBase:inherits"].get("class").split())
+        self.assertIn("folder", groups["folder:src/Core"].get("class").split())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -261,18 +261,22 @@ def folder_tree(model, nodes):
 
 # A cluster per folder, nested as the folders are; a folder with no types of its own and one subfolder is joined to it
 # ('ext/gvt/include/gvt/' is one box, not four)
-def write_folders(tree, label, depth, node_line, out, counter):
+# A cluster per folder, 'id="folder:src/Core/Editor"' - the graph view's name for it (docs/graph-view.md)
+def write_folders(tree, label, depth, node_line, out, counter, path=""):
+    path = f"{path}/{label}" if path and label else (label or path)
     while label and not tree["names"] and (len(tree["children"]) == 1):
         component, tree = next(iter(tree["children"].items()))
         label = f"{label}/{component}"
+        path = f"{path}/{component}"
     indent = "  " * depth
     if label:
         counter[0] += 1
-        out.write(f'{indent}subgraph cluster_{counter[0]} {{ label="{label}/"; fontsize=10; fontcolor="#666666"; style="dashed"; color="#bbbbbb";\n')
+        out.write(f'{indent}subgraph cluster_{counter[0]} {{ id={dot_id("folder:" + path)}; class="folder"; '
+                  f'label="{label}/"; fontsize=10; fontcolor="#666666"; style="dashed"; color="#bbbbbb";\n')
     for name in tree["names"]:
         out.write(f"{indent}  {node_line(name)}\n")
     for component, subtree in sorted(tree["children"].items()):
-        write_folders(subtree, component, depth + 1, node_line, out, counter)
+        write_folders(subtree, component, depth + 1, node_line, out, counter, path)
     if label:
         out.write(f"{indent}}}\n")
 

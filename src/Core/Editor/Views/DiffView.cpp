@@ -95,7 +95,7 @@ void DiffView::OnActivate(bool isActivated) {
     }
 }
 
-// A diff of the document against its base - a new one when either changed ('.diff BP' while it is shown)
+// A diff of the document against its base - a new one when either changed ('.diff bp' while it is shown)
 void DiffView::EnsureDiff() {
     if ((document == nullptr) || (document->GetTextBuffer() == nullptr)) {
         diff = nullptr;
@@ -300,13 +300,39 @@ void DiffView::OpenTextAtCursor() {
     ActionHelper::GotoLine(document, idxLine + 1);
 }
 
-void DiffView::Layout(int width, size_t numLines, PaneLayout &left, PaneLayout &right, int &separator) {
+void DiffView::Layout(int width, size_t numLines, int separatorWidth, PaneLayout &left, PaneLayout &right, int &separator) {
+    separatorWidth = std::clamp(separatorWidth, 0, std::max(0, width));
     int numberWidth = std::max(4, Digits(std::max<size_t>(numLines, 1)) + 1);
-    int paneWidth = std::max(0, (width - 1) / 2);
+    int paneWidth = std::max(0, (width - separatorWidth) / 2);
     left = {0, paneWidth, std::min(numberWidth, paneWidth)};
     separator = paneWidth;
-    right = {paneWidth + 1, std::max(0, width - paneWidth - 1), 0};
+    right = {paneWidth + separatorWidth, std::max(0, width - paneWidth - separatorWidth), 0};
     right.numberWidth = std::min(numberWidth, right.width);
+}
+
+std::vector<DiffView::Joint> DiffView::Joints(const std::vector<DiffProjection::ViewRow> &rows, size_t topRow, int height) {
+    std::vector<Joint> joints;
+    size_t end = topRow + (size_t)std::max(0, height);
+    size_t idx = 0;
+    while (idx < rows.size()) {
+        if (!rows[idx].IsChange()) {
+            idx++;
+            continue;
+        }
+        auto start = idx;
+        Joint joint;
+        while ((idx < rows.size()) && rows[idx].IsChange()) {
+            joint.leftRows += (rows[idx].baseLine != LineDiff::kNoLine) ? 1 : 0;
+            joint.rightRows += (rows[idx].currentLine != LineDiff::kNoLine) ? 1 : 0;
+            idx++;
+        }
+        // Seen at all: a row of it in the body
+        if ((idx > topRow) && (start < end)) {
+            joint.y = (int)((long)start - (long)topRow);
+            joints.push_back(joint);
+        }
+    }
+    return joints;
 }
 
 std::vector<DiffView::Cell> DiffView::LineCells(Line &line, int tabSize, int leftColumn, int width, const ColorRGBA &defaultFg,
@@ -367,6 +393,7 @@ DiffView::Colours DiffView::CurrentColours() {
     colours.gutterBackground = pick({"gutter_background"}, colours.background);
     colours.added = pick({"diff_added", "gutter_added", "tree_added"}, ColorRGBA::FromRGB(90, 190, 90));
     colours.removed = pick({"diff_removed", "gutter_deleted", "tree_deleted"}, ColorRGBA::FromRGB(220, 90, 90));
+    colours.modified = pick({"diff_modified", "gutter_modified"}, Blend(colours.added, colours.removed, 0.5f));
     colours.addedRow = Blend(colours.background, colours.added, 0.16f);
     colours.addedSpan = Blend(colours.background, colours.added, 0.38f);
     colours.removedRow = Blend(colours.background, colours.removed, 0.16f);
@@ -413,17 +440,23 @@ void DiffView::DrawViewContents() {
         topRow = std::min(topRow, rows.size() - 1);
     }
     auto numLines = std::max(document->GetTextBuffer()->NumLines(), diff->BaseBuffer()->NumLines());
+    // With pixels the changes are joined by shapes between the panes - room for them; in cells, a mark per row
+    bool hasPixels = !dc.PixelExtent().IsEmpty();
+    int separatorWidth = hasPixels ? kSeparatorPixelCells : kSeparatorCells;
     PaneLayout left;
     PaneLayout right;
     int separator = 0;
-    Layout(width, numLines, left, right, separator);
+    Layout(width, numLines, separatorWidth, left, right, separator);
     int height = BodyHeight();
     for (int y = 0; y < height; y++) {
         auto idxRow = topRow + (size_t)y;
         if (idxRow >= rows.size()) {
             break;
         }
-        DrawRow(dc, colours, y + 1, idxRow, left, right, separator);
+        DrawRow(dc, colours, y + 1, idxRow, left, right, separator, separatorWidth);
+    }
+    if (hasPixels) {
+        DrawJoints(dc, colours, separator, separatorWidth);
     }
     if (rows.empty()) {
         DrawMessage(dc, colours, U"Both are empty");
@@ -439,7 +472,7 @@ void DiffView::DrawHeader(const DrawContext &dc, const Colours &colours, int wid
     PaneLayout leftPane;
     PaneLayout rightPane;
     int separator = 0;
-    Layout(width, 1, leftPane, rightPane, separator);
+    Layout(width, 1, dc.PixelExtent().IsEmpty() ? kSeparatorCells : kSeparatorPixelCells, leftPane, rightPane, separator);
     dc.SetColor(colours.gutterForeground, colours.gutterBackground);
     dc.DrawStringAt(0, 0, std::u32string((size_t)std::max(0, width), U' '));
     dc.DrawStringAt(leftPane.x, 0, left.substr(0, (size_t)leftPane.width));
@@ -447,12 +480,12 @@ void DiffView::DrawHeader(const DrawContext &dc, const Colours &colours, int wid
 }
 
 void DiffView::DrawRow(const DrawContext &dc, const Colours &colours, int y, size_t idxRow, const PaneLayout &left,
-                       const PaneLayout &right, int separator) {
+                       const PaneLayout &right, int separator, int separatorWidth) {
     auto &row = diff->Rows()[idxRow];
     bool isCursor = (idxRow == cursorRow);
     if (row.kind == DiffProjection::kKind::kFold) {
         auto text = U"⋯ " + UnicodeHelper::utf8to32(std::to_string(row.numFolded)) + U" unchanged lines (C: the whole file) ⋯";
-        auto width = left.width + 1 + right.width;
+        auto width = left.width + separatorWidth + right.width;
         auto pad = std::max(0, (width - (int)text.size()) / 2);
         dc.SetColor(colours.dim, isCursor ? colours.cursor : colours.gap);
         dc.DrawStringAt(0, y, std::u32string((size_t)width, U' '));
@@ -469,8 +502,14 @@ void DiffView::DrawRow(const DrawContext &dc, const Colours &colours, int y, siz
     bool isChange = row.IsChange();
     auto leftBg = isChange ? colours.removedRow : colours.background;
     auto rightBg = isChange ? colours.addedRow : colours.background;
-    DrawPane(dc, colours, y, left, baseBuffer, row.baseLine, leftBg, baseSpans, colours.removedSpan);
-    DrawPane(dc, colours, y, right, currentBuffer, row.currentLine, rightBg, currentSpans, colours.addedSpan);
+    DrawPane(dc, colours, y, left, baseBuffer, row.baseLine, leftBg, baseSpans, colours.removedSpan, isCursor);
+    DrawPane(dc, colours, y, right, currentBuffer, row.currentLine, rightBg, currentSpans, colours.addedSpan, isCursor);
+    if (separatorWidth != kSeparatorCells) {
+        // The shapes go here (DrawJoints) - the cursor's row is in the line numbers
+        dc.SetColor(colours.dim, colours.background);
+        dc.DrawStringAt(separator, y, std::u32string((size_t)separatorWidth, U' '));
+        return;
+    }
 
     // Between the panes: which way the change goes, the cursor's row marked
     auto mark = U"│";
@@ -497,20 +536,25 @@ void DiffView::DrawRow(const DrawContext &dc, const Colours &colours, int y, siz
 
 void DiffView::DrawPane(const DrawContext &dc, const Colours &colours, int y, const PaneLayout &pane, TextBuffer *buffer,
                         size_t idxLine, const ColorRGBA &rowBg, const std::vector<DiffProjection::Span> &spans,
-                        const ColorRGBA &spanBg) {
+                        const ColorRGBA &spanBg, bool isCursor) {
     if (pane.width <= 0) {
         return;
     }
     bool hasLine = (buffer != nullptr) && (idxLine != LineDiff::kNoLine) && (idxLine < buffer->NumLines());
     if (!hasLine) {
-        // A gap: the other side has lines here
+        // A gap: the other side has lines here (the cursor's row: its number column marked still)
         dc.SetColor(colours.dim, colours.gap);
         dc.DrawStringAt(pane.x, y, std::u32string((size_t)pane.width, U' '));
+        if (isCursor) {
+            dc.SetColor(colours.foreground, colours.cursor);
+            dc.DrawStringAt(pane.x, y, std::u32string((size_t)pane.numberWidth, U' '));
+        }
         return;
     }
     auto number = UnicodeHelper::utf8to32(std::to_string(idxLine + 1));
     auto numberText = std::u32string((size_t)std::max(0, pane.numberWidth - 1 - (int)number.size()), U' ') + number + U" ";
-    dc.SetColor(colours.gutterForeground, IsSameColour(rowBg, colours.background) ? colours.gutterBackground : rowBg);
+    auto numberBg = IsSameColour(rowBg, colours.background) ? colours.gutterBackground : rowBg;
+    dc.SetColor(isCursor ? colours.foreground : colours.gutterForeground, isCursor ? colours.cursor : numberBg);
     dc.DrawStringAt(pane.x, y, numberText.substr(0, (size_t)pane.numberWidth));
     auto textWidth = pane.width - pane.numberWidth;
     if (textWidth <= 0) {
@@ -545,4 +589,43 @@ void DiffView::DrawCells(const DrawContext &dc, int x, int y, const std::vector<
 void DiffView::DrawMessage(const DrawContext &dc, const Colours &colours, const std::u32string &text) {
     dc.SetColor(colours.dim, colours.background);
     dc.DrawStringAt(2, 2, text);
+}
+
+// Between the panes, each change a shape from its base lines (left) to its new lines (right): removed lines narrow to
+// the place they were, added ones open from it, a change of N lines into M is a band from N rows to M. Over the
+// separator only, after the rows.
+void DiffView::DrawJoints(const DrawContext &dc, const Colours &colours, int separator, int separatorWidth) {
+    auto extent = dc.PixelExtent();
+    auto &rect = dc.GetRect();
+    if (extent.IsEmpty() || (rect.Width() <= 0) || (rect.Height() <= 0)) {
+        return;
+    }
+    float cellWidth = extent.width / (float)rect.Width();
+    float cellHeight = extent.height / (float)rect.Height();
+    float bodyTop = cellHeight;                     // under the header row
+    float bodyBottom = (float)(1 + BodyHeight()) * cellHeight;
+    float xLeft = (float)separator * cellWidth + 1.0f;
+    float xRight = (float)(separator + separatorWidth) * cellWidth - 1.0f;
+    auto rowY = [&](int row) {
+        return std::clamp(bodyTop + (float)row * cellHeight, bodyTop, bodyBottom);
+    };
+    for (auto &joint : Joints(diff->Rows(), topRow, BodyHeight())) {
+        auto colour = (joint.leftRows == 0) ? colours.added : (joint.rightRows == 0) ? colours.removed : colours.modified;
+        float leftTop = rowY(joint.y);
+        float leftBottom = rowY(joint.y + joint.leftRows);
+        float rightTop = rowY(joint.y);
+        float rightBottom = rowY(joint.y + joint.rightRows);
+        // A side with no lines: a thin edge where they would be, so the shape still reads as pointing there
+        if (joint.leftRows == 0) {
+            leftBottom = std::min(leftTop + 2.0f, bodyBottom);
+        }
+        if (joint.rightRows == 0) {
+            rightBottom = std::min(rightTop + 2.0f, bodyBottom);
+        }
+        std::vector<PixelPoint> corners = {{xLeft, leftTop}, {xRight, rightTop}, {xRight, rightBottom}, {xLeft, leftBottom}};
+        dc.FillConvexPolygonPixels(corners, Blend(colours.background, colour, 0.35f));
+        auto edge = Blend(colours.background, colour, 0.85f);
+        dc.DrawLinePixels({xLeft, leftTop}, {xRight, rightTop}, edge);
+        dc.DrawLinePixels({xLeft, leftBottom}, {xRight, rightBottom}, edge);
+    }
 }

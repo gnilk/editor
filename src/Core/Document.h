@@ -251,7 +251,7 @@ namespace gedit {
             }
             return fileKind.Allows(mode);
         }
-        // What the diff view compares the text with ('.diff <base>': HEAD, BP, a revision - hitlist #68)
+        // What the diff view compares the text with ('.diff <base>': HEAD, bp, a revision - hitlist #68)
         const std::string &GetDiffBase() const {
             return documentViewState->diffBase;
         }

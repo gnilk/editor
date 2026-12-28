@@ -58,6 +58,10 @@ static DocumentSession NodeToDocument(const YAML::Node &node) {
     if (doc.diffBase.empty()) {
         doc.diffBase = "HEAD";
     }
+    // The branch point was 'BP' for a day (12-28) - a session from then reads as today's keyword, not a branch name
+    if (doc.diffBase == "BP") {
+        doc.diffBase = "bp";
+    }
     const auto &picture = node["picture"];
     if (picture) {
         auto zoom = picture["zoom"].as<float>(0.0f);

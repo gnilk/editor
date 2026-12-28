@@ -204,6 +204,68 @@ void GitRevision::DefaultBranch(const fs::path &root, const std::string &preferr
     });
 }
 
+void GitRevision::Log(const fs::path &file, size_t count, LogDelegate onDone) {
+    auto dir = file.parent_path().string();
+    // Unit and record separators: a subject can hold anything but those
+    std::vector<std::string> arguments = {"log", "-n", std::to_string(std::max<size_t>(1, count)), "--follow", "--date=short",
+                                          "--format=%H%x1f%h%x1f%ad%x1f%s%x1e", "--", file.filename().string()};
+    GitCommand::Run(dir, arguments, [onDone](bool isSuccess, const std::string &out) {
+        if (!isSuccess) {
+            onDone({}, "no history (not in a git repository?)");
+            return;
+        }
+        onDone(GitRevision::ParseLog(out), "");
+    });
+}
+
+std::vector<GitRevision::Commit> GitRevision::LogAndWait(const fs::path &file, size_t count, std::string *outError) {
+    struct Answer {
+        std::vector<Commit> commits;
+        std::string error;
+    };
+    auto answer = Wait<Answer>([&](std::function<void(const Answer &)> done) {
+        Log(file, count, [done](const std::vector<Commit> &commits, const std::string &error) {
+            done({commits, error});
+        });
+    });
+    if (outError != nullptr) {
+        *outError = answer.error;
+    }
+    return answer.commits;
+}
+
+std::vector<GitRevision::Commit> GitRevision::ParseLog(std::string_view log) {
+    std::vector<Commit> commits;
+    size_t start = 0;
+    while (start < log.size()) {
+        auto end = log.find('\x1e', start);
+        if (end == std::string_view::npos) {
+            end = log.size();
+        }
+        auto record = log.substr(start, end - start);
+        start = end + 1;
+        // 'git log' puts a newline after each record's separator
+        while (!record.empty() && ((record.front() == '\n') || (record.front() == '\r'))) {
+            record.remove_prefix(1);
+        }
+        std::vector<std::string> fields;
+        size_t fieldStart = 0;
+        while (fieldStart <= record.size()) {
+            auto fieldEnd = record.find('\x1f', fieldStart);
+            if (fieldEnd == std::string_view::npos) {
+                fieldEnd = record.size();
+            }
+            fields.emplace_back(record.substr(fieldStart, fieldEnd - fieldStart));
+            fieldStart = fieldEnd + 1;
+        }
+        if ((fields.size() < 4) || fields[0].empty()) {
+            continue;
+        }
+        commits.push_back({fields[0], fields[1], fields[2], fields[3]});
+    }
+    return commits;
+}
+
 std::string GitRevision::DefaultBranchAndWait(const fs::path &root, const std::string &preferred) {
     return Wait<std::string>([&](std::function<void(const std::string &)> done) {
         DefaultBranch(root, preferred, [done](const std::string &branch, const std::string &) {

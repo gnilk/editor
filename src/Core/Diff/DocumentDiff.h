@@ -3,7 +3,7 @@
 // text as a read-only buffer (the file's language, so it is coloured as the file is), the rows (DiffProjection) for the
 // document as it is now - its unsaved edits included - recomputed when its buffer changes.
 //
-// The base is named as '.diff' takes it: 'HEAD' (the default), 'BP' - the branch point, where this branch left the
+// The base is named as '.diff' takes it: 'HEAD' (the default), 'bp' - the branch point, where this branch left the
 // default branch (GitRevision::DefaultBranch: diff.base_branch, else origin's HEAD, else main / master) - or any
 // revision git knows. Looked up in the background (GitRevision); the answer is posted to the main thread. A revision
 // without the file (it is new since): every line added. No buffers of views here - DiffView draws it.
@@ -40,7 +40,7 @@ namespace gedit {
 
         static constexpr size_t kDefaultContext = 3;
         static constexpr const char *kHead = "HEAD";
-        static constexpr const char *kBranchPoint = "BP";
+        static constexpr const char *kBranchPoint = "bp";        // lowercase, as every command's keywords
     public:
         DocumentDiff(Document::Ref newDocument, std::string newBase);
         static Ref Create(Document::Ref document, const std::string &base);
@@ -71,11 +71,11 @@ namespace gedit {
         kState State() const {
             return state;
         }
-        // What '.diff' was given ('HEAD', 'BP', a revision)
+        // What '.diff' was given ('HEAD', 'bp', a revision)
         const std::string &Base() const {
             return base;
         }
-        // What the base is, to show ('HEAD', 'BP: dev 082aff4c', 'HEAD (not in it - new)')
+        // What the base is, to show ('HEAD', 'branch point: dev 082aff4c', 'HEAD (not in it - new)')
         const std::string &Label() const {
             return label;
         }
@@ -100,7 +100,7 @@ namespace gedit {
             std::string problem;
         };
         using AnswerDelegate = std::function<void(const Answer &answer)>;
-        static void Lookup(const std::filesystem::path &path, const std::string &base, AnswerDelegate onDone);
+        static void Lookup(const std::filesystem::path &path, const std::string &baseName, AnswerDelegate onDone);
         void Apply(const Answer &answer);
         static std::vector<uint64_t> Hashes(const std::vector<Line::Ref> &lines);
     private:

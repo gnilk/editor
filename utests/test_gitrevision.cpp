@@ -33,6 +33,8 @@ extern "C" {
     DLL_EXPORT int test_gitrevision_mergebase(ITesting *t);
     DLL_EXPORT int test_gitrevision_readonlybuffer(ITesting *t);
     DLL_EXPORT int test_gitrevision_diff_against_file(ITesting *t);
+    DLL_EXPORT int test_gitrevision_parselog(ITesting *t);
+    DLL_EXPORT int test_gitrevision_log(ITesting *t);
 }
 
 namespace {
@@ -297,5 +299,39 @@ DLL_EXPORT int test_gitrevision_diff_against_file(ITesting *t) {
     TR_ASSERT(t, hunks.size() == 2);
     TR_ASSERT(t, (hunks[0] == LineDiff::Hunk{1, 1, 1, 1}));
     TR_ASSERT(t, (hunks[1] == LineDiff::Hunk{3, 0, 3, 1}));
+    return kTR_Pass;
+}
+
+// Log's format: fields by 0x1f, commits by 0x1e - a subject with anything else in it is whole
+DLL_EXPORT int test_gitrevision_parselog(ITesting *t) {
+    std::string log = "aaa\x1f" "a\x1f" "2026-12-28\x1f" "fix: a | b, \"quoted\" \x1e\n"
+                      "bbb\x1f" "b\x1f" "2026-12-27\x1f" "\x1e\n"
+                      "broken\x1f" "only two\x1e\n";
+    auto commits = GitRevision::ParseLog(log);
+    TR_ASSERT(t, commits.size() == 2);
+    TR_ASSERT(t, (commits[0].sha == "aaa") && (commits[0].date == "2026-12-28"));
+    TR_ASSERT(t, commits[0].subject == "fix: a | b, \"quoted\" ");
+    TR_ASSERT(t, (commits[1].sha == "bbb") && commits[1].subject.empty());
+    TR_ASSERT(t, GitRevision::ParseLog("").empty());
+    return kTR_Pass;
+}
+
+// The commits that changed the file, newest first - through a rename; another file's commit not among them
+DLL_EXPORT int test_gitrevision_log(ITesting *t) {
+    auto root = MakeRoot("log");
+    TR_ASSERT(t, MakeHistory(root));        // first: a.txt, c.txt; second: a.txt changed, c.txt -> d.txt
+    WriteFile(root / "b.txt", "another file\n");
+    TR_ASSERT(t, Git(root, "add b.txt") && Git(root, "commit -q -m third"));
+    auto commits = GitRevision::LogAndWait(root / "a.txt", 15);
+    TR_ASSERT(t, commits.size() == 2);
+    TR_ASSERT(t, (commits[0].subject == "second") && (commits[1].subject == "first"));
+    TR_ASSERT(t, commits[0].sha.size() == 40);
+    auto renamed = GitRevision::LogAndWait(root / "d.txt", 15);
+    TR_ASSERT(t, renamed.size() == 2);       // the rename, and where it began as c.txt
+    TR_ASSERT(t, GitRevision::LogAndWait(root / "a.txt", 1).size() == 1);
+    auto plain = MakeRoot("log_plain");
+    WriteFile(plain / "x.txt", "x\n");
+    std::string error;
+    TR_ASSERT(t, GitRevision::LogAndWait(plain / "x.txt", 15, &error).empty() && !error.empty());
     return kTR_Pass;
 }

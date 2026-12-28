@@ -426,7 +426,7 @@ image:
   max_decoded_mb: 256
   max_load_mb: 1024
 
-# The diff view (hitlist #68, Alt+G / '.diff'): the text against a base revision. 'BP' (the branch point) is where this
+# The diff view (hitlist #68, Alt+G / '.diff'): the text against a base revision. 'bp' (the branch point) is where this
 # branch left the default branch: base_branch names it (your branches come off 'dev': dev), else origin's HEAD, else
 # main / master.
 diff:

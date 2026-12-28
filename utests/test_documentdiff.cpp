@@ -149,7 +149,7 @@ DLL_EXPORT int test_documentdiff_revision(ITesting *t) {
     return kTR_Pass;
 }
 
-// BP: where this branch left main - a commit on the branch and one on main after it; only the branch's own change shows
+// bp: where this branch left main - a commit on the branch and one on main after it; only the branch's own change shows
 DLL_EXPORT int test_documentdiff_branchpoint(ITesting *t) {
     auto root = MakeRoot("branchpoint");
     TR_ASSERT(t, MakeHistory(root));
@@ -164,7 +164,7 @@ DLL_EXPORT int test_documentdiff_branchpoint(ITesting *t) {
     auto diff = DocumentDiff::Create(document, DocumentDiff::kBranchPoint);
     diff->LoadAndWait();
     TR_ASSERT(t, diff->State() == kState::kReady);
-    TR_ASSERT(t, diff->Label().find("BP: main ") == 0);
+    TR_ASSERT(t, diff->Label().find("branch point: main ") == 0);
     auto counts = diff->GetCounts();
     TR_ASSERT(t, (counts.hunks == 1) && (counts.changed == 1));
     // A branch named in the settings wins; one that isn't there: no branch point

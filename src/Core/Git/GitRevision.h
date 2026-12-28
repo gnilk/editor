@@ -40,7 +40,16 @@ namespace gedit {
             std::string error;
         };
 
+        // One commit as a list shows it
+        struct Commit {
+            std::string sha;
+            std::string shortSha;
+            std::string date;       // the author's, YYYY-MM-DD
+            std::string subject;
+        };
+
         using FileDelegate = std::function<void(const FileText &fileText)>;
+        using LogDelegate = std::function<void(const std::vector<Commit> &commits, const std::string &error)>;
         using ChangedDelegate = std::function<void(const ChangedFiles &changed)>;
         using RevisionDelegate = std::function<void(const std::string &sha, const std::string &error)>;
 
@@ -65,16 +74,22 @@ namespace gedit {
         // names ('origin/main'), else 'main', else 'master'; empty when none is there
         static void DefaultBranch(const std::filesystem::path &root, const std::string &preferred, RevisionDelegate onDone);
 
+        // The last 'count' commits that changed 'file' (renames followed), newest first
+        static void Log(const std::filesystem::path &file, size_t count, LogDelegate onDone);
+
         // The same, waiting - for a caller already off the main thread, and tests
         static FileText ShowAndWait(const std::filesystem::path &file, const std::string &revision);
         static FileText ShowPathAndWait(const std::filesystem::path &topLevel, const std::string &path, const std::string &revision);
         static ChangedFiles ChangedAndWait(const std::filesystem::path &root, const std::string &from, const std::string &to);
+        static std::vector<Commit> LogAndWait(const std::filesystem::path &file, size_t count, std::string *outError = nullptr);
         static std::string DefaultBranchAndWait(const std::filesystem::path &root, const std::string &preferred);
         static std::string MergeBaseAndWait(const std::filesystem::path &root, const std::string &a, const std::string &b,
                                             std::string *outError = nullptr);
 
         // 'git diff --name-status -z' output. Plain text in, plain data out.
         static std::vector<GitStatus::Change> ParseNameStatus(std::string_view nameStatus);
+        // 'git log' output in Log's format: fields split by 0x1f, commits by 0x1e
+        static std::vector<Commit> ParseLog(std::string_view log);
         // 'git ls-files -z' output, each an untracked change
         static std::vector<GitStatus::Change> ParseUntracked(std::string_view lsFiles);
     };

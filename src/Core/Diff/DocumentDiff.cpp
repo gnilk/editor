@@ -47,11 +47,11 @@ void DocumentDiff::LoadAndWait() {
 }
 
 // The revision named, then the file at it
-void DocumentDiff::Lookup(const fs::path &path, const std::string &base, AnswerDelegate onDone) {
-    auto showAt = [path, onDone](const std::string &revision, const std::string &label) {
-        GitRevision::Show(path, revision, [label, onDone](const GitRevision::FileText &fileText) {
+void DocumentDiff::Lookup(const fs::path &path, const std::string &baseName, AnswerDelegate onDone) {
+    auto showAt = [path, onDone](const std::string &revision, const std::string &baseLabel) {
+        GitRevision::Show(path, revision, [baseLabel, onDone](const GitRevision::FileText &fileText) {
             Answer answer;
-            answer.label = label;
+            answer.label = baseLabel;
             switch (fileText.kind) {
                 case GitRevision::kKind::kText:
                     answer.state = kState::kReady;
@@ -60,10 +60,10 @@ void DocumentDiff::Lookup(const fs::path &path, const std::string &base, AnswerD
                 case GitRevision::kKind::kMissing:
                     answer.state = kState::kReady;
                     answer.isMissing = true;
-                    answer.label = label + " (not in it - every line is new)";
+                    answer.label = baseLabel + " (not in it - every line is new)";
                     break;
                 case GitRevision::kKind::kBinary:
-                    answer.problem = "a binary file at " + label;
+                    answer.problem = "a binary file at " + baseLabel;
                     break;
                 case GitRevision::kKind::kError:
                     answer.problem = fileText.error;
@@ -72,8 +72,8 @@ void DocumentDiff::Lookup(const fs::path &path, const std::string &base, AnswerD
             onDone(answer);
         });
     };
-    if (base != kBranchPoint) {
-        showAt(base, base);
+    if (baseName != kBranchPoint) {
+        showAt(baseName, baseName);
         return;
     }
     auto dir = path.parent_path();
@@ -92,7 +92,7 @@ void DocumentDiff::Lookup(const fs::path &path, const std::string &base, AnswerD
                 onDone(answer);
                 return;
             }
-            showAt(sha, "BP: " + branch + " " + sha.substr(0, 8));
+            showAt(sha, "branch point: " + branch + " " + sha.substr(0, 8));
         });
     });
 }

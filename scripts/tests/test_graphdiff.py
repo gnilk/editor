@@ -172,6 +172,25 @@ class Focus(unittest.TestCase):
         self.assertEqual(len(rows), 12)
 
 
+# A real graph (this repo's work tree against fixture/image-view-base, 2026-12-28) that Graphviz 16 can't rank with
+# newrank=true ('trouble in init_rank') - the picture is still made, ranked without it
+@unittest.skipUnless(shutil.which("dot"), "Graphviz not installed")
+class DotFallback(unittest.TestCase):
+    def test_init_rank_still_draws(self):
+        import tempfile
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "init_rank.dot")
+        with open(path) as source:
+            dot_source = source.read()
+        with tempfile.TemporaryDirectory() as folder:
+            output = os.path.join(folder, "g.svg")
+            graphdiff.write_output(dot_source, output)
+            with open(output) as written:
+                svg = written.read()
+            # Graphviz writes the '-' as '&#45;'
+            self.assertIn('class="graph goatedit&#45;graph', svg)
+            self.assertIn('<g id="type:', svg)
+
+
 @unittest.skipUnless(shutil.which("dot"), "Graphviz not installed")
 class Svg(unittest.TestCase):
     def setUp(self):

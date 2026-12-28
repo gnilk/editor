@@ -281,6 +281,22 @@ def write_folders(tree, label, depth, node_line, out, counter, path=""):
         out.write(f"{indent}}}\n")
 
 
+# The picture from DOT text through Graphviz's dot. Some graphs dot can't rank with newrank=true - clusters and the
+# loose lines (constraint=false) together: 'trouble in init_rank' (Graphviz 16) - those are ranked again without it,
+# cluster by cluster, and said so. Any other failure is the tool's error, as dot said it.
+def run_dot(dot_text, fmt, output, tool):
+    run = subprocess.run(["dot", f"-T{fmt}", "-o", output], input=dot_text, text=True, capture_output=True)
+    if (run.returncode != 0) and ("newrank=true" in dot_text):
+        retry = subprocess.run(["dot", f"-T{fmt}", "-o", output], input=dot_text.replace("newrank=true; ", ""), text=True,
+                               capture_output=True)
+        if retry.returncode == 0:
+            first = (run.stderr.strip().splitlines() or ["?"])[0]
+            print(f"{tool}: dot couldn't rank it as a whole ({first}) - ranked by cluster instead", file=sys.stderr)
+            return
+    if run.returncode != 0:
+        raise SystemExit(f"{tool}: dot failed: {run.stderr.strip()}")
+
+
 def dot_id(name):
     return '"' + name.replace('"', '\\"') + '"'
 
@@ -373,9 +389,7 @@ def main():
         import io
         text = io.StringIO()
         write_dot(model, focus, nodes, edges, hidden_in, hidden_values, a, text)
-        run = subprocess.run(["dot", f"-T{fmt}", "-o", a.output], input=text.getvalue(), text=True, capture_output=True)
-        if run.returncode != 0:
-            raise SystemExit(f"typegraph: dot failed: {run.stderr.strip()}")
+        run_dot(text.getvalue(), fmt, a.output, "typegraph")
     print(f"typegraph: {len(nodes)} types, {len(edges)} edges", file=sys.stderr)
 
 

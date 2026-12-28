@@ -37,7 +37,7 @@ import argparse, collections, io, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import structdiff
 from structdiff import SIGN_RENAMED, WEIGHT_METHODS
-from typegraph import OWN_STYLE, PICTURE_FORMATS, dot_id, write_folders
+from typegraph import OWN_STYLE, PICTURE_FORMATS, dot_id, run_dot, write_folders
 
 DEFAULT_MAX_TYPES = 40
 DEFAULT_ROWS = 8
@@ -559,9 +559,7 @@ def write_output(dot_text, output):
     fmt = PICTURE_FORMATS.get(os.path.splitext(output)[1].lower())
     if fmt is None:
         raise SystemExit(f"graphdiff: '{output}' - write .png, .svg, .pdf or .dot")
-    run = subprocess.run(["dot", f"-T{fmt}", "-o", output], input=dot_text, text=True, capture_output=True)
-    if run.returncode != 0:
-        raise SystemExit(f"graphdiff: dot failed: {run.stderr.strip()}")
+    run_dot(dot_text, fmt, output, "graphdiff")
 
 
 if __name__ == "__main__":

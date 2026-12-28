@@ -31,6 +31,10 @@ namespace gedit {
         bool IsChangedOnDisk();
         // Take in what the file holds now, dropping unsaved edits - one undo step, so they can be stepped back to
         bool Reload();
+        // A merge with the file changed on disk left places you both changed (hitlist #85): how many, and those places
+        // given the file's lines - the rest of your edits stay
+        int NumDiskConflicts();
+        bool TakeTheirs();
         // Reformat (docs/usability-round.md §8) - the indent engine does the work, in C++; one undo item each.
         // False when there is nothing to do: no document, or a language whose reformat is off (YAML).
         bool ReformatFile();

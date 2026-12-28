@@ -20,6 +20,8 @@ void DocumentAPIWrapper::RegisterModule(duk_context *ctx) {
     dukglue_register_method(ctx, &DocumentAPIWrapper::IsModified, "IsModified");
     dukglue_register_method(ctx, &DocumentAPIWrapper::IsChangedOnDisk, "IsChangedOnDisk");
     dukglue_register_method(ctx, &DocumentAPIWrapper::Reload, "Reload");
+    dukglue_register_method(ctx, &DocumentAPIWrapper::NumDiskConflicts, "NumDiskConflicts");
+    dukglue_register_method(ctx, &DocumentAPIWrapper::TakeTheirs, "TakeTheirs");
     dukglue_register_method(ctx, &DocumentAPIWrapper::GetEncoding, "GetEncoding");
     dukglue_register_method(ctx, &DocumentAPIWrapper::SetEncoding, "SetEncoding");
     dukglue_register_method(ctx, &DocumentAPIWrapper::GetLineEndings, "GetLineEndings");
@@ -138,6 +140,20 @@ bool DocumentAPIWrapper::Reload() {
         return false;
     }
     return document->Reload();
+}
+
+int DocumentAPIWrapper::NumDiskConflicts() {
+    if (document == nullptr) {
+        return 0;
+    }
+    return document->NumDiskConflicts();
+}
+
+bool DocumentAPIWrapper::TakeTheirs() {
+    if (document == nullptr) {
+        return false;
+    }
+    return document->TakeTheirs();
 }
 
 bool DocumentAPIWrapper::ReformatFile() {

@@ -37,6 +37,16 @@ extern "C" {
     DLL_EXPORT int test_reload_gotoline(ITesting *t);
     DLL_EXPORT int test_reload_lines(ITesting *t);
     DLL_EXPORT int test_reload_notice(ITesting *t);
+    DLL_EXPORT int test_reload_merge_apart(ITesting *t);
+    DLL_EXPORT int test_reload_merge_undo(ITesting *t);
+    DLL_EXPORT int test_reload_merge_cursor(ITesting *t);
+    DLL_EXPORT int test_reload_merge_same(ITesting *t);
+    DLL_EXPORT int test_reload_merge_conflict(ITesting *t);
+    DLL_EXPORT int test_reload_merge_keepmine(ITesting *t);
+    DLL_EXPORT int test_reload_merge_again(ITesting *t);
+    DLL_EXPORT int test_reload_merge_resolved(ITesting *t);
+    DLL_EXPORT int test_reload_merge_trimmed(ITesting *t);
+    DLL_EXPORT int test_reload_merge_notice(ITesting *t);
 }
 
 namespace {
@@ -404,5 +414,230 @@ DLL_EXPORT int test_reload_notice(ITesting *t) {
     // A conflict needs no reload to be said
     other.document->SetConflictOnDisk(true);
     TR_ASSERT(t, notice.Current(other.document).kind == kKind::kConflict);
+    return kTR_Pass;
+}
+
+// Way C (hitlist #85): unsaved edits and the file rewritten are merged - base = the file as last read / written
+
+DLL_EXPORT int test_reload_merge_apart(ITesting *t) {
+    // Yours on line 2, theirs on line 7: both kept, nothing to ask; the file isn't written, the edits stay unsaved
+    Fixture fixture(t, "merge_apart", Numbered(10));
+    fixture.document->ReplaceLineRange(2, 2, {U"mine 2"});
+    auto theirs = Numbered(10);
+    theirs[7] = "theirs 7";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    auto want = Numbered(10);
+    want[2] = "mine 2";
+    want[7] = "theirs 7";
+    TR_ASSERT(t, BufferLines(fixture.document) == want);
+    TR_ASSERT(t, !fixture.document->HasConflictOnDisk());
+    TR_ASSERT(t, fixture.document->IsModified());
+    TR_ASSERT(t, !fixture.document->IsChangedOnDisk());
+    TR_ASSERT(t, ReadBack(fixture.path) == theirs);
+    auto &merge = fixture.document->LastDiskMerge();
+    TR_ASSERT(t, merge.taken.has_value() && (merge.taken->first == 7) && (merge.taken->second == 7));
+    // The autosave goes on as before: the merged text
+    TR_ASSERT(t, fixture.node->AutoSaveData());
+    TR_ASSERT(t, ReadBack(fixture.path) == want);
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_undo(ITesting *t) {
+    // Their lines come in as one undo step - stepped back, yours are as they were
+    Fixture fixture(t, "merge_undo", Numbered(10));
+    fixture.document->ReplaceLineRange(5, 5, {U"mine 5"});
+    auto mine = BufferLines(fixture.document);
+    auto theirs = Numbered(10);
+    theirs[0] = "theirs 0";
+    theirs[9] = "theirs 9";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    TR_ASSERT(t, BufferLines(fixture.document)[0] == "theirs 0");
+    TR_ASSERT(t, BufferLines(fixture.document)[9] == "theirs 9");
+    size_t idxActiveLine = 0;
+    fixture.document->Undo(fixture.document->GetCursor(), idxActiveLine);
+    TR_ASSERT(t, BufferLines(fixture.document) == mine);
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_cursor(ITesting *t) {
+    // Lines added above the caret move it with its text - the line being typed on doesn't change under it
+    Fixture fixture(t, "merge_cursor", Numbered(10));
+    fixture.document->ReplaceLineRange(8, 8, {U"typing here"});
+    fixture.document->SetCursorPosition(8, 4);
+    // Built in one pass - an insert into a vector here trips trun's ASan (container-overflow, CLAUDE.md)
+    std::vector<std::string> theirs = {"line 0", "new a", "new b", "new c"};
+    for (auto &line : Numbered(10)) {
+        if (line != "line 0") {
+            theirs.push_back(line);
+        }
+    }
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    auto idxLine = (size_t)fixture.document->GetLineCursor().idxActiveLine;
+    TR_ASSERT(t, idxLine == 11);
+    TR_ASSERT(t, BufferLines(fixture.document)[idxLine] == "typing here");
+    TR_ASSERT(t, fixture.document->GetCursor().position.x == 4);
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_same(ITesting *t) {
+    // They wrote what you typed: no conflict, and the buffer is the file - clean
+    Fixture fixture(t, "merge_same", Numbered(5));
+    fixture.document->ReplaceLineRange(1, 1, {U"the same"});
+    auto theirs = Numbered(5);
+    theirs[1] = "the same";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    TR_ASSERT(t, !fixture.document->HasConflictOnDisk());
+    TR_ASSERT(t, !fixture.document->IsModified());
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_conflict(ITesting *t) {
+    // Both changed line 3: yours kept there, theirs on line 8 taken; a conflict, the file not written - not even by
+    // the autosave, though the stamp is the file's now
+    Fixture fixture(t, "merge_conflict", Numbered(10));
+    fixture.document->ReplaceLineRange(3, 3, {U"mine 3"});
+    fixture.document->ReplaceLineRange(0, 0, {U"mine 0"});
+    auto theirs = Numbered(10);
+    theirs[3] = "theirs 3";
+    theirs[8] = "theirs 8";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    auto lines = BufferLines(fixture.document);
+    TR_ASSERT(t, lines[0] == "mine 0");
+    TR_ASSERT(t, lines[3] == "mine 3");
+    TR_ASSERT(t, lines[8] == "theirs 8");
+    TR_ASSERT(t, fixture.document->HasConflictOnDisk());
+    TR_ASSERT(t, fixture.document->NumDiskConflicts() == 1);
+    auto &merge = fixture.document->LastDiskMerge();
+    TR_ASSERT(t, (merge.conflicts.size() == 1) && (merge.conflicts[0].first == 3) && (merge.conflicts[0].second == 3));
+    TR_ASSERT(t, !fixture.node->AutoSaveData());
+    TR_ASSERT(t, ReadBack(fixture.path) == theirs);
+
+    // Take theirs: line 3 is the file's, your line 0 stays - still unsaved, no longer in conflict
+    TR_ASSERT(t, fixture.document->TakeTheirs());
+    lines = BufferLines(fixture.document);
+    TR_ASSERT(t, lines[0] == "mine 0");
+    TR_ASSERT(t, lines[3] == "theirs 3");
+    TR_ASSERT(t, lines[8] == "theirs 8");
+    TR_ASSERT(t, !fixture.document->HasConflictOnDisk());
+    TR_ASSERT(t, fixture.document->NumDiskConflicts() == 0);
+    TR_ASSERT(t, fixture.document->IsModified());
+    TR_ASSERT(t, !fixture.document->TakeTheirs());
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_keepmine(ITesting *t) {
+    // Keep yours: a save writes the merged text, yours where you both changed
+    Fixture fixture(t, "merge_keepmine", Numbered(6));
+    fixture.document->ReplaceLineRange(2, 2, {U"mine 2"});
+    auto theirs = Numbered(6);
+    theirs[2] = "theirs 2";
+    theirs[5] = "theirs 5";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    TR_ASSERT(t, fixture.document->HasConflictOnDisk());
+    TR_ASSERT(t, fixture.node->SaveData());
+    TR_ASSERT(t, !fixture.document->HasConflictOnDisk());
+    TR_ASSERT(t, fixture.document->NumDiskConflicts() == 0);
+    auto want = Numbered(6);
+    want[2] = "mine 2";
+    want[5] = "theirs 5";
+    TR_ASSERT(t, ReadBack(fixture.path) == want);
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_again(ITesting *t) {
+    // In conflict, the file rewritten once more elsewhere: merged again from the file as merged, the place kept
+    // (moved with the lines added above it), and taking theirs then gives the newest file's lines there
+    Fixture fixture(t, "merge_again", Numbered(10));
+    fixture.document->ReplaceLineRange(4, 4, {U"mine 4"});
+    auto theirs = Numbered(10);
+    theirs[4] = "theirs 4";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    TR_ASSERT(t, fixture.document->NumDiskConflicts() == 1);
+
+    std::vector<std::string> newer = {"top a", "top b"};
+    for (auto &line : theirs) {
+        newer.push_back(line);
+    }
+    theirs = newer;
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    auto lines = BufferLines(fixture.document);
+    TR_ASSERT(t, lines[0] == "top a");
+    TR_ASSERT(t, lines[6] == "mine 4");
+    TR_ASSERT(t, fixture.document->NumDiskConflicts() == 1);
+    auto &merge = fixture.document->LastDiskMerge();
+    TR_ASSERT(t, (merge.conflicts.size() == 1) && (merge.conflicts[0].first == 6));
+
+    TR_ASSERT(t, fixture.document->TakeTheirs());
+    TR_ASSERT(t, BufferLines(fixture.document) == theirs);
+    // Nothing of yours left: the buffer is the file
+    TR_ASSERT(t, !fixture.document->IsModified());
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_resolved(ITesting *t) {
+    // You make the place what they wrote: no longer in conflict, by the next merge
+    Fixture fixture(t, "merge_resolved", Numbered(6));
+    fixture.document->ReplaceLineRange(1, 1, {U"mine 1"});
+    auto theirs = Numbered(6);
+    theirs[1] = "theirs 1";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    TR_ASSERT(t, fixture.document->NumDiskConflicts() == 1);
+    fixture.document->ReplaceLineRange(1, 1, {U"theirs 1"});
+    fixture.document->ReplaceLineRange(5, 5, {U"mine 5"});
+    theirs[3] = "theirs 3";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    TR_ASSERT(t, fixture.document->NumDiskConflicts() == 0);
+    TR_ASSERT(t, !fixture.document->HasConflictOnDisk());
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_trimmed(ITesting *t) {
+    // An autosave mid-word wrote 'word' for the buffer's 'word ' (trailing blanks trimmed on save, hitlist #83); you
+    // type on. The base is what was written, so theirs - who kept 'word' - didn't change that line: no conflict.
+    Config::Instance()["main"].SetStr("trim_trailing_whitespace", "edited");
+    Fixture fixture(t, "merge_trimmed", Numbered(6));
+    fixture.document->ReplaceLineRange(2, 2, {U"word "});
+    TR_ASSERT(t, fixture.node->SaveData());
+    TR_ASSERT(t, ReadBack(fixture.path)[2] == "word");
+    fixture.document->ReplaceLineRange(2, 2, {U"word more"});
+    auto theirs = ReadBack(fixture.path);
+    theirs[4] = "theirs 4";
+    WriteLines(fixture.path, theirs);
+    fixture.Flush();
+    TR_ASSERT(t, !fixture.document->HasConflictOnDisk());
+    auto lines = BufferLines(fixture.document);
+    TR_ASSERT(t, lines[2] == "word more");
+    TR_ASSERT(t, lines[4] == "theirs 4");
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_reload_merge_notice(ITesting *t) {
+    using kKind = DiskChangeNotice::kKind;
+    // A merge that went through: said calmly, with their lines
+    DiskChangeNotice::Lines lines = {11, 29};
+    auto merged = DiskChangeNotice::For(U"a.c", false, &lines, nullptr, true);
+    TR_ASSERT(t, merged.kind == kKind::kMerged);
+    TR_ASSERT(t, merged.what.find(U"Merged 'a.c'") != std::u32string::npos);
+    TR_ASSERT(t, merged.todo.find(U"lines 12-30 theirs") != std::u32string::npos);
+    // One with places in conflict: the places, '.take theirs'; a conflict without places is way A's
+    std::vector<DiskChangeNotice::Lines> places = {{39, 43}, {79, 79}};
+    auto conflict = DiskChangeNotice::For(U"a.c", true, &lines, &places, true);
+    TR_ASSERT(t, conflict.kind == kKind::kConflict);
+    TR_ASSERT(t, conflict.what.find(U"lines 40-44, 80") != std::u32string::npos);
+    TR_ASSERT(t, conflict.todo.find(U".take theirs") != std::u32string::npos);
+    std::vector<DiskChangeNotice::Lines> none;
+    TR_ASSERT(t, DiskChangeNotice::For(U"a.c", true, nullptr, &none).todo.find(U".take") == std::u32string::npos);
+    std::vector<DiskChangeNotice::Lines> many = {{1, 1}, {5, 5}, {9, 9}, {20, 22}, {30, 30}};
+    TR_ASSERT(t, DiskChangeNotice::For(U"a.c", true, nullptr, &many).what.find(U"and 2 more") != std::u32string::npos);
     return kTR_Pass;
 }

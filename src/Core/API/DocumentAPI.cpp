@@ -154,6 +154,24 @@ bool DocumentAPI::Reload() {
     return true;
 }
 
+int DocumentAPI::NumDiskConflicts() {
+    if ((document == nullptr) || (document->GetDocument() == nullptr)) {
+        return 0;
+    }
+    return (int)document->GetDocument()->NumDiskConflicts();
+}
+
+bool DocumentAPI::TakeTheirs() {
+    if ((document == nullptr) || (document->GetDocument() == nullptr)) {
+        return false;
+    }
+    if (!document->GetDocument()->TakeTheirs()) {
+        return false;
+    }
+    Editor::Instance().TriggerUIRedraw();
+    return true;
+}
+
 bool DocumentAPI::ReformatFile() {
     if ((document == nullptr) || (document->GetDocument() == nullptr)) {
         return false;

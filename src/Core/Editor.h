@@ -217,7 +217,7 @@ namespace gedit {
         // A conflict came or went, or a reload notice did: the bar shows or goes - a relayout (UI thread)
         void OnDiskStateChanged();
         // The shown file was reloaded behind the user's back - the bar says so, and which lines, for a few seconds
-        void NoteReloaded(const Document::Ref &document, DiskChangeNotice::Lines lines);
+        void NoteReloaded(const Document::Ref &document, DiskChangeNotice::Lines lines, bool isMerged = false);
         // For testing - with no parse running
         void SetLibraryNames(LibraryNames::Ref newLibraryNames) {
             libraryNames = std::move(newLibraryNames);

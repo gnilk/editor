@@ -1045,14 +1045,36 @@ std::u32string_view TextBuffer::TextToSave(const std::u32string &text, kTrimTrai
 void TextBuffer::TakeDiskLines() {
     std::hash<std::u32string_view> hasher;
     diskLinesWithTrailing.clear();
+    diskLineHashes.clear();
+    diskLineHashes.reserve(lines.size());
     for (auto &line : lines) {
         line->Lock();
         auto &text = line->Buffer();
         if (!text.empty() && IsTrailingBlank(text.back())) {
             diskLinesWithTrailing.insert(hasher(std::u32string_view(text)));
         }
+        diskLineHashes.push_back(line->ContentHashLocked());
         line->Release();
     }
+}
+
+void TextBuffer::TakeDiskText(const std::vector<std::u32string> &diskLines) {
+    std::hash<std::u32string_view> hasher;
+    diskLinesWithTrailing.clear();
+    std::vector<uint64_t> hashes;
+    hashes.reserve(diskLines.size());
+    for (auto &text : diskLines) {
+        if (!text.empty() && IsTrailingBlank(text.back())) {
+            diskLinesWithTrailing.insert(hasher(std::u32string_view(text)));
+        }
+        hashes.push_back(Line::HashOf(text));
+    }
+    diskLineHashes = hashes;
+    std::lock_guard<std::mutex> guard(cleanBaselineLock);
+    cleanBaseline = std::move(hashes);
+    cleanBaselineEncoding = encoding;
+    cleanBaselineLineEndings = lineEndingsGeneration;
+    hasCleanBaseline = true;
 }
 
 bool TextBuffer::Save(const std::filesystem::path &pathName) {
@@ -1095,6 +1117,8 @@ bool TextBuffer::DoSave(const std::filesystem::path &pathName, bool skipChangeCh
     std::string data(TextEncoding::ByteOrderMark(saveEncoding));
     auto trimPolicy = TrimTrailingPolicy();
     std::unordered_set<size_t> writtenWithTrailing;
+    std::vector<uint64_t> writtenHashes;
+    writtenHashes.reserve(lines.size());
     std::hash<std::u32string_view> hasher;
     for (size_t idxLine = 0; idxLine < lines.size(); idxLine++) {
         size_t idxFailed = 0;
@@ -1102,6 +1126,7 @@ bool TextBuffer::DoSave(const std::filesystem::path &pathName, bool skipChangeCh
         if (!text.empty() && IsTrailingBlank(text.back())) {
             writtenWithTrailing.insert(hasher(text));
         }
+        writtenHashes.push_back(Line::HashOf(text));
         auto ending = lines[idxLine]->GetLineEnding();
         bool isLast = ((idxLine + 1) == lines.size());
         const char32_t *endingText = (isLast && !hasFinalNewline) ? U"" : LineEndings::Text((ending == kLineEnding::kDefault) ? dominant : ending);
@@ -1134,6 +1159,7 @@ bool TextBuffer::DoSave(const std::filesystem::path &pathName, bool skipChangeCh
     }
     encoding = saveEncoding;
     diskLinesWithTrailing = std::move(writtenWithTrailing);
+    diskLineHashes = std::move(writtenHashes);
     // The lines now say what the file has
     lineEndingCounts = {};
     for (size_t idxLine = 0; idxLine < lines.size(); idxLine++) {

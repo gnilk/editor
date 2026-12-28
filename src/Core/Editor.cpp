@@ -1025,13 +1025,13 @@ void Editor::OnDiskStateChanged() {
     TriggerUIRedraw();
 }
 
-void Editor::NoteReloaded(const Document::Ref &document, DiskChangeNotice::Lines lines) {
+void Editor::NoteReloaded(const Document::Ref &document, DiskChangeNotice::Lines lines, bool isMerged) {
     // The notice ends on the timer's thread - the bar goes on the UI thread
     diskChangeNotice.NoteReloaded(document, lines, []() {
         Runloop::PostMessage(0x00, [](uint32_t) {
             Editor::Instance().OnDiskStateChanged();
         });
-    });
+    }, isMerged);
     OnDiskStateChanged();
 }
 

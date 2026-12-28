@@ -89,6 +89,14 @@ namespace gedit {
         static void SplitLines(std::string_view text, std::vector<std::u32string> &outLines);
         // The lines are what the file holds (a reload put them there): not changed, nothing to save
         void MarkInSyncWithDisk(TextEncoding::kEncoding diskEncoding);
+        // The file's lines as this buffer last read or wrote them, as hashes (Line::HashOf) - what was written, trimmed
+        // or not: the base of a merge with the file changed on disk (hitlist #85, LineMerge). UI thread.
+        const std::vector<uint64_t> &DiskLineHashes() const {
+            return diskLineHashes;
+        }
+        // The file holds 'diskLines' now, and the buffer has taken them in by a merge but is still edited: they are
+        // what a save compares against, what undo comes back to as clean, the next merge's base
+        void TakeDiskText(const std::vector<std::u32string> &diskLines);
         // Trailing white space on save (main.trim_trailing_whitespace, hitlist #83): 'edited' (default) trims a line
         // whose text isn't one the file had - a line read and written back untouched keeps its blanks, so a save
         // never rewrites lines nobody edited; 'all' trims every line; 'none' writes lines as they are
@@ -379,6 +387,8 @@ namespace gedit {
         std::vector<uint64_t> cleanBaseline;
         // The file's lines that end in white space, as hashes (TextToSave) - taken on load, save and reload (UI thread)
         std::unordered_set<size_t> diskLinesWithTrailing;
+        // The file's lines as hashes - taken on load, save, reload and merge (UI thread)
+        std::vector<uint64_t> diskLineHashes;
         bool hasCleanBaseline = false;
         TextEncoding::kEncoding cleanBaselineEncoding = TextEncoding::kEncoding::kUTF8;
         std::atomic<TextEncoding::kEncoding> encoding = TextEncoding::kEncoding::kUTF8;

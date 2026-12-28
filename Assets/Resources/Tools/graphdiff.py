@@ -14,7 +14,8 @@
 #   --rows N     at most N member lines on a type (default 8)
 #   --tests      keep the types of test files (utests/, tests/, test_*.cpp); default: left out, named
 #   --nested     draw nested types as their own boxes; default: a line in the type around them
-#   --methods    draw the types that only gained / lost methods; default: a line each above the picture
+#   --methods    draw the types that only gained / lost methods; default: a line each above the picture, unless a
+#                call the change added joins one to a type drawn for its structure - where a feature plugs in (#113)
 #   --values     draw the value types (held by value only, holding no other type - Point, Rect); default: named above
 #   --no-calls   leave out the calls between drawn types no inherits / holds edge joins
 #   --focus NAME one type and its neighbourhood: the types --context steps away (default 1) over inherits / holds at
@@ -27,7 +28,8 @@
 # same colours; grey ones are unchanged. Line styles as typegraph.py: hollow triangle = inherits, solid + filled diamond =
 # owns, dashed + hollow diamond = shares, dotted = borrows. A thin light line with an open arrow, 'calls N' (green) /
 # 'calls N gone' (red): calls the change added / removed between two drawn types nothing else joins ('posts' - in a lambda handed
-# to a poster); the methods are in typediff's report.
+# to a poster); the methods are in typediff's report. A call that only moved between methods of the same two types is not
+# counted, nor a pair whose only calls reach 'Instance' (a singleton, not a link). The legend names only what is drawn.
 #
 # As .svg it is the graph view's document (#72, docs/graph-view.md): every type, row, edge and folder carries an id and
 # a class saying what it is, a type and a row link to their line ('src/Core/Document.h#L20', from the project root) and
@@ -100,6 +102,7 @@ class Picture:
         self.folded_methods = []                        # types whose methods only changed, a line each above it
         self.move_how = {(m.source, m.target): m.how for m in diff.moves}
         self.member_places = None                       # (type, member) -> (file, line), now - member_place
+        self.net_calls_cache = None                     # net_calls
         self.focus = self.resolve_focus(a.focus) if getattr(a, "focus", None) else None
         if self.focus:
             self.nodes = self.neighbourhood(self.focus, a.context)
@@ -132,11 +135,61 @@ class Picture:
                 self.left_out[f"over --max {self.a.max}"].append(short_name(change.name))
             else:
                 chosen.append(change.name)
+        self.promote_hooks(chosen)
         # A nested type whose outer one is unchanged: the outer one comes in, to carry the line
         for outer in self.nested_rows:
             if outer not in self.diff.types and not (not self.a.tests and is_test_file(self.diff.model_of(outer).types[outer]["file"])):
                 chosen.append(outer)
         return chosen
+
+    # A type whose only change is methods is drawn when a call the change added joins it to a type drawn for its
+    # structure (added, changed) - the place a feature is plugged in (#113: ActionHelper::ShowAllActions creating
+    # AllActionsModal). One step: a methods-only type joined only to another methods-only one stays a line.
+    def promote_hooks(self, chosen):
+        if self.a.methods:
+            return
+        drawn = {name for name in chosen if self.diff.types[name].state in ("added", "removed")
+                 or self.diff.types[name].weight > WEIGHT_METHODS}
+        joined = collections.defaultdict(set)
+        for (source, target, state) in self.net_calls():
+            if state == "added":
+                joined[source].add(target)
+                joined[target].add(source)
+        for name in list(self.folded_methods):
+            if not (joined[name] & drawn):
+                continue
+            if len(chosen) >= self.a.max:
+                self.left_out[f"over --max {self.a.max}"].append(short_name(name))
+            else:
+                chosen.append(name)
+            self.folded_methods.remove(name)
+
+    # The calls the change added / removed between two types, as drawn (nested ones lifted): (source, target, state) ->
+    # ['Caller -> Callee', ...]. A call that only moved between methods of the same two types (OnActivate's -> Instance
+    # now KeymapName's) cancels against its removal; a pair whose only calls are to 'Instance' - a singleton reached,
+    # not a link - is left out.
+    def net_calls(self):
+        if self.net_calls_cache is not None:
+            return self.net_calls_cache
+        texts = collections.defaultdict(list)
+        for call in self.diff.calls:
+            source, target = self.lift(call.source), self.lift(call.target)
+            if source != target:
+                texts[(source, target, call.state)].extend(call.calls)
+        out = {}
+        for (source, target, state), rows in texts.items():
+            other = collections.Counter(callee_of(text) for text in texts.get((source, target, OTHER_STATE[state]), []))
+            kept = []
+            for text in rows:
+                callee = callee_of(text)
+                if other[callee] > 0:
+                    other[callee] -= 1
+                else:
+                    kept.append(text)
+            if kept and any(callee_of(text) != "Instance" for text in kept):
+                out[(source, target, state)] = kept
+        self.net_calls_cache = out
+        return out
 
     # 'struct Extents' - a line in the type around it; the nested type's name, for the line's link
     def nested_row(self, change):
@@ -315,17 +368,16 @@ class Picture:
         joined |= {frozenset((self.lift(m.source), self.lift(m.target))) for m in self.diff.moves}
         counts = collections.defaultdict(lambda: [0, 0])     # (source, target, state) -> [calls, posts]
         texts = collections.defaultdict(list)                # (source, target, state) -> 'Load -> Load', for the tooltip
-        for call in self.diff.calls:
-            source, target = self.lift(call.source), self.lift(call.target)
-            if (source not in self.nodes) or (target not in self.nodes) or (source == target):
+        for (source, target, state), rows in self.net_calls().items():
+            if (source not in self.nodes) or (target not in self.nodes):
                 continue
             if frozenset((source, target)) in joined:
                 continue
             if self.focus and self.focus not in (source, target):
                 continue
-            for text in call.calls:
-                counts[(source, target, call.state)][1 if text.endswith(")") and "(via " in text else 0] += 1
-                texts[(source, target, call.state)].append(text)
+            for text in rows:
+                counts[(source, target, state)][1 if text.endswith(")") and "(via " in text else 0] += 1
+                texts[(source, target, state)].append(text)
         for (source, target, state), (calls, posts) in sorted(counts.items()):
             words = [f"calls {calls}"] * bool(calls) + [f"posts {posts}"] * bool(posts)
             label = ", ".join(words) if state == "added" else ", ".join(words) + " gone"
@@ -471,12 +523,15 @@ class Picture:
                 lines.append(f'<font point-size="10" color="#555555">    ... {len(methods) - HEADER_TYPES} more</font>')
         if diff.left_out:
             lines.append(f'<font color="#777777">not read: {len(diff.left_out)} untracked files no build file names</font>')
+        # Only the kinds the picture has - a legend naming 'changed' with nothing amber implies changes (#113)
+        present = {self.state_of(name) for name in self.nodes}
         legend = "".join(f'<td bgcolor="{NODE_STYLE[s][0]}" border="1" color="{NODE_STYLE[s][1]}"> {label} </td><td> </td>'
                          for s, label in (("added", "added"), ("removed", "removed"), ("changed", "changed"),
-                                          ("methods", "methods only"), ("context", "unchanged")))
+                                          ("methods", "methods only"), ("context", "unchanged")) if s in present)
         rows = "".join(f'<tr><td align="left" colspan="10">{line}</td></tr>' for line in lines)
-        return (f'<table border="0" cellborder="0" cellspacing="2">{rows}'
-                f'<tr><td align="left"><table border="0" cellspacing="0" cellpadding="2"><tr>{legend}</tr></table></td></tr></table>')
+        if legend:
+            rows += f'<tr><td align="left"><table border="0" cellspacing="0" cellpadding="2"><tr>{legend}</tr></table></td></tr>'
+        return f'<table border="0" cellborder="0" cellspacing="2">{rows}</table>'
 
 
     def sign_of(self, name):
@@ -538,6 +593,14 @@ def cut_list(names, width):
 def is_test_file(path):
     parts = path.split("/")
     return bool(TEST_FOLDERS & set(parts[:-1])) or parts[-1].startswith("test_")
+
+
+OTHER_STATE = {"added": "removed", "removed": "added"}
+
+
+# 'Load -> Decode (via PostMessage)' -> 'Decode'
+def callee_of(text):
+    return text.split(" -> ", 1)[-1].split(" (", 1)[0]
 
 
 def short_name(name):

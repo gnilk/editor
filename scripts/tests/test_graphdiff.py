@@ -121,6 +121,78 @@ class DotText(unittest.TestCase):
         self.assertIn('id="folder:src/Core/Editor"; class="folder"', text)
 
 
+# #113: a methods-only type gets a box when a call the change added joins it to a type drawn for its structure
+HOOK_BASE = {"Helper": {"methods": {"Old": 3}}, "Api": {"methods": {"Run": 4}}, "Util": {"methods": {"Do": 5}},
+             "View": {"methods": {"Draw": 6}}}
+HOOK_NOW = {"Helper": {"methods": {"Old": 3, "ShowModal": 4}}, "Api": {"methods": {"Run": 4, "RunMore": 5}},
+            "Util": {"methods": {"Do": 5, "DoMore": 6}}, "View": {"methods": {"Draw": 6, "Name": 7}},
+            "Modal": {"members": {"rows": ("int", 2)}, "methods": {"Create": 3}}}
+
+
+def call(source, target, state, *calls):
+    change = structdiff.CallChange(source, target, state)
+    change.calls = list(calls)
+    return change
+
+
+def hook_picture(calls, **overrides):
+    diff = structdiff.StructDiff(export(HOOK_BASE), export(HOOK_NOW))
+    diff.calls = calls
+    return graphdiff.Picture(diff, options(**{"methods": False, **overrides}))
+
+
+class Hooks(unittest.TestCase):
+    def test_a_call_into_a_new_type_draws_its_caller(self):
+        picture = hook_picture([call("Helper", "Modal", "added", "ShowModal -> Create")])
+        self.assertIn("Helper", picture.nodes)
+        self.assertNotIn("Helper", picture.folded_methods)
+        self.assertEqual(picture.state_of("Helper"), "methods")
+
+    def test_a_call_out_of_a_new_type_draws_its_callee(self):
+        picture = hook_picture([call("Modal", "Util", "added", "Create -> DoMore")])
+        self.assertIn("Util", picture.nodes)
+
+    # One step: joined only to a methods-only type, even a drawn one, it stays a line
+    def test_one_step(self):
+        picture = hook_picture([call("Helper", "Modal", "added", "ShowModal -> Create"),
+                                call("Api", "Helper", "added", "RunMore -> ShowModal")])
+        self.assertIn("Helper", picture.nodes)
+        self.assertNotIn("Api", picture.nodes)
+        self.assertIn("Api", picture.folded_methods)
+
+    # Reaching a singleton is not a link
+    def test_instance_only_is_no_link(self):
+        picture = hook_picture([call("Modal", "Util", "added", "Create -> Instance")])
+        self.assertNotIn("Util", picture.nodes)
+
+    # A call that only moved between the methods of the same two types cancels against its removal
+    def test_moved_calls_cancel(self):
+        picture = hook_picture([call("Modal", "View", "added", "Create -> Draw"),
+                                call("Modal", "View", "removed", "Old -> Draw")])
+        self.assertNotIn("View", picture.nodes)
+        self.assertEqual(picture.net_calls(), {})
+        kept = hook_picture([call("Modal", "View", "added", "Create -> Draw", "Create -> Name"),
+                             call("Modal", "View", "removed", "Old -> Draw")])
+        self.assertEqual(kept.net_calls(), {("Modal", "View", "added"): ["Create -> Name"]})
+
+    # The calls line between them, and --methods still draws them all
+    def test_calls_line_and_methods_flag(self):
+        out = io.StringIO()
+        picture = hook_picture([call("Helper", "Modal", "added", "ShowModal -> Create")])
+        picture.write_dot(out)
+        self.assertIn('id="call:Helper->Modal:added"', out.getvalue())
+        everything = hook_picture([], methods=True)
+        self.assertTrue({"Helper", "Api", "Util", "View"} <= everything.nodes)
+
+    # The legend names only the kinds the picture has
+    def test_legend_only_present_kinds(self):
+        text = dot_text({"A": {}}, {"A": {}, "B": {}})
+        legend = text[text.index("label=<"):text.index("labelloc")]
+        self.assertIn(" added ", legend)
+        self.assertNotIn(" changed ", legend)
+        self.assertNotIn(" methods only ", legend)
+
+
 # The graph view's Enter (#72 step 4): one type and what is around it
 FOCUS_BASE = {"Document": {"members": {"buffer": ("TextBuffer", 12)}},
               "TextBuffer": {}, "Holder": {"members": {"doc": ("Document", 3), "other": ("Far", 4)}},

@@ -36,15 +36,24 @@ void GraphView::ReInitView() {
     SetDocument(Editor::Instance().GetActiveDocument());
 }
 
-// Another document opens at fit; the same one keeps its zoom and pan (a re-run of the tool reloads it in place)
+// Another document shows where it was left (its PictureView - fit when never zoomed); the same one keeps its zoom and
+// pan (a re-run of the tool reloads it in place)
 void GraphView::SetDocument(Document::Ref newDocument) {
     if (newDocument != document) {
-        zoom = ImageViewport::kZoomFit;
-        centre = {};
+        auto place = (newDocument != nullptr) ? newDocument->GetPictureView() : PictureView();
+        zoom = place.zoom;
+        centre = place.centre;
         drawing = nullptr;
         parsedBuffer = nullptr;
     }
     document = newDocument;
+}
+
+// The zoom and pan go with the document
+void GraphView::StorePlace() {
+    if (document != nullptr) {
+        document->SetPictureView({zoom, centre});
+    }
 }
 
 void GraphView::OnActivate(bool isActivated) {
@@ -207,6 +216,7 @@ void GraphView::ZoomTo(float newZoom, const PixelPoint &anchor) {
     }
     centre = ImageViewport::ZoomAround(extents.drawing, extents.view, zoom, centre, newZoom, anchor);
     zoom = newZoom;
+    StorePlace();
     InvalidateView();
 }
 
@@ -216,6 +226,7 @@ void GraphView::PanBy(const PixelPoint &screenDelta) {
         return;
     }
     centre = ImageViewport::Pan(extents.drawing, extents.view, zoom, centre, screenDelta);
+    StorePlace();
     InvalidateView();
 }
 

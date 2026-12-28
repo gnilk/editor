@@ -4,14 +4,14 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 
 ## 2026-12-28 - #72 step 2: the graph view (on `feature/graph-view`, not merged)
 
-- [ ] `.run graphdiff fixture/image-view-base` on the repo: `graphdiff.svg` opens drawn, at fit (`GRF`, `graph · 19
+- [x] `.run graphdiff fixture/image-view-base` on the repo: `graphdiff.svg` opens drawn, at fit (`GRF`, `graph · 19
       types`, the zoom on the right of the status line)
-- [ ] zoom: the image view's keys (in / out / fit the view / 1:1), Alt+wheel and a pinch around the pointer - the text
+- [x] zoom: the image view's keys (in / out / fit the view / 1:1), Alt+wheel and a pinch around the pointer - the text
       stays sharp, rows fit their boxes once zoomed in a little; pan: wheel / two fingers, arrows, a left drag
-- [ ] run it again: it reloads where it is (same zoom and place)
-- [ ] Alt+R shows the XML, an edit there (a colour in a `fill=`), Alt+I: drawn with the change; Alt+H the bytes
+- [x] run it again: it reloads where it is (same zoom and place)
+- [x] Alt+R shows the XML, an edit there (a colour in a `fill=`), Alt+I: drawn with the change; Alt+H the bytes
 - [ ] an SVG that isn't a graph (an icon of your own): drawn as far as it goes, the status line says what was left out
-- [ ] the light theme and a dark one: the white drawing on the editor background reads fine (or say what you'd want)
+- [x] the light theme and a dark one: the white drawing on the editor background reads fine (or say what you'd want)
 
 ## 2026-12-27 - #73 steps 6-7: nested type moves, calls between types (on dev 00668a06, Mac hand-tested)
 

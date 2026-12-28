@@ -43,6 +43,13 @@ namespace gedit {
         void ReInitView() override;
 
         void SetDocument(Document::Ref newDocument);
+        // The zoom (ImageViewport's: 0 is fit) and the point at the view's centre - the document's, as last left
+        float Zoom() const {
+            return zoom;
+        }
+        const PixelPoint &Centre() const {
+            return centre;
+        }
 
         const std::u32string &GetStatusBarAbbreviation() override {
             static std::u32string abbr = U"IMG";
@@ -87,6 +94,7 @@ namespace gedit {
         void OnWheel(const MouseEvent &mouseEvent);
         void ZoomTo(float newZoom, const PixelPoint &anchor);
         void PanBy(const PixelPoint &screenDelta);
+        void StorePlace();
         Extents CurrentExtents();
         PixelPoint PointerInView(const MouseEvent &mouseEvent);
         PixelPoint ViewCentre(const Extents &extents) const;

@@ -32,6 +32,7 @@ extern "C" {
     DLL_EXPORT int test_graphview_fittext(ITesting *t);
     DLL_EXPORT int test_graphview_dashes(ITesting *t);
     DLL_EXPORT int test_graphview_fontsizes(ITesting *t);
+    DLL_EXPORT int test_graphview_keepsplace(ITesting *t);
 }
 
 namespace {
@@ -221,5 +222,25 @@ DLL_EXPORT int test_graphview_fontsizes(ITesting *t) {
     }
     // A smooth zoom from 4 to 96 makes a few dozen fonts, not hundreds
     TR_ASSERT(t, kept.size() < 45);
+    return kTR_Pass;
+}
+
+// Zoom and pan belong to the document: switching to another file and back shows the drawing where it was; a document
+// never zoomed opens at fit
+DLL_EXPORT int test_graphview_keepsplace(ITesting *t) {
+    auto first = OpenDocument(WriteFile("first.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 20\"/>\n"));
+    auto second = OpenDocument(WriteFile("second.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 20\"/>\n"));
+    TR_ASSERT(t, (first != nullptr) && (second != nullptr));
+    GraphView view;
+    view.SetDocument(first);
+    TR_ASSERT(t, ImageViewport::IsFit(view.Zoom()));
+    // Where the user left it (as a zoom / pan stores it)
+    first->SetPictureView({2.0f, {30.0f, 12.0f}});
+    view.SetDocument(first);
+    view.SetDocument(second);
+    TR_ASSERT(t, ImageViewport::IsFit(view.Zoom()));
+    view.SetDocument(first);
+    TR_ASSERT(t, IsNear(view.Zoom(), 2.0f));
+    TR_ASSERT(t, IsNear(view.Centre().x, 30.0f) && IsNear(view.Centre().y, 12.0f));
     return kTR_Pass;
 }

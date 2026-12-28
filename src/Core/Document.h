@@ -253,6 +253,13 @@ namespace gedit {
         void SetViewMode(DocumentViewMode newViewMode) {
             documentViewState->viewMode = newViewMode;
         }
+        // A drawn document's zoom and pan (ImageView, GraphView)
+        const PictureView &GetPictureView() const {
+            return documentViewState->pictureView;
+        }
+        void SetPictureView(const PictureView &newPictureView) {
+            documentViewState->pictureView = newPictureView;
+        }
 
         // Soft-wrap: the editor view pushes its mode + content width; editor and gutter both draw from
         // GetVisibleRows() (see DocumentViewState::ProjectVisibleRows).

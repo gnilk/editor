@@ -36,13 +36,21 @@ void ImageView::ReInitView() {
     SetDocument(Editor::Instance().GetActiveDocument());
 }
 
-// Another document opens at fit
+// Another document shows where it was left (its PictureView - fit when never zoomed)
 void ImageView::SetDocument(Document::Ref newDocument) {
     if (newDocument != document) {
-        zoom = ImageViewport::kZoomFit;
-        centre = {};
+        auto place = (newDocument != nullptr) ? newDocument->GetPictureView() : PictureView();
+        zoom = place.zoom;
+        centre = place.centre;
     }
     document = newDocument;
+}
+
+// The zoom and pan go with the document
+void ImageView::StorePlace() {
+    if (document != nullptr) {
+        document->SetPictureView({zoom, centre});
+    }
 }
 
 void ImageView::OnActivate(bool isActivated) {
@@ -182,6 +190,7 @@ void ImageView::ZoomTo(float newZoom, const PixelPoint &anchor) {
     }
     centre = ImageViewport::ZoomAround(extents.image, extents.view, zoom, centre, newZoom, anchor);
     zoom = newZoom;
+    StorePlace();
     InvalidateView();
 }
 
@@ -192,6 +201,7 @@ void ImageView::PanBy(const PixelPoint &screenDelta) {
         return;
     }
     centre = ImageViewport::Pan(extents.image, extents.view, zoom, centre, screenDelta);
+    StorePlace();
     InvalidateView();
 }
 

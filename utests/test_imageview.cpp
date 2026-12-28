@@ -55,6 +55,7 @@ extern "C" {
     DLL_EXPORT int test_imageview_reload(ITesting *t);
     DLL_EXPORT int test_imageview_filebytes(ITesting *t);
     DLL_EXPORT int test_imageview_bytenav(ITesting *t);
+    DLL_EXPORT int test_imageview_keepsplace(ITesting *t);
 }
 
 namespace {
@@ -584,5 +585,24 @@ DLL_EXPORT int test_imageview_bytenav(ITesting *t) {
         caret = HexView::ComputeByteNavTarget(buffer->FileBytes()->Size(), caret, kUIAction::kUIActionLineRight, rows, 4);
         TR_ASSERT(t, caret == i + 1);
     }
+    return kTR_Pass;
+}
+
+// Zoom and pan belong to the document: another image and back shows the first where it was left
+DLL_EXPORT int test_imageview_keepsplace(ITesting *t) {
+    auto workspace = Editor::Instance().GetWorkspace();
+    auto firstNode = workspace->NewDocumentWithFileRef(CopyFixture(kFixture, "place1.png"));
+    auto secondNode = workspace->NewDocumentWithFileRef(CopyFixture(kFixture, "place2.png"));
+    TR_ASSERT(t, (firstNode != nullptr) && (secondNode != nullptr));
+    auto first = firstNode->GetDocument();
+    auto second = secondNode->GetDocument();
+    ImageView view;
+    view.SetDocument(first);
+    TR_ASSERT(t, ImageViewport::IsFit(view.Zoom()));
+    first->SetPictureView({4.0f, {1.5f, 2.0f}});
+    view.SetDocument(second);
+    TR_ASSERT(t, ImageViewport::IsFit(view.Zoom()));
+    view.SetDocument(first);
+    TR_ASSERT(t, IsNear(view.Zoom(), 4.0f) && IsNear(view.Centre().x, 1.5f) && IsNear(view.Centre().y, 2.0f));
     return kTR_Pass;
 }

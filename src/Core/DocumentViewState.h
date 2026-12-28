@@ -20,6 +20,7 @@
 #include "Core/DocumentViewMode.h"
 #include "Core/Line.h"
 #include "Core/WrapProjection.h"
+#include "Core/UI/Graphics/Pixels.h"
 #include "Core/Session/SessionState.h"   // DocumentSession (the serialised form)
 
 namespace gedit {
@@ -128,6 +129,14 @@ namespace gedit {
 
     };
 
+    // Where a drawn document (an image, an SVG) is zoomed and panned to - ImageView's / GraphView's zoom (0: fit,
+    // ImageViewport's) and the point of the picture at the view's centre. Kept with the document, so switching to another
+    // file and back shows it where it was.
+    struct PictureView {
+        float zoom = 0.0f;
+        PixelPoint centre = {};
+    };
+
     // Per-view editing state. Held by Document as a Ref (referenced, not fused) so it can later be
     // owned by a view-item instead, with the Document keeping a saved snapshot.
     class DocumentViewState {
@@ -162,6 +171,7 @@ namespace gedit {
         // content width (a property of the view, not the document).
         WrapMode wrapMode = WrapMode::kNone;
         int wrapWidth = 0;
+        PictureView pictureView = {};
     };
 }
 

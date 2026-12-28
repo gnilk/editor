@@ -111,6 +111,14 @@ bool LineDiff::Changes::IsEmpty() const {
 LineDiff::Changes LineDiff::Compute(const std::vector<uint64_t> &base, const std::vector<uint64_t> &current, size_t maxEdits) {
     Changes changes;
     changes.marks.assign(current.size(), kNone);
+    for (auto &hunk : Hunks(base, current, maxEdits)) {
+        MarkHunk(changes.marks, hunk.currentStart, hunk.baseCount, hunk.currentCount);
+    }
+    return changes;
+}
+
+std::vector<LineDiff::Hunk> LineDiff::Hunks(const std::vector<uint64_t> &base, const std::vector<uint64_t> &current, size_t maxEdits) {
+    std::vector<Hunk> hunks;
 
     // The same start and end take most of a file with a few changes
     size_t numStart = 0;
@@ -125,38 +133,84 @@ LineDiff::Changes LineDiff::Compute(const std::vector<uint64_t> &base, const std
     int n = (int)(base.size() - numStart - numEnd);
     int m = (int)(current.size() - numStart - numEnd);
     if ((n == 0) && (m == 0)) {
-        return changes;
+        return hunks;
     }
 
     std::vector<kOp> ops;
     if (!ShortestScript(base.data() + numStart, n, current.data() + numStart, m, maxEdits, ops)) {
-        MarkHunk(changes.marks, numStart, (size_t)n, (size_t)m);
-        return changes;
+        hunks.push_back({numStart, (size_t)n, numStart, (size_t)m});
+        return hunks;
     }
 
+    size_t idxBase = numStart;
     size_t idxCurrent = numStart;
-    size_t numRemoved = 0;
-    size_t numAdded = 0;
+    Hunk open = {};
+    bool isOpen = false;
     auto flush = [&]() {
-        if ((numRemoved > 0) || (numAdded > 0)) {
-            MarkHunk(changes.marks, idxCurrent - numAdded, numRemoved, numAdded);
+        if (isOpen) {
+            hunks.push_back(open);
+            isOpen = false;
         }
-        numRemoved = 0;
-        numAdded = 0;
     };
     for (auto op : ops) {
         if (op == kOp::kEqual) {
             flush();
+            idxBase++;
             idxCurrent++;
-        } else if (op == kOp::kDelete) {
-            numRemoved++;
+            continue;
+        }
+        if (!isOpen) {
+            open = {idxBase, 0, idxCurrent, 0};
+            isOpen = true;
+        }
+        if (op == kOp::kDelete) {
+            open.baseCount++;
+            idxBase++;
         } else {
-            numAdded++;
+            open.currentCount++;
             idxCurrent++;
         }
     }
     flush();
-    return changes;
+    return hunks;
+}
+
+std::vector<LineDiff::Row> LineDiff::AlignedRows(const std::vector<Hunk> &hunks, size_t numBase, size_t numCurrent) {
+    std::vector<Row> rows;
+    size_t idxBase = 0;
+    size_t idxCurrent = 0;
+    // The equal lines up to a hunk (or the end) - the same count on both sides
+    auto equalUpTo = [&](size_t baseEnd) {
+        while ((idxBase < baseEnd) && (idxBase < numBase) && (idxCurrent < numCurrent)) {
+            rows.push_back({kRow::kEqual, idxBase, idxCurrent});
+            idxBase++;
+            idxCurrent++;
+        }
+    };
+    for (auto &hunk : hunks) {
+        equalUpTo(hunk.baseStart);
+        auto numPaired = std::min(hunk.baseCount, hunk.currentCount);
+        for (size_t i = 0; i < numPaired; i++) {
+            rows.push_back({kRow::kChanged, idxBase++, idxCurrent++});
+        }
+        for (size_t i = numPaired; i < hunk.baseCount; i++) {
+            rows.push_back({kRow::kRemoved, idxBase++, kNoLine});
+        }
+        for (size_t i = numPaired; i < hunk.currentCount; i++) {
+            rows.push_back({kRow::kAdded, kNoLine, idxCurrent++});
+        }
+    }
+    // What is left is equal - unless the hunks don't belong to these sizes; then nothing past the shorter side is paired
+    while ((idxBase < numBase) && (idxCurrent < numCurrent)) {
+        rows.push_back({kRow::kEqual, idxBase++, idxCurrent++});
+    }
+    while (idxBase < numBase) {
+        rows.push_back({kRow::kRemoved, idxBase++, kNoLine});
+    }
+    while (idxCurrent < numCurrent) {
+        rows.push_back({kRow::kAdded, kNoLine, idxCurrent++});
+    }
+    return rows;
 }
 
 LineDiff::Changes LineDiff::AllAdded(size_t numLines) {

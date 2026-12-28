@@ -105,10 +105,10 @@ commands:
   -
     name: diff
     short: diff
-    description: "Diff: the file in front against a revision, side by side (Alt+G) - HEAD (the default), BP (where this branch left its trunk: diff.base_branch, else main), or any revision ('HEAD~3', a hash); none - the one it has"
+    description: "Diff: the file in front against a revision, side by side (Alt+G) - HEAD (the default), BP (where this branch left its trunk: diff.base_branch, else main), LIST (pick one of the commits that changed the file), or any revision ('HEAD~3', a hash); none - the one it has"
     script: Scripts/diff.js
     arguments:
-      - string, HEAD | BP | revision (optional)
+      - string, HEAD | BP | LIST | revision (optional)
   -
     name: action
     short: ea

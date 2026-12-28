@@ -34,6 +34,16 @@ namespace gedit {
             int width = 0;
             int numberWidth = 0;
         };
+        // A change as the window version joins its two sides between the panes: from the base's lines on the left
+        // ('leftRows' rows from body row 'y', 0: the place they were removed at) to the new lines on the right
+        struct Joint {
+            int y = 0;              // the first row, from the body's top (can be above it - a change scrolled half out)
+            int leftRows = 0;
+            int rightRows = 0;
+        };
+        // Columns between the panes: one mark in cells, room for the shapes when there are pixels
+        static constexpr int kSeparatorCells = 1;
+        static constexpr int kSeparatorPixelCells = 4;
     public:
         DiffView() = default;
         explicit DiffView(const Rect &rect) : ViewBase(rect) {
@@ -64,7 +74,9 @@ namespace gedit {
             return topRow;
         }
         // The two panes and the column between them for a view 'width' wide, numbers wide enough for 'numLines'
-        static void Layout(int width, size_t numLines, PaneLayout &left, PaneLayout &right, int &separator);
+        static void Layout(int width, size_t numLines, int separatorWidth, PaneLayout &left, PaneLayout &right, int &separator);
+        // The changes with a row in 'height' rows from 'topRow' - each run of changed rows one joint
+        static std::vector<Joint> Joints(const std::vector<DiffProjection::ViewRow> &rows, size_t topRow, int height);
         // A line's cells from column 'leftColumn', 'width' of them: tabs expanded, the line's colours, 'rowBg' behind,
         // 'spanBg' behind the changed spans (character indexes)
         static std::vector<Cell> LineCells(Line &line, int tabSize, int leftColumn, int width, const ColorRGBA &defaultFg,
@@ -88,6 +100,7 @@ namespace gedit {
             ColorRGBA cursor;
             ColorRGBA added;
             ColorRGBA removed;
+            ColorRGBA modified;
         };
     private:
         void EnsureDiff();
@@ -99,11 +112,12 @@ namespace gedit {
         Colours CurrentColours();
         void DrawHeader(const DrawContext &dc, const Colours &colours, int width);
         void DrawRow(const DrawContext &dc, const Colours &colours, int y, size_t idxRow, const PaneLayout &left,
-                     const PaneLayout &right, int separator);
+                     const PaneLayout &right, int separator, int separatorWidth);
         void DrawPane(const DrawContext &dc, const Colours &colours, int y, const PaneLayout &pane, TextBuffer *buffer,
                       size_t idxLine, const ColorRGBA &rowBg, const std::vector<DiffProjection::Span> &spans,
-                      const ColorRGBA &spanBg);
+                      const ColorRGBA &spanBg, bool isCursor);
         void DrawCells(const DrawContext &dc, int x, int y, const std::vector<Cell> &cells);
+        void DrawJoints(const DrawContext &dc, const Colours &colours, int separator, int separatorWidth);
         void DrawMessage(const DrawContext &dc, const Colours &colours, const std::u32string &text);
     private:
         Document::Ref document = nullptr;

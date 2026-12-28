@@ -2118,7 +2118,7 @@ def view_modes(n):
         g.kill()
 
 
-@check("#68 Diff view: Alt+G shows the file against HEAD side by side - an unsaved edit in it, N steps to the change, Enter opens the text there; '.diff HEAD~1' / '.diff BP' / a bad revision")
+@check("#68 Diff view: Alt+G shows the file against HEAD side by side - an unsaved edit in it, N steps to the change, Enter opens the text there; '.diff HEAD~1' / '.diff BP' / '.diff LIST' / a bad revision")
 def diff_view(n):
     sb, work = sandbox('diff_view')
     lines = [f'line {i}' for i in range(60)]
@@ -2155,6 +2155,14 @@ def diff_view(n):
         g.type('.diff BP', wait=0.2)
         g.send(ENTER, 1.0)
         n(g.wait_for(lambda g: has(g, 'BP: main'), 4), '.diff BP: the branch point with main')
+        g.type('.diff LIST', wait=0.2)
+        g.send(ENTER, 1.0)
+        n(g.wait_for(lambda g: has(g, 'Commit:') and has(g, 'second') and has(g, 'first'), 4),
+          '.diff LIST: the commits that changed the file')
+        g.type('fir', wait=0.4)
+        n(g.wait_for(lambda g: has(g, 'first') and not has(g, '  second'), 2), '... typing filters them')
+        g.send(ENTER, 1.2)
+        n(g.wait_for(lambda g: row(g, 'line 30', 'line thirty'), 4), '... Enter: the diff against the one picked')
         # From quick mode in the editor (Esc, then the command): the diff view's own keys right after, no focus dance
         g.send(alt('e'), 0.4)
         g.send(alt('r'), 0.6)

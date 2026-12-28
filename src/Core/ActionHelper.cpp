@@ -14,6 +14,9 @@
 #include "Core/Editor/Modals/QuickOpenModal.h"
 #include "Core/Editor/Modals/BuildMessagesModal.h"
 #include "Core/Editor/Modals/AllActionsModal.h"
+#include "Core/Editor/Modals/CommitListModal.h"
+#include "Core/Git/GitRevision.h"
+#include "Core/Runloop.h"
 #include "Core/PathUtil.h"
 #include "Core/UnicodeHelper.h"
 #include "Core/Session/SessionManager.h"
@@ -571,7 +574,8 @@ std::vector<std::string> ActionHelper::ShowDiff(const std::string &base) {
         return {"No text to diff - this file isn't read as text"};
     }
     if (base == "LIST") {
-        return {"'.diff LIST' (pick a commit from a list) comes with the next step - meanwhile a revision: '.diff HEAD~3', '.diff <hash>'"};
+        ShowCommitList(document);
+        return {};
     }
     if (!base.empty()) {
         document->SetDiffBase(base);
@@ -684,4 +688,25 @@ std::vector<std::string> ActionHelper::RunActionByName(const std::string &name) 
         return {UnicodeHelper::utf32to8(error)};
     }
     return {};
+}
+
+// '.diff LIST': git answers in the background, the list opens on the main thread - for the file that was in front
+void ActionHelper::ShowCommitList(const Document::Ref &document) {
+    static constexpr size_t kNumCommits = 15;
+    GitRevision::Log(document->GetPath(), kNumCommits, [document](const std::vector<GitRevision::Commit> &commits, const std::string &error) {
+        Runloop::PostMessage(0x00, [document, commits, error](uint32_t) {
+            auto &editor = Editor::Instance();
+            if (!error.empty() || commits.empty()) {
+                editor.ShowStatusMessage(error.empty() ? std::u32string(U"No commit has changed this file") : UnicodeHelper::utf8to32(error));
+                return;
+            }
+            if ((editor.GetActiveDocument() != document) || !RuntimeConfig::Instance().HasRootView()) {
+                return;
+            }
+            auto modal = std::make_unique<CommitListModal>(document, commits);
+            auto commitList = modal.get();
+            RuntimeConfig::Instance().GetRootViewAs<RootView>()->ShowModal(std::move(modal));
+            commitList->SetQuery(U"");
+        });
+    });
 }

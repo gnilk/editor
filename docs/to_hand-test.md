@@ -9,6 +9,8 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [x] zoom: the image view's keys (in / out / fit the view / 1:1), Alt+wheel and a pinch around the pointer - the text
       stays sharp, rows fit their boxes once zoomed in a little; pan: wheel / two fingers, arrows, a left drag
 - [x] run it again: it reloads where it is (same zoom and place)
+- [ ] zoom / pan the graph, switch to another file (`to_hand-test.md`) and back: the graph is where you left it (an
+      image too) - fixed 12-28 (436321d7) after your try: the view went back to fit on every switch
 - [x] Alt+R shows the XML, an edit there (a colour in a `fill=`), Alt+I: drawn with the change; Alt+H the bytes
 - [ ] an SVG that isn't a graph (an icon of your own): drawn as far as it goes, the status line says what was left out
 - [x] the light theme and a dark one: the white drawing on the editor background reads fine (or say what you'd want)

@@ -2,7 +2,7 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-28 - #68 steps 1-2: the diff view (on `feature/diff-view`, Mac hand-tested)
+## 2026-12-28 - #68 steps 1-2: the diff view (on dev, Mac hand-tested)
 
 - [x] a file with changes against HEAD, Alt+G: base left, now right; added / removed / changed rows tinted, the changed
       part of a line stronger - readable in the default theme and in Dark 2026
@@ -17,6 +17,17 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [x] `.diff HEAD~40` from quick mode (Esc): N / P / C at once; closed and opened again: the text; a restart: the diff
       back, against HEAD~40 (fixed 12-28, the user)
 
+## 2026-12-28 - #111: All Actions (on dev, Mac hand-tested)
+
+- [x] Cmd+Shift+A in the editor: the list says 'All actions - text view', each row with its keys (Show open files
+      Cmd+E); type 'base go' - Goto base; Enter jumps as Cmd+B would
+- [x] Cmd+Shift+A in a graph (`graphdiff.svg`): 'All actions - graph view', Graph focus with Enter, Graph live with L;
+      run Graph live from the list - the graph goes live
+- [x] Cmd+Shift+A in the terminal: the terminal's keys (Cmd+T new terminal); Esc closes, the focus back in the terminal
+- [x] Cmd+B (Go to base) with a graph in front: the status line says it needs the text view - nothing else happens
+- [x] `.ea` in the terminal: the list for the editor (its keys); `.ea GotoBase` at a class's name: jumps, the focus
+      stays in the terminal
+
 ## 2026-12-28 - #109: zoom and pan in the session (on dev, Mac hand-tested)
 
 - [x] a project folder: zoom and pan in `graphdiff.svg` and in a PNG, quit (`.q`), start again - both open where they were
@@ -29,8 +40,8 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
       line says `live`
 - [x] edit and save a header (add a member to a class): about a second later the graph updates where it is (zoom and pan
       kept) - the file you edit stays in front; the status line says 'graphdiff.svg updated (live)'
-- [ ] an agent (or `git checkout` of a few files) changing several files: one run after it settles, not one per file
-- [ ] a focus graph live (Enter on a box, then `l`): it stays focused as it updates
+- [x] an agent (or `git checkout` of a few files) changing several files: one run after it settles, not one per file
+- [x] a focus graph live (Enter on a box, then `l`): it stays focused as it updates
 - [x] `l` again: 'Live off', a save runs nothing; close the graph with live on: later saves run nothing
 
 ## 2026-12-28 - #72 step 4: focus, a step more / less, back (on `feature/graph-view`, Mac hand-tested)

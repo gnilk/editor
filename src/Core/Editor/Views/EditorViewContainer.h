@@ -82,6 +82,10 @@ namespace gedit {
         ViewBase *ActiveItem() const {
             return activeItem;
         }
+        // The keymap of the view showing the document now
+        std::string KeymapName() const override {
+            return (activeItem != nullptr) ? activeItem->KeymapName() : std::string();
+        }
 
         // --- Top-view proxy. The container is registered as the top view for the editing slot, so input,
         //     status and focus are forwarded to whichever item is currently active. ---

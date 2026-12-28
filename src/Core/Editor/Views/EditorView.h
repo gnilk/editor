@@ -64,6 +64,7 @@ namespace gedit {
         void OnKeyPress(const KeyPress &keyPress) override;
         void OnResized() override;
         void OnActivate(bool isActive) override;
+        std::string KeymapName() const override;
         void DrawViewContents() override;
         bool OnMousePressedEvent(const MouseEvent &mouseEvent);
         // The text position under the pointer; above or below the text: the line before / after the visible ones

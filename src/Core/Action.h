@@ -48,6 +48,7 @@ namespace gedit {
         kActionGotoType,                // default: Cmd+Shift+I (macOS) / Ctrl+Shift+I (Linux) - the type of a member, variable or function
         kActionShowRelationships,       // default: Cmd+Shift+T (macOS) / Ctrl+Shift+T (Linux) - how a type fits in
         kActionShowOpenFiles,           // default: Cmd+E (macOS) / Ctrl+E (Linux) - the open files, to switch to one
+        kActionShowAllActions,          // default: Cmd+Shift+A (macOS) / Ctrl+Shift+A (Linux) - every action, run one from the list (#111)
         kActionJumpBack,                // default: Cmd+[ (macOS) / Ctrl+[ (Linux) - the navigation stack
         kActionJumpForward,             // default: Cmd+] (macOS) / Ctrl+] (Linux)
         kActionNextBuildMessage,        // default: F8 - the last build's next error / warning (hitlist #52)

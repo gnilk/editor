@@ -53,9 +53,13 @@ void ImageView::StorePlace() {
     }
 }
 
+std::string ImageView::KeymapName() const {
+    return Config::Instance()[cfgSectionName].GetStr("keymap", "imageview_keymap");
+}
+
 void ImageView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetViewKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "imageview_keymap"));
+        Editor::Instance().SetViewKeyMapping(KeymapName());
     }
 }
 

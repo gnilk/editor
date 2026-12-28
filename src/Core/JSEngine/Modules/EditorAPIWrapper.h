@@ -29,6 +29,8 @@ namespace gedit {
         std::vector<std::string> RunTool(std::string text);
         // Editor.ShowDiff(base) -> [lines] - '.diff'
         std::vector<std::string> ShowDiff(std::string base);
+        // Editor.RunAction(name) -> [lines] - '.ea'
+        std::vector<std::string> RunAction(std::string name);
 
         DocumentAPIWrapper::Ref GetActiveDocument();
         DocumentAPIWrapper::Ref NewDocument(const char *name);

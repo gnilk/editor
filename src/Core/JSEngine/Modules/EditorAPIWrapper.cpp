@@ -34,6 +34,7 @@ void EditorAPIWrapper::RegisterModule(duk_context *ctx) {
     dukglue_register_method(ctx, &EditorAPIWrapper::AskEditorAgent, "AskEditorAgent");
     dukglue_register_method(ctx, &EditorAPIWrapper::RunTool, "RunTool");
     dukglue_register_method(ctx, &EditorAPIWrapper::ShowDiff, "ShowDiff");
+    dukglue_register_method(ctx, &EditorAPIWrapper::RunAction, "RunAction");
     dukglue_register_method(ctx, &EditorAPIWrapper::GetRootViewNames, "GetViewNames");
     dukglue_register_method(ctx, &EditorAPIWrapper::GetViewByName, "GetViewByName");
 
@@ -149,6 +150,11 @@ std::vector<std::string> EditorAPIWrapper::RunTool(std::string text) {
 std::vector<std::string> EditorAPIWrapper::ShowDiff(std::string base) {
     auto editorApi = Editor::Instance().GetGlobalAPIObject<EditorAPI>();
     return editorApi->ShowDiff(base);
+}
+
+std::vector<std::string> EditorAPIWrapper::RunAction(std::string name) {
+    auto editorApi = Editor::Instance().GetGlobalAPIObject<EditorAPI>();
+    return editorApi->RunAction(name);
 }
 
 std::vector<std::string> EditorAPIWrapper::AskEditorAgent(std::string text) {

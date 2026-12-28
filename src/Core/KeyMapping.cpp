@@ -49,6 +49,7 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"QuickOpen",            kAction::kActionQuickOpen},
         {"ShowRelationships",    kAction::kActionShowRelationships},
         {"ShowOpenFiles",        kAction::kActionShowOpenFiles},
+        {"ShowAllActions",       kAction::kActionShowAllActions},
         {"GotoImplementation",   kAction::kActionGotoImplementation},
         {"GotoBase",             kAction::kActionGotoBase},
         {"GotoType",             kAction::kActionGotoType},
@@ -271,39 +272,86 @@ const std::string &KeyMapping::ActionName(const kAction action) {
 }
 
 
-// The first key bound to the action, as the docs write it ('Cmd+W', 'Ctrl+Shift+T', 'Opt+Up' on a Mac) - for a hint
-// that names a key where it is used (the open-files list's status row). Same order as scripts/gen-keys.py.
+// A binding as the docs write it ('Cmd+W', 'Ctrl+Shift+T', 'Opt+Up' on a Mac) - same order as scripts/gen-keys.py
+static std::string BindingText(ActionItem &actionItem) {
+    std::string text;
+    auto mask = actionItem.ModifierMask();
+    if ((mask & (Keyboard::kMod_LeftCtrl | Keyboard::kMod_RightCtrl)) != 0) {
+        text += "Ctrl+";
+    }
+    if ((mask & (Keyboard::kMod_LeftCommand | Keyboard::kMod_RightCommand)) != 0) {
+        text += "Cmd+";
+    }
+    if ((mask & (Keyboard::kMod_LeftAlt | Keyboard::kMod_RightAlt)) != 0) {
+#ifdef GEDIT_MACOS
+        text += "Opt+";
+#else
+        text += "Alt+";
+#endif
+    }
+    if ((mask & (Keyboard::kMod_LeftShift | Keyboard::kMod_RightShift)) != 0) {
+        text += "Shift+";
+    }
+    if (actionItem.AsciiKey() != 0) {
+        text += (char)std::toupper((int)actionItem.AsciiKey());
+    } else {
+        auto name = Keyboard::KeyCodeName(actionItem.SpecialKey());
+        static const std::string prefix = "kKeyCode_";
+        text += (name.rfind(prefix, 0) == 0) ? name.substr(prefix.length()) : name;
+    }
+    return text;
+}
+
+// The first key bound to the action - for a hint that names a key where it is used (the open-files list's status row)
 std::optional<std::string> KeyMapping::KeyText(kAction action) const {
     for (auto &actionItem : actionItems) {
-        if (actionItem->GetAction() != action) {
+        if (actionItem->GetAction() == action) {
+            return BindingText(*actionItem);
+        }
+    }
+    return {};
+}
+
+// Every key bound to the named action, in the keymap's order (its own first, then what it inherits), each once
+std::vector<std::string> KeyMapping::KeyTexts(const std::string &actionName) const {
+    std::vector<std::string> texts;
+    for (auto &actionItem : actionItems) {
+        if (actionItem->Name() != actionName) {
             continue;
         }
-        std::string text;
-        auto mask = actionItem->ModifierMask();
-        if ((mask & (Keyboard::kMod_LeftCtrl | Keyboard::kMod_RightCtrl)) != 0) {
-            text += "Ctrl+";
+        auto text = BindingText(*actionItem);
+        if (std::find(texts.begin(), texts.end(), text) == texts.end()) {
+            texts.push_back(text);
         }
-        if ((mask & (Keyboard::kMod_LeftCommand | Keyboard::kMod_RightCommand)) != 0) {
-            text += "Cmd+";
-        }
-        if ((mask & (Keyboard::kMod_LeftAlt | Keyboard::kMod_RightAlt)) != 0) {
-#ifdef GEDIT_MACOS
-            text += "Opt+";
-#else
-            text += "Alt+";
-#endif
-        }
-        if ((mask & (Keyboard::kMod_LeftShift | Keyboard::kMod_RightShift)) != 0) {
-            text += "Shift+";
-        }
-        if (actionItem->AsciiKey() != 0) {
-            text += (char)std::toupper((int)actionItem->AsciiKey());
-        } else {
-            auto name = Keyboard::KeyCodeName(actionItem->SpecialKey());
-            static const std::string prefix = "kKeyCode_";
-            text += (name.rfind(prefix, 0) == 0) ? name.substr(prefix.length()) : name;
-        }
-        return text;
+    }
+    return texts;
+}
+
+// Every action a keymap can name - the editor's and the toolkit's - sorted
+std::vector<std::string> KeyMapping::ActionNames() {
+    std::vector<std::string> names;
+    for (auto &[name, action] : strToActionMap) {
+        names.push_back(name);
+    }
+    for (auto &[name, action] : strToUIActionMap) {
+        names.push_back(name);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// The action a name stands for, as a keymap binding would give it - no key press behind it
+std::optional<EditorAction> KeyMapping::ActionByName(const std::string &actionName) {
+    EditorAction action;
+    auto it = strToActionMap.find(actionName);
+    if (it != strToActionMap.end()) {
+        action.action = it->second;
+        return action;
+    }
+    auto itUI = strToUIActionMap.find(actionName);
+    if (itUI != strToUIActionMap.end()) {
+        action.uiAction = itUI->second;
+        return action;
     }
     return {};
 }

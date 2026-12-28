@@ -50,6 +50,14 @@ std::vector<std::string> EditorAPI::ShowDiff(const std::string &base) {
     return ActionHelper::ShowDiff(base);
 }
 
+std::vector<std::string> EditorAPI::RunAction(const std::string &name) {
+    if (name.empty()) {
+        ActionHelper::ShowAllActions(glbEditorView);
+        return {};
+    }
+    return ActionHelper::RunActionByName(name);
+}
+
 std::vector<std::string> EditorAPI::AskEditorAgent(const std::string &text) {
     return Editor::Instance().AskEditorAgent(text);
 }

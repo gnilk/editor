@@ -88,7 +88,7 @@ namespace gedit {
             startupNotices.Add(text);
         }
 
-        void HandleGlobalAction(const EditorAction &kpAction);
+        bool HandleGlobalAction(const EditorAction &kpAction);
 
         // Open-document accessors. The Workspace owns the open list + active document; these delegate.
         const std::vector<Document::Ref> &GetDocuments() {

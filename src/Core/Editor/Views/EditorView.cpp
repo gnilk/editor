@@ -178,10 +178,14 @@ void EditorView::DrawSelectionOverlay(DrawContext &dc, const std::vector<WrapRow
     dc.AddOverlay(overlay);
 }
 
+std::string EditorView::KeymapName() const {
+    return Config::Instance()[cfgSectionName].GetStr("keymap", "default_keymap");
+}
+
 void EditorView::OnActivate(bool isActivated) {
     logger->Debug("OnActive, isActivated: %s", isActivated?"yes":"no");
     if (isActivated) {
-        Editor::Instance().SetViewKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "default_keymap"));
+        Editor::Instance().SetViewKeyMapping(KeymapName());
         // Maximize editor content view...
         //MaximizeContentHeight();
     }

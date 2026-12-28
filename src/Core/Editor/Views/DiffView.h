@@ -44,7 +44,7 @@ namespace gedit {
         void ReInitView() override;
         void SetDocument(Document::Ref newDocument);
 
-        std::string KeymapName() const;
+        std::string KeymapName() const override;
         const std::u32string &GetStatusBarAbbreviation() override {
             static std::u32string abbr = U"DIF";
             return abbr;

@@ -41,6 +41,9 @@ namespace gedit {
         std::vector<std::string> RunTool(const std::string &text);
         // '.diff [base]' (hitlist #68): the active file in the diff view, against 'base' (none: the one it has)
         std::vector<std::string> ShowDiff(const std::string &base);
+        // '.ea [action]' (hitlist #111): no name - the All Actions list for the editor area; a name - that action
+        // there. Lines for the user.
+        std::vector<std::string> RunAction(const std::string &name);
         std::vector<PluginCommand::Ref> GetRegisteredCommands();
 
         DocumentAPI::Ref GetActiveDocument();

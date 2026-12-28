@@ -2217,6 +2217,71 @@ def diff_close(n):
         g.kill()
 
 
+@check("#111 All Actions: '.ea <name>' runs an action on the editor (focus stays), a typo names the nearest; '.ea' lists them with the editor's keys, Enter runs one; a caret action with a picture in front says so")
+def all_actions(n):
+    import shutil
+    sb, work = sandbox('all_actions')
+    write(os.path.join(work, 'a.txt'), 'hello actions\n')
+    fixture = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Assets', 'testfiles', 'image_4x3_alpha.png')
+    shutil.copyfile(fixture, os.path.join(work, 'pic.png'))
+    hexrow = '68 65 6C 6C 6F'
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'a.txt'), 'tree: a.txt')
+        g.send(ENTER, 0.6)
+        n(g.wait_for(lambda g: has(g, 'hello actions'), 3), 'a.txt in the text view')
+
+        g.send(alt('t'), 0.4)
+        g.type('.ea UIViewModeHex', wait=0.2)
+        g.send(ENTER, 0.6)
+        n(g.wait_for(lambda g: has(g, hexrow), 3), ".ea UIViewModeHex: the editor shows the bytes")
+        n(g.view() == 'TRM', f'... the focus stays in the terminal ({g.view()})')
+        g.type('.ea GraphFocus', wait=0.2)
+        g.send(ENTER, 0.6)
+        n(g.wait_text("'GraphFocus' does nothing in the hex view", 3), '.ea GraphFocus: nothing takes it there - it says so')
+        g.type('.ea uiviewmodetext', wait=0.2)
+        g.send(ENTER, 0.6)
+        n(g.wait_for(lambda g: has(g, 'hello actions') and not has(g, hexrow), 3), '.ea in any case: the text again')
+        g.type('.ea GotoBsae', wait=0.2)
+        g.send(ENTER, 0.6)
+        n(g.wait_text("did you mean 'GotoBase'", 3), '.ea GotoBsae: the nearest name')
+
+        # The list, for the editor area - its keys, not the terminal's
+        g.type('.ea', wait=0.2)
+        g.send(ENTER, 0.8)
+        # (The terminal version draws no modal caption - 'All actions - text view' is the window's)
+        n(g.wait_text('Action:', 3), ".ea: the list of actions")
+        n(g.wait_for(lambda g: any(('Comment line' in line) and ('Ctrl+/' in line) for line in g.screen.lines()), 2),
+          "... rows with their keys (Comment line  Ctrl+/)")
+        g.type('mode hex view', wait=0.4)
+        n(g.wait_text('UIViewModeHex', 2), '... words in any order filter it; the status row names the action')
+        g.send(ENTER, 0.8)
+        n(g.wait_for(lambda g: has(g, hexrow), 3), 'Enter runs it: the hex view')
+        g.type('.ea', wait=0.2)
+        g.send(ENTER, 0.8)
+        n(g.wait_text('UIViewModeHex', 3), 'the one used last comes first')
+        g.send(ESC, 0.5)
+        n(g.wait_for(lambda g: not has(g, 'All actions'), 2), 'Esc closes the list')
+        g.type('.ea UIViewModeText', wait=0.2)
+        g.send(ENTER, 0.6)
+
+        # A picture in front: the caret actions have no caret to read
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'pic.png'), 'tree: pic.png')
+        g.send(ENTER, 0.6)
+        n(g.wait_for(lambda g: g.view() == 'IMG', 3), f'pic.png in the image view ({g.view()})')
+        g.send(alt('t'), 0.4)
+        g.type('.ea GotoBase', wait=0.2)
+        g.send(ENTER, 0.6)
+        n(g.wait_text('Go to base needs the text view - the image view is in front', 3), '.ea GotoBase on a picture: it says it needs the text view')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#13 Image view: a .png opens as the image (here the ANSI summary), Text refused, Hex / Image switch, never written')
 def image_view(n):
     import hashlib

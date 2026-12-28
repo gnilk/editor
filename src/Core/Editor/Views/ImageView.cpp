@@ -55,7 +55,7 @@ void ImageView::StorePlace() {
 
 void ImageView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetActiveKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "imageview_keymap"));
+        Editor::Instance().SetViewKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "imageview_keymap"));
     }
 }
 

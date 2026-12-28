@@ -27,6 +27,7 @@ extern "C" {
     DLL_EXPORT int test_documentdiff_newfile(ITesting *t);
     DLL_EXPORT int test_documentdiff_failed(ITesting *t);
     DLL_EXPORT int test_documentdiff_context(ITesting *t);
+    DLL_EXPORT int test_documentdiff_closed(ITesting *t);
 }
 
 namespace {
@@ -214,5 +215,21 @@ DLL_EXPORT int test_documentdiff_context(ITesting *t) {
     TR_ASSERT(t, diff->Rows().size() == 9);          // F22 ===~=== F21
     diff->SetContext(DiffProjection::kAllLines);
     TR_ASSERT(t, diff->Rows().size() == 50);
+    return kTR_Pass;
+}
+
+// A file closed in the diff view opens as text the next time, against HEAD (the user, 12-28: it came back as a diff)
+DLL_EXPORT int test_documentdiff_closed(ITesting *t) {
+    auto root = MakeRoot("closed");
+    TR_ASSERT(t, MakeHistory(root));
+    auto &editor = Editor::Instance();
+    auto document = Open(root / "a.cpp");
+    TR_ASSERT(t, document != nullptr);
+    editor.GetWorkspace()->AddOpenDocument(document);
+    document->SetDiffBase("HEAD~1");
+    document->SetViewMode(DocumentViewMode::kDiff);
+    TR_ASSERT(t, editor.CloseDocument(document));
+    TR_ASSERT(t, document->GetViewMode() == DocumentViewMode::kText);
+    TR_ASSERT(t, document->GetDiffBase() == "HEAD");
     return kTR_Pass;
 }

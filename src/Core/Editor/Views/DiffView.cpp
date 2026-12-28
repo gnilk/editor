@@ -91,7 +91,7 @@ std::string DiffView::KeymapName() const {
 
 void DiffView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetActiveKeyMapping(KeymapName());
+        Editor::Instance().SetViewKeyMapping(KeymapName());
     }
 }
 

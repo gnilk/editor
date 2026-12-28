@@ -63,7 +63,7 @@ void TerminalView::OnActivate(bool isActivated) {
         parentView->RestoreContentHeight();
     } else {
         parentView->RestoreContentHeight();
-        Editor::Instance().SetActiveKeyMapping(controller.Settings().GetStr("keymap", "terminal_keymap"));
+        Editor::Instance().SetViewKeyMapping(controller.Settings().GetStr("keymap", "terminal_keymap"));
         // With several terminals (hitlist #53) the one in use gets dot-command output and the JS console
         controller.RegisterAsOutputConsole();
     }

@@ -1980,6 +1980,18 @@ bool Editor::HasKeyMapping(const std::string &name) {
     return KeyMappingCache::Instance().Has(name);
 }
 
+void Editor::SetViewKeyMapping(const std::string &name) {
+    if (GetKeyMapping(name) == nullptr) {
+        logger->Error("No such keymapping '%s'", name.c_str());
+        return;
+    }
+    viewStateKeymapName = name;
+    if (state != ViewState) {
+        return;
+    }
+    SetActiveKeyMapping(name);
+}
+
 void Editor::SetActiveKeyMapping(const std::string &name) {
     auto newKeyMap = GetKeyMapping(name);
     if (newKeyMap == nullptr) {
@@ -2196,6 +2208,12 @@ bool Editor::CloseDocument(Document::Ref document) {
 
     workspace->RemoveOpenDocument(document);
     document->Close();
+    // A diff is a look at an open file: opened again, it is the text (against HEAD when diffed again) - a restart
+    // still brings a diff back, as the session left it
+    if (document->GetViewMode() == DocumentViewMode::kDiff) {
+        document->SetViewMode(DocumentViewMode::kText);
+    }
+    document->SetDiffBase("HEAD");
 
     // A buffer that never reached disk ('.nb' never saved) has nothing left to show in the tree
     workspace->RemoveNodeIfNotOnDisk(node);

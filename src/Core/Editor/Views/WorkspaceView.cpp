@@ -491,7 +491,7 @@ void WorkspaceView::SwitchToEditorView() {
 
 void WorkspaceView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetActiveKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "default_keymap"));
+        Editor::Instance().SetViewKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "default_keymap"));
     }
 }
 

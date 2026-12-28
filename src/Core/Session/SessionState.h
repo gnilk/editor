@@ -83,6 +83,8 @@ namespace gedit {
         float pictureZoom = 0.0f;
         float pictureCentreX = 0.0f;
         float pictureCentreY = 0.0f;
+        // What the diff view compares the text with (hitlist #68) - HEAD unless '.diff' said otherwise
+        std::string diffBase = "HEAD";
     };
 
     // One terminal tab (docs/panel-tabs.md §6): its id names its files (scrollback, history) - "" for the first

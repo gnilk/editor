@@ -32,6 +32,7 @@ DocumentSession DocumentViewState::ToSession() const {
     session.pictureZoom = pictureView.zoom;
     session.pictureCentreX = pictureView.centre.x;
     session.pictureCentreY = pictureView.centre.y;
+    session.diffBase = diffBase;
     return session;
 }
 
@@ -48,6 +49,7 @@ void DocumentViewState::FromSession(const DocumentSession &session) {
 
     viewMode = session.viewMode;
     pictureView = {session.pictureZoom, {session.pictureCentreX, session.pictureCentreY}};
+    diffBase = session.diffBase.empty() ? std::string("HEAD") : session.diffBase;
 }
 
 std::vector<WrapRow> DocumentViewState::ProjectVisibleRows(const std::vector<Line::Ref> &lines, int tabSize) const {

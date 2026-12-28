@@ -138,6 +138,10 @@ namespace gedit {
         bool DispatchMouseBinding(const std::string &keymapName, const MouseEvent &mouseEvent);
         bool HasKeyMapping(const std::string &name);
         void SetActiveKeyMapping(const std::string &name);
+        // A view's own keymap (its OnActivate): remembered as the view's whatever the state - quick mode puts it back
+        // when it ends - and in use at once outside quick mode. A view becoming active from a quick-mode command ('.diff')
+        // gets its keys, not the keymap of the view before it.
+        void SetViewKeyMapping(const std::string &name);
         void SetKeymapUpdateDelegate(KeymapUpdateDelegate newKeymapDelegate) {
             cbKeymapUpdate = newKeymapDelegate;
         }

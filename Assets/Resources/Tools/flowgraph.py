@@ -172,6 +172,15 @@ class Flow:
             return None
         return self.types.resolve(text, scope) if text not in self.types.types else text
 
+    # Every class a qualifier can stand for - more than one only for an alias defined once per platform
+    def classes_of(self, written, scope):
+        text = re.sub(r"\bconst\b|[&*<>]|\s", "", WRAPPERS.sub("", written))
+        text = re.sub(r"::(Ref|Ptr)$", "", text)
+        if text in self.types.types:
+            return [text]
+        found = self.types.resolve_all(text, scope) if text else []
+        return found or ([self.class_of(written, scope)] if self.class_of(written, scope) else [])
+
     # ---- resolving a call ----
 
     def resolve_call(self, body, at, short, function, locals_):
@@ -185,9 +194,12 @@ class Flow:
         if before.endswith("::"):
             qualifier = re.search(r"([A-Za-z_][\w:]*)::$", before)
             if qualifier:
-                owner = self.class_of(qualifier.group(1), function.owner or "")
-                if owner:
-                    return self.method_targets(owner, short, virtual=False)
+                # An alias per platform ('ModuleIPCTransport::WaitForData'): the call reaches each platform's method
+                targets = []
+                for owner in self.classes_of(qualifier.group(1), function.owner or ""):
+                    targets += self.method_targets(owner, short, virtual=False)
+                if targets:
+                    return targets
                 key = f"{qualifier.group(1)}::{short}"
                 if key in self.functions:
                     return [(key, "call")]

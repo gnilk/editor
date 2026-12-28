@@ -56,6 +56,7 @@ class Model:
         self.types = {}                                 # qualified name -> symbol record (the definition)
         self.by_short = collections.defaultdict(list)   # last name component -> qualified names
         self.aliases = {}                               # qualified name -> what it stands for, as written
+        self.alias_alternatives = collections.defaultdict(list)    # ... every definition, as written (resolve_all)
         raw_edges = []
         for record in records:
             kind = record.get("kind")
@@ -63,6 +64,9 @@ class Model:
                 self.types.setdefault(record["name"], record)
             elif (kind == "symbol") and (record["symbol"] == "alias") and record.get("type"):
                 self.aliases.setdefault(record["name"], record["type"])
+                # One per platform under '#if' ('using ModuleIPCTransport = IPCPipeWin' / '= IPCFifoUnix'): all kept
+                if record["type"] not in self.alias_alternatives[record["name"]]:
+                    self.alias_alternatives[record["name"]].append(record["type"])
             elif (kind == "edge") and (record["edge"] in ("inherits", "holds")):
                 raw_edges.append(record)
         for name in self.types:
@@ -131,6 +135,23 @@ class Model:
         short = written.rsplit("::", 1)[-1]
         matches = [n for n in self.by_short.get(short, []) if (n == written) or n.endswith("::" + written)]
         return matches[0] if len(matches) == 1 else None
+
+    # Every class 'written' can stand for: an alias defined once per platform resolves to each of them, anything else
+    # as resolve does (an empty list when it doesn't)
+    def resolve_all(self, written, source):
+        if self.lookup(written, source, self.types) is None:
+            alias = self.lookup(written, source, self.aliases)
+            if (alias is not None) and (len(self.alias_alternatives.get(alias, [])) > 1):
+                scope = alias.rsplit("::", 1)[0] if "::" in alias else ""
+                found = []
+                for target in filter(None, (alias_target(w) for w in self.alias_alternatives[alias])):
+                    name = self.resolve(target, scope)
+                    if name and (name not in found):
+                        found.append(name)
+                if found:
+                    return found
+        name = self.resolve(written, source)
+        return [name] if name else []
 
     # The class an out-of-line definition's qualifier names ('SDLDrawContext::DrawImagePixels' in
     # SDL3/SDLDrawContext.cpp, the namespace left to a 'using'): resolved as written, else - two classes of the name, SDL2's

@@ -244,7 +244,9 @@ void CPPStructureScanner::FlushLine(std::vector<Token> &lineTokens) {
         lineTokens.clear();
         return;
     }
-    if (!IsSkipping()) {
+    // A skipped arm is read only for a whole 'using X = Y;' line: the other platform's alias ('using ModuleIPCTransport =
+    // IPCFifoUnix' in the '#else') can't unbalance a brace, and a call through the alias reaches both types (hitlist #114)
+    if (!IsSkipping() || IsAliasLine(lineTokens)) {
         for (auto &token : lineTokens) {
             switch (token.classification) {
                 case kLanguageTokenClass::kLineComment :
@@ -337,6 +339,35 @@ void CPPStructureScanner::ScanPreprocessorLine(const std::vector<Token> &lineTok
             result.edges.push_back(std::move(edge));
         }
     }
+}
+
+// 'using Name = Type;' as the whole line, between statements - comments around it ignored
+bool CPPStructureScanner::IsAliasLine(const std::vector<Token> &lineTokens) const {
+    if (!IsBetweenStatements()) {
+        return false;
+    }
+    std::vector<const Token *> code;
+    for (auto &token : lineTokens) {
+        switch (token.classification) {
+            case kLanguageTokenClass::kLineComment :
+            case kLanguageTokenClass::kBlockComment :
+            case kLanguageTokenClass::kCommentedText :
+                continue;
+            default:
+                code.push_back(&token);
+                break;
+        }
+    }
+    if ((code.size() < 5) || (code[0]->text != U"using") || (code[2]->text != U"=") || (code.back()->text != U";")) {
+        return false;
+    }
+    auto ch = code[1]->text.empty() ? U'0' : code[1]->text[0];
+    if (!(((ch >= U'a') && (ch <= U'z')) || ((ch >= U'A') && (ch <= U'Z')) || (ch == U'_'))) {
+        return false;
+    }
+    return std::none_of(code.begin(), code.end(), [](const Token *token) {
+        return (token->text == U"{") || (token->text == U"}") || (token->text == U"(") || (token->text == U"\"");
+    });
 }
 
 bool CPPStructureScanner::IsSkipping() const {

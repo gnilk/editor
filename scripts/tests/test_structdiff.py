@@ -283,6 +283,23 @@ class CallsThroughFreeFunctions(unittest.TestCase):
         self.assertIn(("Exec", "Decoder", "removed", ("Run -> Process",)), calls)
 
 
+# An alias defined once per platform (the scanner reads a whole-line 'using' in the skipped arm too): every type
+class PlatformAlias(unittest.TestCase):
+    def test_resolve_all(self):
+        records = [{"kind": "export", "version": 1, "at": None}]
+        for name in ("PipeWin", "FifoUnix", "Other"):
+            records.append({"kind": "symbol", "file": "a.h", "symbol": "class", "name": name, "def": True, "line": 1})
+        for target in ("PipeWin", "FifoUnix"):
+            records.append({"kind": "symbol", "file": "a.cpp", "symbol": "alias", "name": "Transport", "type": target,
+                            "def": True, "line": 2})
+        records.append({"kind": "symbol", "file": "a.cpp", "symbol": "alias", "name": "One", "type": "Other",
+                        "def": True, "line": 3})
+        model = structdiff.Model(records)
+        self.assertEqual(model.resolve_all("Transport", ""), ["PipeWin", "FifoUnix"])
+        self.assertEqual(model.resolve_all("One", ""), ["Other"])
+        self.assertEqual(model.resolve_all("Nothing", ""), [])
+
+
 class FunctionsAndIncludes(unittest.TestCase):
     # A free function by its qualified name; an out-of-line method definition ('Doc::Load', the namespace left out in
     # the .cpp) is no free function

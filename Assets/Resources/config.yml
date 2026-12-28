@@ -48,7 +48,6 @@ main:
   cmdlet_prefix: "."
   bootstrap_scripts:
     - bootstrap.script
-    - ~/.gedit
 
 #
 # During initial boot up the console is the logger but once we have the config loaded the logger will reinitalize

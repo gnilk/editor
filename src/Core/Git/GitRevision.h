@@ -61,10 +61,15 @@ namespace gedit {
         static void MergeBase(const std::filesystem::path &root, const std::string &a, const std::string &b,
                               RevisionDelegate onDone);
 
+        // The branch a branch point is taken from: 'preferred' when given (diff.base_branch), else what origin's HEAD
+        // names ('origin/main'), else 'main', else 'master'; empty when none is there
+        static void DefaultBranch(const std::filesystem::path &root, const std::string &preferred, RevisionDelegate onDone);
+
         // The same, waiting - for a caller already off the main thread, and tests
         static FileText ShowAndWait(const std::filesystem::path &file, const std::string &revision);
         static FileText ShowPathAndWait(const std::filesystem::path &topLevel, const std::string &path, const std::string &revision);
         static ChangedFiles ChangedAndWait(const std::filesystem::path &root, const std::string &from, const std::string &to);
+        static std::string DefaultBranchAndWait(const std::filesystem::path &root, const std::string &preferred);
         static std::string MergeBaseAndWait(const std::filesystem::path &root, const std::string &a, const std::string &b,
                                             std::string *outError = nullptr);
 

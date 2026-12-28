@@ -166,6 +166,52 @@ void GitRevision::MergeBase(const fs::path &root, const std::string &a, const st
     });
 }
 
+// The first of 'candidates' that is a commit, one git call each
+static void FirstCommit(const std::string &dir, std::vector<std::string> candidates, GitRevision::RevisionDelegate onDone) {
+    while (!candidates.empty() && !IsRevisionSafe(candidates.front())) {
+        candidates.erase(candidates.begin());
+    }
+    if (candidates.empty()) {
+        onDone("", "no default branch (main / master, origin's HEAD) - diff.base_branch names one");
+        return;
+    }
+    auto candidate = candidates.front();
+    candidates.erase(candidates.begin());
+    GitCommand::Run(dir, {"rev-parse", "--verify", "--quiet", candidate + "^{commit}"}, [dir, candidate, candidates, onDone](bool isThere, const std::string &) {
+        if (isThere) {
+            onDone(candidate, "");
+            return;
+        }
+        FirstCommit(dir, candidates, onDone);
+    });
+}
+
+void GitRevision::DefaultBranch(const fs::path &root, const std::string &preferred, RevisionDelegate onDone) {
+    auto dir = root.string();
+    if (!preferred.empty()) {
+        FirstCommit(dir, {preferred}, onDone);
+        return;
+    }
+    GitCommand::Run(dir, {"symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"}, [dir, onDone](bool isSuccess, const std::string &out) {
+        std::vector<std::string> candidates;
+        auto originHead = out.substr(0, out.find_first_of("\r\n"));
+        if (isSuccess && !originHead.empty()) {
+            candidates.push_back(originHead);
+        }
+        candidates.push_back("main");
+        candidates.push_back("master");
+        FirstCommit(dir, candidates, onDone);
+    });
+}
+
+std::string GitRevision::DefaultBranchAndWait(const fs::path &root, const std::string &preferred) {
+    return Wait<std::string>([&](std::function<void(const std::string &)> done) {
+        DefaultBranch(root, preferred, [done](const std::string &branch, const std::string &) {
+            done(branch);
+        });
+    });
+}
+
 GitRevision::FileText GitRevision::ShowAndWait(const fs::path &file, const std::string &revision) {
     return Wait<FileText>([&](std::function<void(const FileText &)> done) {
         Show(file, revision, done);

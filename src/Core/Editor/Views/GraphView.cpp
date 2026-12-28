@@ -76,7 +76,7 @@ void GraphView::StorePlace() {
 
 void GraphView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetActiveKeyMapping(KeymapName());
+        Editor::Instance().SetViewKeyMapping(KeymapName());
     }
 }
 

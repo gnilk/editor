@@ -26,6 +26,8 @@ extern "C" {
     DLL_EXPORT int test_viewcontainer_names(ITesting *t);
     DLL_EXPORT int test_viewcontainer_refused(ITesting *t);
     DLL_EXPORT int test_viewcontainer_hiddengutter(ITesting *t);
+    DLL_EXPORT int test_viewcontainer_lastclosed(ITesting *t);
+    DLL_EXPORT int test_viewcontainer_nodocument(ITesting *t);
 }
 
 namespace {
@@ -230,5 +232,35 @@ DLL_EXPORT int test_viewcontainer_hiddengutter(ITesting *t) {
     TR_ASSERT(t, middle.GetViewRect().Width() == 35);
     TR_ASSERT(t, middle.GetViewRect().TopLeft().x == 0);
     TR_ASSERT(t, minimap.GetViewRect().TopLeft().x == 35);
+    return kTR_Pass;
+}
+
+// The last file closed while shown in another mode (the diff view, #68): the area goes back to the text view - not the
+// mode of a file that isn't there, which the next file opened would show in
+DLL_EXPORT int test_viewcontainer_lastclosed(ITesting *t) {
+    Container views;
+    ActiveDocument active("lastclosed.txt");
+    TR_ASSERT(t, active.document != nullptr);
+    TR_ASSERT(t, views.container.OnAction(ModeAction(kAction::kActionViewModeHex)));
+    TR_ASSERT(t, views.container.ActiveItem() == &views.hexView);
+    // Closed - nothing in front
+    Editor::Instance().GetWorkspace()->RemoveOpenDocument(active.document);
+    TR_ASSERT(t, Editor::Instance().GetActiveDocument() == nullptr);
+    views.container.Initialize();
+    TR_ASSERT(t, views.container.ActiveItem() == &views.textView);
+    TR_ASSERT(t, views.textView.IsVisible() && !views.hexView.IsVisible());
+    return kTR_Pass;
+}
+
+// No file: a mode key leaves the area as it is - never a view with nothing in it
+DLL_EXPORT int test_viewcontainer_nodocument(ITesting *t) {
+    ActiveDocument active("nodocument.txt");
+    TR_ASSERT(t, active.document != nullptr);
+    Editor::Instance().GetWorkspace()->RemoveOpenDocument(active.document);
+    TR_ASSERT(t, Editor::Instance().GetActiveDocument() == nullptr);
+    Container views;
+    views.container.OnAction(ModeAction(kAction::kActionViewModeHex));
+    TR_ASSERT(t, views.container.ActiveItem() == &views.textView);
+    TR_ASSERT(t, views.textView.IsVisible());
     return kTR_Pass;
 }

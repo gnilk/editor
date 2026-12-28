@@ -106,6 +106,10 @@ namespace gedit {
                 SwitchToViewMode(PictureModeOfActiveDocument());
                 return true;
             }
+            if (kpAction.action == kAction::kActionViewModeDiff) {
+                SwitchToViewMode(DocumentViewMode::kDiff);
+                return true;
+            }
             if (kpAction.action == kAction::kActionCycleActiveBufferNext) {
                 ActionHelper::SwitchToNextBuffer();
                 InvalidateAll();
@@ -164,6 +168,10 @@ namespace gedit {
         // where it is and says so (docs/image-view.md §2.3).
         void SwitchToViewMode(DocumentViewMode mode) {
             auto document = Editor::Instance().GetActiveDocument();
+            // No file: no mode to show it in - the area stays as it is (text), never a view with nothing in it
+            if ((document == nullptr) && (mode != DocumentViewMode::kText)) {
+                return;
+            }
             if (document != nullptr) {
                 if (!document->AllowsViewMode(mode)) {
                     Editor::Instance().ShowStatusMessage(RefusedModeMessage(mode));
@@ -196,6 +204,8 @@ namespace gedit {
                     return U"Not opened as text - this kind of file is shown as Image or Hex";
                 case DocumentViewMode::kImage:
                     return U"Not an image";
+                case DocumentViewMode::kDiff:
+                    return U"No text to diff - this file isn't read as text";
                 default:
                     return U"Not a view mode of this file";
             }
@@ -205,10 +215,8 @@ namespace gedit {
         // without writing intent back. No-ops when the mode already matches the visible item.
         void SyncToActiveDocument() {
             auto document = Editor::Instance().GetActiveDocument();
-            if (document == nullptr) {
-                return;
-            }
-            ApplyViewMode(document->GetViewMode());
+            // The last file closed: back to the text view, not the mode the closed one was shown in
+            ApplyViewMode((document != nullptr) ? document->GetViewMode() : DocumentViewMode::kText);
         }
 
         // The one place the swap happens. Flips active+visible, re-inits the now-active item (re-point at the

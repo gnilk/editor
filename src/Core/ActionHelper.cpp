@@ -559,3 +559,29 @@ void ActionHelper::SwitchToNamedView(const std::string &viewName) {
 
     rootView->SetActiveTopViewByName(viewName);
 }
+std::vector<std::string> ActionHelper::ShowDiff(const std::string &base) {
+    auto document = Editor::Instance().GetActiveDocument();
+    if (document == nullptr) {
+        return {"No file open to diff"};
+    }
+    if (!document->AllowsViewMode(DocumentViewMode::kDiff)) {
+        return {"No text to diff - this file isn't read as text"};
+    }
+    if (base == "LIST") {
+        return {"'.diff LIST' (pick a commit from a list) comes with the next step - meanwhile a revision: '.diff HEAD~3', '.diff <hash>'"};
+    }
+    if (!base.empty()) {
+        document->SetDiffBase(base);
+    }
+    if (!RuntimeConfig::Instance().HasRootView()) {
+        return {};
+    }
+    auto editorArea = RuntimeConfig::Instance().GetRootViewAs<RootView>()->GetTopViewByName(glbEditorView);
+    EditorAction action;
+    action.action = kAction::kActionViewModeDiff;
+    if (editorArea != nullptr) {
+        editorArea->OnAction(action);
+    }
+    Editor::Instance().TriggerUIRedraw();
+    return {};
+}

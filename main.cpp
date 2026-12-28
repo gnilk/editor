@@ -289,6 +289,7 @@
 #include "Core/Editor/Views/HexView.h"
 #include "Core/Editor/Views/ImageView.h"
 #include "Core/Editor/Views/GraphView.h"
+#include "Core/Editor/Views/DiffView.h"
 #include "Core/Editor/Views/EditorViewContainer.h"
 #include "Core/UI/Views/RootView.h"
 #include "Core/Editor/Views/PanelHost.h"
@@ -499,6 +500,7 @@ int main(int argc, const char **argv) {
     auto hexView = HexView();
     auto imageView = ImageView();
     auto graphView = GraphView();
+    auto diffView = DiffView();
     auto editorViewContainer = EditorViewContainer();
 
     hStackViewEditor.AddSubView(&gutterView, kFixed);
@@ -510,6 +512,7 @@ int main(int argc, const char **argv) {
     editorViewContainer.SetView(DocumentViewMode::kHex, &hexView);
     editorViewContainer.SetView(DocumentViewMode::kImage, &imageView);
     editorViewContainer.SetView(DocumentViewMode::kGraph, &graphView);
+    editorViewContainer.SetView(DocumentViewMode::kDiff, &diffView);
 
     // The overview at the editor's right edge (docs/usability-round.md §7): the minimap, where the screen draws pixels.
     // The ruler for a screen that draws cells only is still to come - without pixels there is no overview yet.

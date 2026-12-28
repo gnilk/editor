@@ -78,6 +78,7 @@ Every binding the shipped keymaps make, per platform. The short guide is [`usage
 | View mode text (`UIViewModeText`) | `Opt+R` | `Alt+R` |
 | View mode hex (`UIViewModeHex`) | `Opt+H` | `Alt+H` |
 | View mode image (`UIViewModeImage`) | `Opt+I` | `Alt+I` |
+| View mode diff (`UIViewModeDiff`) | `Opt+G` | `Alt+G` |
 
 Mouse:
 
@@ -216,6 +217,18 @@ Inherits `imageview_keymap`.
 
 Files: `Assets/Resources/macOS/graphview_keymap.yml`, `Assets/Resources/Linux/graphview_keymap.yml`
 
+## Diff view (the text against a revision, side by side - read-only)
+
+| Action | macOS | Linux / terminal |
+|---|---|---|
+| Diff next hunk (`DiffNextHunk`) | `n`, `F7` | `n`, `F7` |
+| Diff previous hunk (`DiffPreviousHunk`) | `p`, `Shift+F7` | `p`, `Shift+F7` |
+| Diff toggle context (`DiffToggleContext`) | `c` | `c` |
+
+Inherits `default_keymap`.
+
+Files: `Assets/Resources/macOS/diffview_keymap.yml`, `Assets/Resources/Linux/diffview_keymap.yml`
+
 ## Commands
 
 Typed in quick mode (`Esc`, then `.name` or `.short`, `Enter`) or at the terminal's prompt. `!` after a command
@@ -240,6 +253,7 @@ Typed in quick mode (`Esc`, then `.name` or `.short`, `Enter`) or at the termina
 | `.agent` | `.agent` | start \| model (optional); model name (optional) | Agent: the AI agent main.ai_integration picks (none \| claude), whether it is found, what it would run; start - the Editor Agent's tab; model [name] - its model, for this session |
 | `.ask` | `.ask` | question | Ask: a question to the Editor Agent - shown for your OK first; kept with its answer in .goatedit/agent_qa/, the answer opened |
 | `.run` | `.run` | recipe \| list \| stop; the recipe's args (optional) | Run: a tool from a recipe, and open what it writes (.goatedit/runs/) - a picture in the image view, a report as a document; list - the recipes; stop - end the one running |
+| `.diff` | `.diff` | HEAD \| BP \| revision (optional) | Diff: the file in front against a revision, side by side (Alt+G) - HEAD (the default), BP (where this branch left its trunk: diff.base_branch, else main), or any revision ('HEAD~3', a hash); none - the one it has |
 | `.panel` | `.panel` | action | Panel: move - the focused panel's shown tab to the other panel (its home: kept across a restart) |
 | `.outputtobuffer` | `.ob` |  | Open the last terminal command's output in a new buffer |
 | `.closeactive` | `.cb` |  | Close Active Buffer (asks when it has changes not yet saved; '!' closes anyway) |

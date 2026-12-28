@@ -21,6 +21,10 @@ static YAML::Node DocumentToNode(const DocumentSession &doc) {
     node["viewTopLine"] = doc.viewTopLine;
     node["viewBottomLine"] = doc.viewBottomLine;
     node["viewMode"] = std::string(DocumentViewModeToName(doc.viewMode));  // readable - the session file is hand-editable
+    // Only another base than HEAD (the default) - most files write nothing
+    if (!doc.diffBase.empty() && (doc.diffBase != "HEAD")) {
+        node["diffBase"] = doc.diffBase;
+    }
     // Only once zoomed: a picture at fit (and every text file) writes nothing
     if (doc.pictureZoom > 0.0f) {
         YAML::Node picture;
@@ -50,6 +54,10 @@ static DocumentSession NodeToDocument(const YAML::Node &node) {
     doc.viewTopLine = node["viewTopLine"].as<int>(0);
     doc.viewBottomLine = node["viewBottomLine"].as<int>(0);
     doc.viewMode = DocumentViewModeFromName(node["viewMode"].as<std::string>("text"));
+    doc.diffBase = node["diffBase"].as<std::string>("HEAD");
+    if (doc.diffBase.empty()) {
+        doc.diffBase = "HEAD";
+    }
     const auto &picture = node["picture"];
     if (picture) {
         auto zoom = picture["zoom"].as<float>(0.0f);

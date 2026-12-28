@@ -109,6 +109,7 @@ DLL_EXPORT int test_session_terminal_roundtrip(ITesting *t);
 DLL_EXPORT int test_session_terminal_backcompat(ITesting *t);
 DLL_EXPORT int test_session_picture_roundtrip(ITesting *t);
 DLL_EXPORT int test_session_picture_handedited(ITesting *t);
+DLL_EXPORT int test_session_diffbase_roundtrip(ITesting *t);
 }
 
 DLL_EXPORT int test_session(ITesting *t) {
@@ -1184,5 +1185,27 @@ DLL_EXPORT int test_session_picture_handedited(ITesting *t) {
     TR_ASSERT(t, Read("{zoom: lots}").pictureZoom == 0.0f);
     auto centre = Read("{zoom: 2, centreX: .nan, centreY: 3}");
     TR_ASSERT(t, (centre.pictureZoom == 2.0f) && (centre.pictureCentreX == 0.0f) && (centre.pictureCentreY == 3.0f));
+    return kTR_Pass;
+}
+
+// The diff view's base (hitlist #68) comes back with the session; HEAD - the default - writes nothing
+DLL_EXPORT int test_session_diffbase_roundtrip(ITesting *t) {
+    DocumentViewState vs;
+    vs.diffBase = "HEAD~40";
+    DocumentViewState restored;
+    restored.FromSession(vs.ToSession());
+    TR_ASSERT(t, restored.diffBase == "HEAD~40");
+
+    RootSession s;
+    s.documents = {vs.ToSession(), DocumentViewState().ToSession()};
+    s.documents[0].path = "a.cpp";
+    s.documents[1].path = "b.cpp";
+    auto yaml = SessionSerializer::ToYaml(s);
+    TR_ASSERT(t, yaml.find("diffBase") != std::string::npos);
+    TR_ASSERT(t, yaml.find("diffBase", yaml.find("diffBase") + 1) == std::string::npos);
+    RootSession r;
+    TR_ASSERT(t, SessionSerializer::FromYaml(yaml, r));
+    TR_ASSERT(t, r.documents[0].diffBase == "HEAD~40");
+    TR_ASSERT(t, r.documents[1].diffBase == "HEAD");
     return kTR_Pass;
 }

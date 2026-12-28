@@ -30,6 +30,7 @@ KEYMAPS = [
     ('hexview_keymap', 'Hex view'),
     ('imageview_keymap', 'Image view'),
     ('graphview_keymap', 'Graph view (an SVG drawn - the image view\'s keys too)'),
+    ('diffview_keymap', 'Diff view (the text against a revision, side by side - read-only)'),
 ]
 PLATFORMS = [('macos', 'macOS'), ('linux', 'Linux')]
 

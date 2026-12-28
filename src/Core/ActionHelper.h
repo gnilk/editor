@@ -60,6 +60,9 @@ namespace gedit {
         static void ShowBuildMessages();
         static void JumpBack();
         static void JumpForward();
+        // '.diff [base]' (hitlist #68): the active file against 'base' (HEAD, BP, a revision; none: the one it has) in
+        // the diff view. The lines to show.
+        static std::vector<std::string> ShowDiff(const std::string &base);
     };
 }
 

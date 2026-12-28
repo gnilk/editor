@@ -55,7 +55,7 @@ void MessagesView::ReInitView() {
 
 void MessagesView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetActiveKeyMapping(settings.GetStr("keymap", "messages_keymap"));
+        Editor::Instance().SetViewKeyMapping(settings.GetStr("keymap", "messages_keymap"));
     }
 }
 

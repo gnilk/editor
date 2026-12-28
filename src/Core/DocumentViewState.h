@@ -14,6 +14,7 @@
 
 #include <memory>
 #include <cstddef>
+#include <string>
 #include <vector>
 #include "Core/Point.h"
 #include "Core/Graphics/Cursor.h"
@@ -172,6 +173,7 @@ namespace gedit {
         WrapMode wrapMode = WrapMode::kNone;
         int wrapWidth = 0;
         PictureView pictureView = {};
+        std::string diffBase = "HEAD";      // the diff view's base (hitlist #68)
     };
 }
 

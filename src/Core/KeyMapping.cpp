@@ -100,7 +100,11 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"GraphBack",               kAction::kActionGraphBack},
         {"GraphMoreContext",        kAction::kActionGraphMoreContext},
         {"GraphLessContext",        kAction::kActionGraphLessContext},
-        {"GraphLive",               kAction::kActionGraphLive}
+        {"GraphLive",               kAction::kActionGraphLive},
+        {"UIViewModeDiff",          kAction::kActionViewModeDiff},
+        {"DiffNextHunk",            kAction::kActionDiffNextHunk},
+        {"DiffPreviousHunk",        kAction::kActionDiffPreviousHunk},
+        {"DiffToggleContext",       kAction::kActionDiffToggleContext}
 };
 
 // Toolkit-owned actions (kUIAction, AI-4) - the shared navigation set + view management,

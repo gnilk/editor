@@ -97,6 +97,9 @@ class Move:
 
 # Calls from one type's methods to another's that a change added or removed - the event flow between types (hitlist
 # #105's probe, flowgraph.py)
+FREE_DEPTH = 3     # free functions followed from a method when reading its calls
+
+
 class CallChange:
     def __init__(self, source, target, state):
         self.source, self.target = source, target       # the caller's type, the callee's
@@ -371,21 +374,33 @@ class StructDiff:
                         break
 
     # (caller's type, caller, callee's type, callee, 'via <poster>' or '') for every call between two types
+    # A free function a method calls is part of what the method does: its calls count as the method's, through up to
+    # FREE_DEPTH free functions, named on the way ('Execute -> ReceiveResults -> FillFrom') - logic moved out of a method
+    # into a file's static helpers is no call removed (testrunner a2113c8)
     def calls_in(self, flow, key_now):
         out = set()
         for function in flow.functions.values():
             if function.owner not in flow.types.types:
                 continue
-            for callee_key, how, label in function.calls:
-                callee = flow.functions.get(callee_key)
-                if (how not in ("call", "deferred")) or (callee is None) or (callee.owner not in flow.types.types):
-                    continue
-                source, caller = key_now(function.key).rsplit("::", 1)
+            source, caller = key_now(function.key).rsplit("::", 1)
+            for callee_key, how, label, path in self.reached(flow, function, [], {function.key}):
                 target, called = key_now(callee_key).rsplit("::", 1)
                 if (source == target) or (target in self.bases_of(source)):
                     continue
+                called = " -> ".join(path + [called])
                 out.add((source, caller, target, called, label if how == "deferred" else ""))
         return out
+
+    # (callee key, how, label, free functions on the way) for the typed functions 'function' reaches
+    def reached(self, flow, function, path, seen):
+        for callee_key, how, label in function.calls:
+            callee = flow.functions.get(callee_key)
+            if (how not in ("call", "deferred")) or (callee is None) or (callee_key in seen):
+                continue
+            if callee.owner in flow.types.types:
+                yield callee_key, how, label, path
+            elif (callee.owner is None) and (how == "call") and (len(path) < FREE_DEPTH):
+                yield from self.reached(flow, callee, path + [callee.short], seen | {callee_key})
 
     # A method's key at the base -> its key now, for the methods that moved or were renamed
     def methods_now(self):

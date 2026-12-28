@@ -178,6 +178,9 @@ class Hooks(unittest.TestCase):
                                 call("Modal", "View", "removed", "Old -> Draw")])
         self.assertNotIn("View", picture.nodes)
         self.assertEqual(picture.net_calls(), {})
+        through = hook_picture([call("Modal", "View", "added", "Create -> Receive -> Draw"),
+                                call("Modal", "View", "removed", "Old -> Draw")])
+        self.assertEqual(through.net_calls(), {})
         kept = hook_picture([call("Modal", "View", "added", "Create -> Draw", "Create -> Name"),
                              call("Modal", "View", "removed", "Old -> Draw")])
         self.assertEqual(kept.net_calls(), {("Modal", "View", "added"): ["Create -> Name"]})

@@ -695,9 +695,9 @@ def is_test_file(path):
 OTHER_STATE = {"added": "removed", "removed": "added"}
 
 
-# 'Load -> Decode (via PostMessage)' -> 'Decode'
+# 'Load -> Decode (via PostMessage)' -> 'Decode', 'Execute -> ReceiveResults -> FillFrom' -> 'FillFrom'
 def callee_of(text):
-    return text.split(" -> ", 1)[-1].split(" (", 1)[0]
+    return text.split(" (", 1)[0].rsplit(" -> ", 1)[-1]
 
 
 def short_name(name):

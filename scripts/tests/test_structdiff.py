@@ -254,6 +254,35 @@ class Bodies(unittest.TestCase):
         self.assertEqual(bodies(same, same), {})
 
 
+# Logic moved out of a method into a file's static helper (testrunner a2113c8): the helper's calls are the method's -
+# the call into the decoder only moved, the frame buffer's are new
+class CallsThroughFreeFunctions(unittest.TestCase):
+    def test_moved_into_a_helper(self):
+        header = [{"kind": "export", "version": 1, "at": None},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "class", "name": "Decoder", "def": True, "line": 1, "end": 1},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "method", "name": "Decoder::Process", "parent": "Decoder",
+                   "type": "bool", "def": False, "line": 1, "end": 1},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "class", "name": "Buffer", "def": True, "line": 2, "end": 2},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "method", "name": "Buffer::Fill", "parent": "Buffer",
+                   "type": "void", "def": False, "line": 2, "end": 2},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "class", "name": "Exec", "def": True, "line": 3, "end": 3}]
+        base_text = "class Decoder;\nclass Buffer;\nclass Exec;\nvoid Exec::Run() {\n    Decoder d;\n    d.Process();\n}\n"
+        base = header + [{"kind": "symbol", "file": "a.cpp", "symbol": "function", "name": "Exec::Run", "type": "void",
+                          "def": True, "line": 4, "end": 7}]
+        now_text = ("class Decoder;\nclass Buffer;\nclass Exec;\nstatic void Receive(Buffer &b) {\n    b.Fill();\n"
+                    "    Decoder d;\n    d.Process();\n}\nvoid Exec::Run() {\n    Buffer b;\n    Receive(b);\n}\n")
+        now = header + [{"kind": "symbol", "file": "a.cpp", "symbol": "function", "name": "Receive", "type": "void",
+                         "def": True, "line": 4, "end": 8},
+                        {"kind": "symbol", "file": "a.cpp", "symbol": "function", "name": "Exec::Run", "type": "void",
+                         "def": True, "line": 9, "end": 12}]
+        result = structdiff.StructDiff(base, now)
+        result.compare_calls({"a.cpp"}, {"a.cpp": base_text}.get, {"a.cpp": now_text}.get)
+        calls = sorted((c.source, c.target, c.state, tuple(c.calls)) for c in result.calls)
+        self.assertIn(("Exec", "Buffer", "added", ("Run -> Receive -> Fill",)), calls)
+        self.assertIn(("Exec", "Decoder", "added", ("Run -> Receive -> Process",)), calls)
+        self.assertIn(("Exec", "Decoder", "removed", ("Run -> Process",)), calls)
+
+
 class FunctionsAndIncludes(unittest.TestCase):
     # A free function by its qualified name; an out-of-line method definition ('Doc::Load', the namespace left out in
     # the .cpp) is no free function

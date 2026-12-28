@@ -75,6 +75,7 @@ namespace gedit {
 
     protected:
         void OnActivate(bool isActivated) override;
+        std::string KeymapName() const override;
         void DrawViewContents() override;
 
     private:

@@ -27,6 +27,8 @@ namespace gedit {
         std::vector<std::string> AskEditorAgent(std::string text);
         // Editor.RunTool(text) -> [lines] - '.run'
         std::vector<std::string> RunTool(std::string text);
+        // Editor.RunAction(name) -> [lines] - '.ea'
+        std::vector<std::string> RunAction(std::string name);
 
         DocumentAPIWrapper::Ref GetActiveDocument();
         DocumentAPIWrapper::Ref NewDocument(const char *name);

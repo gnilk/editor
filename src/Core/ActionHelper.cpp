@@ -13,7 +13,9 @@
 #include "Core/Editor/Modals/SymbolSearchModal.h"
 #include "Core/Editor/Modals/QuickOpenModal.h"
 #include "Core/Editor/Modals/BuildMessagesModal.h"
+#include "Core/Editor/Modals/AllActionsModal.h"
 #include "Core/PathUtil.h"
+#include "Core/UnicodeHelper.h"
 #include "Core/Session/SessionManager.h"
 
 using namespace gedit;
@@ -201,7 +203,7 @@ void ActionHelper::ShowOpenFiles() {
 // The type under the cursor, or the one the cursor is in
 void ActionHelper::ShowRelationships() {
     auto &editor = Editor::Instance();
-    auto document = editor.GetActiveDocument();
+    auto document = TextCaretDocument(U"Show relationships");
     if ((document == nullptr) || (editor.GetCodeIndex() == nullptr) || !RuntimeConfig::Instance().HasRootView()) {
         return;
     }
@@ -229,7 +231,7 @@ void ActionHelper::ShowRelationships() {
 
 void ActionHelper::GoToNameAtCursor(GoToResolver::kMode mode) {
     auto &editor = Editor::Instance();
-    auto document = editor.GetActiveDocument();
+    auto document = TextCaretDocument(U"Go to");
     if ((document == nullptr) || (editor.GetCodeIndex() == nullptr)) {
         return;
     }
@@ -262,7 +264,7 @@ void ActionHelper::GoToNameAtCursor(GoToResolver::kMode mode) {
 
 void ActionHelper::GoToRelatedAtCursor(GoToResolver::kRelated related) {
     auto &editor = Editor::Instance();
-    auto document = editor.GetActiveDocument();
+    auto document = TextCaretDocument((related == GoToResolver::kRelated::kBase) ? U"Go to base" : U"Go to implementation");
     if ((document == nullptr) || (editor.GetCodeIndex() == nullptr)) {
         return;
     }
@@ -288,7 +290,7 @@ void ActionHelper::GoToRelatedAtCursor(GoToResolver::kRelated related) {
 // docs/code-index.md §11.11
 void ActionHelper::GoToTypeAtCursor() {
     auto &editor = Editor::Instance();
-    auto document = editor.GetActiveDocument();
+    auto document = TextCaretDocument(U"Go to type");
     if ((document == nullptr) || (editor.GetCodeIndex() == nullptr)) {
         return;
     }
@@ -558,4 +560,100 @@ void ActionHelper::SwitchToNamedView(const std::string &viewName) {
     RootView *rootView = static_cast<RootView *>(&rvBase);
 
     rootView->SetActiveTopViewByName(viewName);
+}
+Document::Ref ActionHelper::TextCaretDocument(const std::u32string &what) {
+    auto &editor = Editor::Instance();
+    auto document = editor.GetActiveDocument();
+    if (document == nullptr) {
+        return nullptr;
+    }
+    if ((document->GetTextBuffer() == nullptr) || (document->GetViewMode() != DocumentViewMode::kText)) {
+        editor.ShowStatusMessage(what + U" needs the text view - the " + UnicodeHelper::utf8to32(std::string(DocumentViewModeToName(document->GetViewMode()))) + U" view is in front");
+        return nullptr;
+    }
+    return document;
+}
+
+void ActionHelper::ShowAllActions(const std::string &targetTopView) {
+    if (!RuntimeConfig::Instance().HasRootView()) {
+        return;
+    }
+    auto modal = AllActionsModal::Create(targetTopView);
+    auto allActionsModal = modal.get();
+    auto rootView = RuntimeConfig::Instance().GetRootViewAs<RootView>();
+    rootView->ShowModal(std::move(modal));
+    // After ShowModal - the list height comes from the laid out modal
+    allActionsModal->SetQuery(U"");
+}
+
+KeyMapping::Ref ActionHelper::KeymapOfTopView(const std::string &targetTopView) {
+    auto &editor = Editor::Instance();
+    if (targetTopView.empty()) {
+        // The view in focus set it - a modal on top doesn't change it
+        return editor.GetKeyMapForState(Editor::ViewState);
+    }
+    if (!RuntimeConfig::Instance().HasRootView()) {
+        return nullptr;
+    }
+    auto view = RuntimeConfig::Instance().GetRootViewAs<RootView>()->GetTopViewByName(targetTopView);
+    auto name = (view != nullptr) ? view->KeymapName() : std::string();
+    return editor.GetKeyMapping(name.empty() ? std::string("default_keymap") : name);
+}
+
+std::u32string ActionHelper::TopViewLabel(const std::string &targetTopView) {
+    auto name = targetTopView;
+    if (name.empty() && RuntimeConfig::Instance().HasRootView()) {
+        name = RuntimeConfig::Instance().GetRootViewAs<RootView>()->GetTopViewName().value_or("");
+    }
+    if (name == glbEditorView) {
+        auto document = Editor::Instance().GetActiveDocument();
+        auto mode = (document != nullptr) ? document->GetViewMode() : DocumentViewMode::kText;
+        return UnicodeHelper::utf8to32(std::string(DocumentViewModeToName(mode))) + U" view";
+    }
+    if ((name == glbTerminalView) || (name == glbTerminalRightView)) {
+        return U"terminal";
+    }
+    if (name == glbWorkSpaceView) {
+        return U"project";
+    }
+    return {};
+}
+
+std::u32string ActionHelper::RunAction(const ActionCatalog::Entry &entry, const std::string &targetTopView) {
+    auto &editor = Editor::Instance();
+    if (!RuntimeConfig::Instance().HasRootView()) {
+        return U"no view to run it in";
+    }
+    auto rootView = RuntimeConfig::Instance().GetRootViewAs<RootView>();
+    ActionCatalog::NoteUsed(entry.name);
+    bool isTaken = false;
+    if (targetTopView.empty() || (rootView->GetTopViewName().value_or("") == targetTopView)) {
+        // As a key would: the root routes it to the view in focus
+        isTaken = rootView->OnAction(entry.action);
+    } else {
+        auto view = rootView->GetTopViewByName(targetTopView);
+        isTaken = (view != nullptr) && view->OnAction(entry.action);
+    }
+    if (isTaken || editor.HandleGlobalAction(entry.action)) {
+        editor.TriggerUIRedraw();
+        return {};
+    }
+    auto where = TopViewLabel(targetTopView);
+    return U"'" + UnicodeHelper::utf8to32(entry.name) + U"' does nothing in the " + (where.empty() ? std::u32string(U"view in front") : where);
+}
+
+std::vector<std::string> ActionHelper::RunActionByName(const std::string &name) {
+    auto entry = ActionCatalog::Find(name);
+    if (!entry.has_value()) {
+        auto nearest = ActionCatalog::Nearest(name);
+        if (!nearest.empty()) {
+            return {"No action '" + name + "' - did you mean '" + nearest + "'? ('.ea' lists them all)"};
+        }
+        return {"No action '" + name + "' ('.ea' lists them all)"};
+    }
+    auto error = RunAction(*entry, glbEditorView);
+    if (!error.empty()) {
+        return {UnicodeHelper::utf32to8(error)};
+    }
+    return {};
 }

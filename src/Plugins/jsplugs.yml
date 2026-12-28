@@ -103,6 +103,13 @@ commands:
       - string, recipe | list | stop
       - string, the recipe's args (optional)
   -
+    name: action
+    short: ea
+    description: "Action: [name] - run an action by name on the editor (as its key would: '.ea GotoBase' at the caret); none - the list of every action with its keys (Cmd+Shift+A / Ctrl+Shift+A from any view)"
+    script: Scripts/action.js
+    arguments:
+      - string, action name (optional)
+  -
     name: panel
     short: panel
     description: "Panel: move - the focused panel's shown tab to the other panel (its home: kept across a restart)"

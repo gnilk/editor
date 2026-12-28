@@ -76,9 +76,13 @@ void HexView::FollowFileBytes() {
     }
 }
 
+std::string HexView::KeymapName() const {
+    return Config::Instance()[cfgSectionName].GetStr("keymap", "hexview_keymap");
+}
+
 void HexView::OnActivate(bool isActivated) {
     if (isActivated) {
-        Editor::Instance().SetActiveKeyMapping(Config::Instance()[cfgSectionName].GetStr("keymap", "hexview_keymap"));
+        Editor::Instance().SetActiveKeyMapping(KeymapName());
     }
 }
 

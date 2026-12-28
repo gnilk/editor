@@ -287,6 +287,11 @@ namespace gedit {
         }
 
         virtual bool OnAction(const EditorAction &action);
+        // The keymap this view's keys are looked up in - a name, the toolkit doesn't load keymaps. Empty: the view
+        // has none of its own (a container, a layout). All Actions shows the keys from it (#111).
+        virtual std::string KeymapName() const {
+            return {};
+        }
 
         // Mouse is spatially-routed (RootView::DispatchMouse hit-tests, then calls this on the hit
         // view, bubbling to parentView while it returns false) - unlike keyboard, which is focus-routed.

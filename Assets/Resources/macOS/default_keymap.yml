@@ -82,6 +82,8 @@ keymap: {
     # Open a file by part of its name, from anywhere
     QuickOpen: "CopyPasteModifier + 'p'",
     ShowOpenFiles: "CopyPasteModifier + 'e'",
+    # Every action with its keys, run one from the list (hitlist #111, JetBrains' Find Action)
+    ShowAllActions: "CopyPasteModifier + KeyCode_Shift + 'a'",
     ShowRelationships: "CopyPasteModifier + SelectionModifier + 't'",
     # Smart go-to on the name under the cursor, back and forward through the jumps (docs/code-index.md §5.6).
     # GotoDefinition and GotoDeclaration exist too, without a key of their own.

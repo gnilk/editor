@@ -60,6 +60,11 @@ namespace gedit {
         const std::string &ActionName(const kAction action);
         kAction ActionFromName(const std::string &strAction);
         std::optional<std::string> KeyText(kAction action) const;
+        // Every key bound to the named action ('GotoBase'), each once - All Actions shows them (#111)
+        std::vector<std::string> KeyTexts(const std::string &actionName) const;
+        // Every action name a keymap can bind, sorted; the action one stands for (none: not an action)
+        static std::vector<std::string> ActionNames();
+        static std::optional<EditorAction> ActionByName(const std::string &actionName);
         std::optional<EditorAction> ActionFromKeyPress(const KeyPress &keyPress);
         // A press, after the view under it has handled it: the action its 'mouse:' binding stands for. The clicks match
         // exactly (a triple-click is no double-click), and so do the modifiers, by kind (either Ctrl is Ctrl). Not

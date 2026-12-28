@@ -39,6 +39,9 @@ namespace gedit {
         std::vector<std::string> AskEditorAgent(const std::string &text);
         // '.run <recipe> [args]' / '.run list' / '.run stop' (Editor::RunTool); lines for the user
         std::vector<std::string> RunTool(const std::string &text);
+        // '.ea [action]' (hitlist #111): no name - the All Actions list for the editor area; a name - that action
+        // there. Lines for the user.
+        std::vector<std::string> RunAction(const std::string &name);
         std::vector<PluginCommand::Ref> GetRegisteredCommands();
 
         DocumentAPI::Ref GetActiveDocument();

@@ -13,6 +13,7 @@
 
 #include "Core/Index/GoToResolver.h"
 #include "Core/Build/BuildMessages.h"
+#include "Core/Editor/ActionCatalog.h"
 
 namespace gedit {
     class ActionHelper {
@@ -60,6 +61,23 @@ namespace gedit {
         static void ShowBuildMessages();
         static void JumpBack();
         static void JumpForward();
+
+        // --- All Actions (hitlist #111). A target is a top view by name (glbEditorView: the editor area, whatever
+        //     shows the document); empty: the one in focus. ---
+        // The list of every action, with the keys of the target's keymap
+        static void ShowAllActions(const std::string &targetTopView);
+        // Runs an action on the target as its keys would: the view first, then the editor's global actions.
+        // Empty when something took it, else why not.
+        static std::u32string RunAction(const ActionCatalog::Entry &entry, const std::string &targetTopView);
+        // '.ea <name>': the action by name on the editor area - the lines to show (an unknown name: the nearest)
+        static std::vector<std::string> RunActionByName(const std::string &name);
+        // The keymap the target's keys are looked up in, and what to call the target ('text view', 'terminal')
+        static KeyMapping::Ref KeymapOfTopView(const std::string &targetTopView);
+        static std::u32string TopViewLabel(const std::string &targetTopView);
+        // The active document when it is shown as text - the caret actions need its caret. Else null, and the status
+        // line says that 'what' needs the text view (a picture or the hex view has none - a graph's buffer has one,
+        // hidden, that must not be read).
+        static Document::Ref TextCaretDocument(const std::u32string &what);
     };
 }
 

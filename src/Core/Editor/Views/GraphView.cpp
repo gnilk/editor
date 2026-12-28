@@ -27,10 +27,10 @@ namespace {
         return ColorRGBA::FromRGBA(colour.R() + (1.0f - colour.R()) * (1.0f - alpha), colour.G() + (1.0f - colour.G()) * (1.0f - alpha),
                                    colour.B() + (1.0f - colour.B()) * (1.0f - alpha), colour.A());
     }
+}
 
-    std::string KeymapName() {
-        return Config::Instance()[cfgSectionName].GetStr("keymap", "graphview_keymap");
-    }
+std::string GraphView::KeymapName() const {
+    return Config::Instance()[cfgSectionName].GetStr("keymap", "graphview_keymap");
 }
 
 void GraphView::InitView() {

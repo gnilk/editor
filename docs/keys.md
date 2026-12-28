@@ -55,6 +55,7 @@ Every binding the shipped keymaps make, per platform. The short guide is [`usage
 | Goto symbol (`GotoSymbol`) | `Cmd+T` | `Ctrl+T` |
 | Quick open (`QuickOpen`) | `Cmd+P` | `Ctrl+P` |
 | Show open files (`ShowOpenFiles`) | `Cmd+E` | `Ctrl+E` |
+| Show all actions (`ShowAllActions`) | `Cmd+Shift+A` | `Ctrl+Shift+A` |
 | Show relationships (`ShowRelationships`) | `Cmd+Shift+T` | `Ctrl+Shift+T` |
 | Goto toggle (`GotoToggle`) | `Cmd+B` | `Ctrl+B` |
 | Goto implementation (`GotoImplementation`) | `Cmd+Shift+B` | `Ctrl+Shift+B` |
@@ -240,6 +241,7 @@ Typed in quick mode (`Esc`, then `.name` or `.short`, `Enter`) or at the termina
 | `.agent` | `.agent` | start \| model (optional); model name (optional) | Agent: the AI agent main.ai_integration picks (none \| claude), whether it is found, what it would run; start - the Editor Agent's tab; model [name] - its model, for this session |
 | `.ask` | `.ask` | question | Ask: a question to the Editor Agent - shown for your OK first; kept with its answer in .goatedit/agent_qa/, the answer opened |
 | `.run` | `.run` | recipe \| list \| stop; the recipe's args (optional) | Run: a tool from a recipe, and open what it writes (.goatedit/runs/) - a picture in the image view, a report as a document; list - the recipes; stop - end the one running |
+| `.action` | `.ea` | action name (optional) | Action: [name] - run an action by name on the editor (as its key would: '.ea GotoBase' at the caret); none - the list of every action with its keys (Cmd+Shift+A / Ctrl+Shift+A from any view) |
 | `.panel` | `.panel` | action | Panel: move - the focused panel's shown tab to the other panel (its home: kept across a restart) |
 | `.outputtobuffer` | `.ob` |  | Open the last terminal command's output in a new buffer |
 | `.closeactive` | `.cb` |  | Close Active Buffer (asks when it has changes not yet saved; '!' closes anyway) |

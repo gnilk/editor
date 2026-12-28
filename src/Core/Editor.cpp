@@ -911,7 +911,8 @@ void Editor::ExecutePostScript(std::istream &stream) {
 }
 
 
-void Editor::HandleGlobalAction(const EditorAction &kpAction) {
+// True when it took the action - '.ea' says so when nothing did (#111)
+bool Editor::HandleGlobalAction(const EditorAction &kpAction) {
     logger->Debug("Handling global actions!!");
     if (state == ViewState) {
         if (kpAction.action == kAction::kActionEnterCommandMode) {
@@ -973,13 +974,19 @@ void Editor::HandleGlobalAction(const EditorAction &kpAction) {
             ActionHelper::StepBuildMessage(-1);
         } else if (kpAction.action == kAction::kActionShowBuildMessages) {
             ActionHelper::ShowBuildMessages();
+        } else if (kpAction.action == kAction::kActionShowAllActions) {
+            ActionHelper::ShowAllActions({});
+        } else {
+            return false;
         }
-    } else if (state == QuickCommandState) {
-        if (kpAction.action == kAction::kActionLeaveCommandMode) {
-            LeaveCommandMode();
-            RestoreViewStateKeymapping();
-        }
+        return true;
     }
+    if ((state == QuickCommandState) && (kpAction.action == kAction::kActionLeaveCommandMode)) {
+        LeaveCommandMode();
+        RestoreViewStateKeymapping();
+        return true;
+    }
+    return false;
 }
 
 static const auto STATUS_MESSAGE_DURATION = std::chrono::seconds(4);

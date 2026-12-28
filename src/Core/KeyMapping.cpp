@@ -99,7 +99,8 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"GraphFocus",              kAction::kActionGraphFocus},
         {"GraphBack",               kAction::kActionGraphBack},
         {"GraphMoreContext",        kAction::kActionGraphMoreContext},
-        {"GraphLessContext",        kAction::kActionGraphLessContext}
+        {"GraphLessContext",        kAction::kActionGraphLessContext},
+        {"GraphLive",               kAction::kActionGraphLive}
 };
 
 // Toolkit-owned actions (kUIAction, AI-4) - the shared navigation set + view management,

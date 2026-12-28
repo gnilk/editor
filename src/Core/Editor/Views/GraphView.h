@@ -19,6 +19,9 @@
 // (ToolRun::Focus - the recipe's 'focus:', never anything the file says); ] / [ a step more / less around the focus;
 // Backspace opens the graph before - a stack of the files this view came from.
 //
+// Live (step 5): L has the run that wrote the graph run again whenever the code changes (ToolRun's live outputs - the
+// folder monitor, debounced); the graph reloads where it is, and the status line says 'live'.
+//
 #ifndef GEDIT_GRAPHVIEW_H
 #define GEDIT_GRAPHVIEW_H
 
@@ -168,6 +171,7 @@ namespace gedit {
         void ChangeSteps(int delta);
         void RunFocus(const std::string &node, int steps);
         void GoBack();
+        void ToggleLive();
         bool OnZoomAction(kAction action);
         bool OnPanAction(const EditorAction &kpAction);
         void OnWheel(const MouseEvent &mouseEvent);

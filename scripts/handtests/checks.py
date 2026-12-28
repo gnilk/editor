@@ -2202,6 +2202,90 @@ def graph_view(n):
     n(digest() == before, 'diff.svg is byte for byte what it was (nothing wrote it)')
 
 
+@check('#72 Live graph: L keeps a .run graph up to date - a source file written from outside runs it again, reloaded in place; not the active file; no loop; L stops it')
+def graph_live(n):
+    import time
+    sb, work = sandbox('graph_live')
+    user_config(sb, "main:\n  autosave_timeout_ms: 0\n")
+    write(os.path.join(work, 'a.txt'), 'plain text\n')
+    write(os.path.join(work, 'src', 'x.h'), 'struct X {};\n')
+    user_dir = os.path.join(sb, 'home', '.config', 'goatedit')
+    # An SVG as wide as the runs so far - counted under .goatedit/, which a live graph doesn't follow
+    write(os.path.join(user_dir, 'tools', 'counter.py'), '''import os, sys
+out = sys.argv[sys.argv.index("-o") + 1]
+path = os.path.join(".goatedit", "livecount.txt")
+count = int(open(path).read()) + 1 if os.path.exists(path) else 1
+open(path, "w").write(str(count))
+open(out, "w").write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d 10"><rect width="1" height="1"/></svg>' % count)
+''')
+    write(os.path.join(user_dir, 'runs', 'counter.yml'), 'name: counter\ntitle: Runs counted\ntool: counter.py -o {output}\noutput: counter.svg\n')
+    count_file = os.path.join(work, '.goatedit', 'livecount.txt')
+    count = lambda: int(open(count_file).read()) if os.path.exists(count_file) else 0
+    has = lambda g, text: any(text in line for line in g.screen.lines())
+
+    def wait_count(value, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            if count() == value:
+                return True
+            time.sleep(0.2)
+        return count() == value
+
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('.run counter', wait=0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: has(g, 'SVG 1x10'), 6), "'.run counter': the SVG drawn (SVG 1x10)")
+        g.send(alt('e'), 0.5)
+        n(g.wait_for(lambda g: g.view() == 'GRF', 3), f'the graph view has the focus ({g.view()})')
+        g.send('l', 0.5)
+        n(g.wait_text('Live:', 2), "L: 'Live: the graph runs again when the code changes'")
+        n(g.wait_for(lambda g: 'live' in g.status_line(), 2), f'... the status line says live ({g.status_line().strip()[-30:]})')
+
+        write(os.path.join(work, 'src', 'x.h'), 'struct X { int a; };\n')
+        n(wait_count(2, 8), f'a source file written from outside: it runs again (run {count()})')
+        n(g.wait_for(lambda g: has(g, 'SVG 2x10'), 4), '... reloaded where it is (SVG 2x10)')
+        time.sleep(3.0)
+        n(count() == 2, f'... and only once: its own output (.goatedit/) is no change (run {count()})')
+
+        g.send('l', 0.5)
+        n(g.wait_text('Live off', 2), 'L again: live off')
+        write(os.path.join(work, 'src', 'x.h'), 'struct X { int b; };\n')
+        time.sleep(3.0)
+        n(count() == 2, f'... a change runs nothing (run {count()})')
+
+        g.send('l', 0.5)
+        g.send(alt('p'), 0.5)
+        n(tree_select(g, 'a.txt'), 'live again; tree: a.txt')
+        g.send(ENTER, 0.6)
+        g.send(alt('e'), 0.5)
+        n(g.wait_for(lambda g: has(g, 'plain text') and g.view() == 'EDT', 3), f'a.txt in the text view ({g.view()})')
+        write(os.path.join(work, 'src', 'x.h'), 'struct X { int c; };\n')
+        n(wait_count(3, 8), f'a change while a.txt is in front: it runs (run {count()})')
+        time.sleep(1.0)
+        n(g.view() == 'EDT' and has(g, 'plain text'), f'... a.txt stays in front - the graph is never made the active file ({g.view()})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+    # Launched with a file, not the folder: no folder is watched - live says so instead of waiting for nothing
+    g = Goat(sb, ['a.txt'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('.run counter', wait=0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: has(g, 'SVG '), 6), "a file launch: '.run counter' draws")
+        g.send(alt('e'), 0.5)
+        g.send('l', 0.5)
+        n(g.wait_text('no folder is watched', 2), "... L: 'Can't follow - no folder is watched'")
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#75 .run: a recipe runs its tool, the picture / report it writes opens; run again reloads it; list, failures')
 def run_tool(n):
     sb, work = sandbox('run_tool')

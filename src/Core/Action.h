@@ -100,6 +100,7 @@ namespace gedit {
         kActionGraphBack,               // Backspace      - the graph before the last focus
         kActionGraphMoreContext,        // ]              - a step more around the focus
         kActionGraphLessContext,        // [              - a step less around the focus
+        kActionGraphLive,               // L (graph)      - keep the graph up to date: its run again when the code changes (#72 step 5)
     };
 
     class ActionItem {

@@ -8,6 +8,12 @@
 // and values - so a view can have it run again around one node (the recipe's 'focus'). Only what this editor ran: a
 // file never says what to run.
 //
+// Live (the graph view's 'l', #72 step 5): a run's output can be kept up to date - when a folder of the project changes
+// (the folder monitor: a save, an agent writing files), kLiveDelayMs after the last change the run that wrote it runs
+// again, with the same words, and the open file reloads where it is - never made the active file. Changes under
+// '.goatedit/' (the runs' own output) and '.git/' (what the tools' git commands touch) don't count. A change during a
+// run gives one more run after it. Live ends when the file is no longer open.
+//
 // Runs on the UI thread; the tool's exit is posted back to it (Process calls back on its own thread).
 //
 
@@ -21,7 +27,10 @@
 #include <string>
 #include <vector>
 
+#include <set>
+
 #include "Core/Process.h"
+#include "Core/Timer.h"
 #include "Core/Tools/RunRecipe.h"
 
 namespace gedit {
@@ -29,6 +38,8 @@ namespace gedit {
     public:
         // The folder in a project root where the runs' output goes
         static constexpr const char *RUNS_FOLDER = ".goatedit/runs";
+        // Quiet this long after the last change before a live output's run starts again
+        static constexpr int kLiveDelayMs = 800;
 
     public:
         ToolRun() = default;
@@ -53,15 +64,25 @@ namespace gedit {
         // True when it started; 'outMessage' says what happens, or why not
         bool Focus(const std::filesystem::path &output, const std::string &node, int steps, std::string &outMessage);
 
+        // Keep 'output' up to date (live) or stop; false when this editor didn't run what wrote it
+        bool SetLive(const std::filesystem::path &output, bool isLive);
+        bool IsLive(const std::filesystem::path &output) const;
+        // The folder monitor's changed folders (the workspace's dirty folders): a live output's run is due
+        void OnFoldersChanged(const std::set<std::filesystem::path> &folders, const std::filesystem::path &root);
+        // Does a change in 'folder' count for a live output - not under '<root>/.goatedit' or '<root>/.git'
+        static bool IsLiveTrigger(const std::filesystem::path &folder, const std::filesystem::path &root);
+
     private:
         struct Running {
             using Ref = std::shared_ptr<Running>;
             RunRecipe::Ref recipe;
             RunRecipe::Values values;
             std::filesystem::path outputFile;
+            std::vector<std::string> arguments;
             Process::Ref process;
             std::string stdOut;
             std::string stdErr;
+            bool isLive = false;                // reloads its output quietly - never opens or activates it
         };
 
     private:
@@ -69,7 +90,9 @@ namespace gedit {
         std::vector<std::string> ListRecipes() const;
         std::string Start(const RunRecipe::Ref &recipe, const std::vector<std::string> &words);
         bool Launch(const RunRecipe::Ref &recipe, const RunRecipe::Values &values, const std::vector<std::string> &arguments,
-                    std::string &outMessage);
+                    std::string &outMessage, bool isLive = false);
+        void RunLive();
+        static bool IsOpen(const std::filesystem::path &output);
         static std::string RunKey(const std::filesystem::path &output);
         std::string Stop();
         void OnExit(const Running::Ref &done, const Process::Result &result);
@@ -80,11 +103,15 @@ namespace gedit {
         struct Ran {
             RunRecipe::Ref recipe;
             RunRecipe::Values values;
+            std::vector<std::string> arguments;     // as it ran - a live run runs it so again
         };
 
     private:
         Running::Ref running = nullptr;
         std::map<std::string, Ran> runs;
+        std::set<std::string> liveOutputs;          // RunKey
+        bool isLivePending = false;                 // a change came during a run
+        Timer::Ref liveTimer = nullptr;
     };
 }
 

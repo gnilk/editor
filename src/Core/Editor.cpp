@@ -1626,6 +1626,11 @@ void Editor::RefreshChangeBase(const Document::Ref &document) {
 void Editor::WireCodeIndex() {
     auto config = Config::Instance()["codeindex"];
     if (!config.GetBool("enabled", true)) {
+        // No index to feed - a live graph (#72 step 5) still follows the changes
+        workspace->SetDirtyFoldersHandler([this](const std::set<std::filesystem::path> &dirtyFolders, bool isLostEvents) {
+            toolRun.OnFoldersChanged(isLostEvents ? std::set<std::filesystem::path>{GetProjectRootPath()} : dirtyFolders,
+                                     GetProjectRootPath());
+        });
         return;
     }
     // Here, before any document: parse threads read 'indexer' from now on. No threads until the first root.
@@ -1635,6 +1640,9 @@ void Editor::WireCodeIndex() {
     indexer = Indexer::Create(codeIndex, IndexableLanguages(), options);
 
     workspace->SetDirtyFoldersHandler([this](const std::set<std::filesystem::path> &dirtyFolders, bool isLostEvents) {
+        // A live graph (#72 step 5) follows the same changes - lost events count as one
+        toolRun.OnFoldersChanged(isLostEvents ? std::set<std::filesystem::path>{GetProjectRootPath()} : dirtyFolders,
+                                 GetProjectRootPath());
         if (isLostEvents) {
             indexer->RescanRoots();
             return;

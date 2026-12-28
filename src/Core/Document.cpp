@@ -454,6 +454,10 @@ bool Document::IsChangedOnDisk() {
 }
 
 void Document::SetConflictOnDisk(bool newIsConflict) {
+    if (!newIsConflict) {
+        diskConflicts.clear();
+        lastDiskMerge.conflicts.clear();
+    }
     if (isConflictOnDisk == newIsConflict) {
         return;
     }
@@ -527,6 +531,220 @@ bool Document::ReloadFromDisk() {
         GetCursor().position.x = (int)LineAt(idxLine)->Length();
     }
     return true;
+}
+
+bool Document::MergeFromDisk() {
+    if (!IsText()) {
+        return false;
+    }
+    std::vector<std::u32string> theirsLines;
+    auto diskEncoding = TextEncoding::kEncoding::kUTF8;
+    if (!TextBuffer::ReadLines(path, theirsLines, &diskEncoding, nullptr)) {
+        return false;
+    }
+    std::vector<uint64_t> theirs;
+    theirs.reserve(theirsLines.size());
+    for (auto &text : theirsLines) {
+        theirs.push_back(Line::HashOf(text));
+    }
+    auto base = textBuffer->DiskLineHashes();
+    auto result = LineMerge::Merge(base, BufferLineHashes(), theirs);
+
+    // The places in conflict: an earlier merge's, where they are in the file now (one theirs changed again is in this
+    // merge's result if it still is one), and this merge's
+    auto baseToTheirs = LineDiff::Hunks(base, theirs);
+    std::vector<DiskRange> conflicts;
+    for (auto place : diskConflicts) {
+        if (LineMerge::MapRange(baseToTheirs, place.start, place.count)) {
+            conflicts.push_back(place);
+        }
+    }
+    for (auto &conflict : result.conflicts) {
+        conflicts.push_back({conflict.theirsStart, conflict.theirsCount});
+    }
+    std::sort(conflicts.begin(), conflicts.end(), [](const DiskRange &a, const DiskRange &b) {
+        return a.start < b.start;
+    });
+
+    ApplyLineEdits(result.edits, theirsLines);
+
+    lastDiskMerge = {};
+    auto numLines = textBuffer->NumLines();
+    if (!result.edits.empty() && (numLines > 0)) {
+        auto &last = result.edits.back();
+        size_t idxFirst = std::min(result.edits.front().resultStart, numLines - 1);
+        size_t idxLast = std::min(last.resultStart + std::max<size_t>(last.theirsCount, 1) - 1, numLines - 1);
+        lastDiskMerge.taken = std::make_pair(idxFirst, std::max(idxFirst, idxLast));
+    }
+
+    // The file as it is now is the base: undo back to it reads as clean, the next merge starts from it
+    auto mine = BufferLineHashes();
+    if (mine == theirs) {
+        textBuffer->MarkInSyncWithDisk(diskEncoding);
+    } else {
+        textBuffer->TakeDiskText(theirsLines);
+    }
+    TakeDiskStamp();
+    diskConflicts = std::move(conflicts);
+    auto hunks = ConflictHunks(theirs, mine);
+    for (auto &hunk : hunks) {
+        if (numLines == 0) {
+            break;
+        }
+        size_t idxFirst = std::min(hunk.currentStart, numLines - 1);
+        size_t idxLast = std::min(hunk.currentStart + std::max<size_t>(hunk.currentCount, 1) - 1, numLines - 1);
+        lastDiskMerge.conflicts.emplace_back(idxFirst, std::max(idxFirst, idxLast));
+    }
+    if (diskConflicts.empty()) {
+        SetConflictOnDisk(false);
+    } else {
+        // Already in conflict: still said, with the new places
+        if (isConflictOnDisk) {
+            Editor::Instance().OnDiskStateChanged();
+        }
+        SetConflictOnDisk(true);
+    }
+    return true;
+}
+
+bool Document::TakeTheirs() {
+    if (!IsText() || diskConflicts.empty()) {
+        return false;
+    }
+    // Rewritten again since the merge: merged first, the places with it
+    if (IsChangedOnDisk()) {
+        if (!MergeFromDisk()) {
+            return false;
+        }
+        if (diskConflicts.empty()) {
+            return true;
+        }
+    }
+    std::vector<std::u32string> theirsLines;
+    auto diskEncoding = TextEncoding::kEncoding::kUTF8;
+    if (!TextBuffer::ReadLines(path, theirsLines, &diskEncoding, nullptr)) {
+        return false;
+    }
+    std::vector<uint64_t> theirs;
+    theirs.reserve(theirsLines.size());
+    for (auto &text : theirsLines) {
+        theirs.push_back(Line::HashOf(text));
+    }
+    // The places are lines of the file as merged; a file that isn't that any more (no stamp change seen) is merged later
+    if (theirs != textBuffer->DiskLineHashes()) {
+        return false;
+    }
+    std::vector<LineMerge::Edit> edits;
+    long resultDelta = 0;
+    for (auto &hunk : ConflictHunks(theirs, BufferLineHashes())) {
+        edits.push_back({hunk.currentStart, hunk.currentCount, hunk.baseStart, hunk.baseCount,
+                         (size_t)((long)hunk.currentStart + resultDelta)});
+        resultDelta += (long)hunk.baseCount - (long)hunk.currentCount;
+    }
+    ApplyLineEdits(edits, theirsLines);
+    if (BufferLineHashes() == theirs) {
+        textBuffer->MarkInSyncWithDisk(diskEncoding);
+    }
+    SetConflictOnDisk(false);
+    return true;
+}
+
+std::vector<uint64_t> Document::BufferLineHashes() {
+    auto &lines = textBuffer->Lines();
+    std::vector<uint64_t> hashes;
+    hashes.reserve(lines.size());
+    for (auto &line : lines) {
+        line->Lock();
+        hashes.push_back(line->ContentHashLocked());
+        line->Release();
+    }
+    return hashes;
+}
+
+std::vector<LineDiff::Hunk> Document::ConflictHunks(const std::vector<uint64_t> &disk, const std::vector<uint64_t> &mine) {
+    std::vector<LineDiff::Hunk> inConflict;
+    std::vector<DiskRange> kept;
+    auto hunks = LineDiff::Hunks(disk, mine);
+    for (auto &place : diskConflicts) {
+        bool isKept = false;
+        for (auto &hunk : hunks) {
+            if (!LineMerge::IsInTheWay(place.start, place.start + place.count, hunk.baseStart, hunk.baseStart + hunk.baseCount)) {
+                continue;
+            }
+            isKept = true;
+            if (inConflict.empty() || !(inConflict.back() == hunk)) {
+                inConflict.push_back(hunk);
+            }
+        }
+        if (isKept) {
+            kept.push_back(place);
+        }
+    }
+    diskConflicts = std::move(kept);
+    return inConflict;
+}
+
+namespace {
+    // Where a line of mine is after the edits: moved by those above it; one inside an edit goes to theirs' lines there
+    size_t LineAfterEdits(const std::vector<LineMerge::Edit> &edits, size_t idxLine) {
+        long delta = 0;
+        for (auto &edit : edits) {
+            if (idxLine < edit.mineStart) {
+                break;
+            }
+            if (idxLine < edit.mineStart + edit.mineCount) {
+                return edit.resultStart + std::min(idxLine - edit.mineStart, (edit.theirsCount > 0) ? (edit.theirsCount - 1) : 0);
+            }
+            delta += (long)edit.theirsCount - (long)edit.mineCount;
+        }
+        return (size_t)std::max<long>(0, (long)idxLine + delta);
+    }
+}
+
+void Document::ApplyLineEdits(const std::vector<LineMerge::Edit> &edits, const std::vector<std::u32string> &theirs) {
+    if (edits.empty()) {
+        return;
+    }
+    auto &lines = textBuffer->Lines();
+    size_t numLines = lines.size();
+    // One replace from the first edit to the last, the lines between as they are - one undo step
+    size_t idxStart = edits.front().mineStart;
+    size_t idxEnd = edits.back().mineStart + edits.back().mineCount;     // exclusive
+    std::vector<std::u32string> replacement;
+    size_t idxMine = idxStart;
+    for (auto &edit : edits) {
+        for (; idxMine < edit.mineStart; idxMine++) {
+            replacement.push_back(lines[idxMine]->Buffer());
+        }
+        replacement.insert(replacement.end(), theirs.begin() + (long)edit.theirsStart,
+                           theirs.begin() + (long)(edit.theirsStart + edit.theirsCount));
+        idxMine = edit.mineStart + edit.mineCount;
+    }
+    // ReplaceLineRange replaces at least one line: lines only added take a neighbour along
+    if (idxEnd == idxStart) {
+        if (idxStart > 0) {
+            idxStart--;
+            replacement.insert(replacement.begin(), lines[idxStart]->Buffer());
+        } else if (numLines > 0) {
+            replacement.push_back(lines[idxEnd]->Buffer());
+            idxEnd++;
+        }
+    }
+
+    auto &lineCursor = documentViewState->lineCursor;
+    auto idxActive = LineAfterEdits(edits, (size_t)std::max<int64_t>(lineCursor.idxActiveLine, 0));
+    auto idxViewTop = LineAfterEdits(edits, (size_t)std::max<int64_t>(lineCursor.viewTopLine, 0));
+    size_t column = (size_t)std::max<int64_t>(GetCursor().position.x, 0);
+
+    ReplaceLineRange(idxStart, idxEnd - 1, replacement);
+
+    numLines = textBuffer->NumLines();
+    idxActive = std::min(idxActive, numLines - 1);
+    int32_t viewDelta = (int32_t)idxViewTop - lineCursor.viewTopLine;
+    lineCursor.viewTopLine += viewDelta;
+    lineCursor.viewBottomLine += viewDelta;
+    SetCursorPosition(idxActive, std::min(column, LineAt(idxActive)->Length()));
+    ClampViewStateToText();
 }
 
 DocumentSession Document::ToSession() const {

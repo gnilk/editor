@@ -16,6 +16,7 @@
 #include "Core/DocumentViewState.h"
 #include "Core/EditState.h"
 #include "Core/LineDiff.h"
+#include "Core/Diff/LineMerge.h"
 #include "Core/Platform.h"
 
 #include <memory>
@@ -216,8 +217,32 @@ namespace gedit {
         bool HasConflictOnDisk() const {
             return isConflictOnDisk;
         }
-        // A change either way is said (the bar above the text, hitlist #85)
+        // A change either way is said (the bar above the text, hitlist #85). False also forgets the places a merge
+        // left in conflict.
         void SetConflictOnDisk(bool newIsConflict);
+
+        // The file changed on disk while this document has unsaved edits: merged in (hitlist #85, way C) - base = the
+        // file as last read or written (TextBuffer::DiskLineHashes), mine = the buffer, theirs = the file now. Their
+        // changes apart from yours are taken in, as one undo step, the cursor kept on its text; where both changed the
+        // same lines yours stay and it is a conflict until a save, a reload or TakeTheirs. Afterwards the file as it is
+        // now is the base and the disk stamp - the next merge starts from it. False: not a text, or the file couldn't
+        // be read (nothing changed).
+        bool MergeFromDisk();
+        struct DiskMerge {
+            using Lines = std::pair<size_t, size_t>;      // 0-based, inclusive, in the buffer as the merge left it
+            std::optional<Lines> taken;                   // their lines taken in, first to last
+            std::vector<Lines> conflicts;                 // both changed - yours kept there
+        };
+        // What the last MergeFromDisk did
+        const DiskMerge &LastDiskMerge() const {
+            return lastDiskMerge;
+        }
+        size_t NumDiskConflicts() const {
+            return diskConflicts.size();
+        }
+        // The places in conflict take the file's lines; the rest of your edits stay. False: nothing in conflict, or the
+        // file couldn't be read.
+        bool TakeTheirs();
 
         // Session serialisation (docs/session-cache.md §11.3). Aggregates the document's file identity
         // (path) with its DocumentViewState (cursor/scroll/selection/view-mode) into one DocumentSession.
@@ -385,6 +410,13 @@ namespace gedit {
         // Remember the file as it is on disk now - after a load, a save that wrote, a reload
         void TakeDiskStamp();
         void WatchLineHashes();
+        // The buffer's lines as hashes (Line::HashOf), now
+        std::vector<uint64_t> BufferLineHashes();
+        // The hunks (file -> buffer) where the places in conflict are; a place the buffer agrees with the file on is
+        // no longer in conflict - dropped
+        std::vector<LineDiff::Hunk> ConflictHunks(const std::vector<uint64_t> &disk, const std::vector<uint64_t> &mine);
+        // Mine's lines replaced by the edits' lines of 'theirs' - one undo step; the cursor and the view stay on their text
+        void ApplyLineEdits(const std::vector<LineMerge::Edit> &edits, const std::vector<std::u32string> &theirs);
 
         void UpdateSelection() {
             // perhaps check if active...
@@ -461,6 +493,13 @@ namespace gedit {
         DiskStamp diskStamp = {};
         bool isConflictOnDisk = false;
         std::optional<std::pair<size_t, size_t>> lastReloadedLines = {};
+        // A place a merge left in conflict, as lines of the file (the merge's base) - they don't move while you type
+        struct DiskRange {
+            size_t start = 0;
+            size_t count = 0;
+        };
+        std::vector<DiskRange> diskConflicts;
+        DiskMerge lastDiskMerge = {};
 
         // The change marks - set on the main thread, compared on the parse thread
         std::mutex changesLock;

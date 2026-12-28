@@ -8,6 +8,20 @@ left out of scope from shipped features, see [`deferred.md`](deferred.md).
 
 ---
 
+## A file changed on disk is merged (2026-12-28) ✅
+
+**Hitlist #85, way C** (usability §21; way A, the bar, 12-09). Unsaved edits and a file rewritten by another program are
+merged: their changes apart from yours come in (one undo step, the caret on its text), a line you both changed is a
+conflict - yours kept, the places named in the bar, `.take theirs` / `.take mine`. **Load-bearing decisions:** `LineMerge`
+is plain - diff3 over line hashes, edits on mine out - on #67's `LineDiff::Hunks`; the base is hashes only (a merged text
+has no base lines), taken as the lines were *written* (a save trims trailing blanks, #83). Changes next to each other
+merge (user). **The base moves to the file after every merge**, conflict or not: a merge with the adjacency rule isn't
+idempotent (a change next to theirs diffs as one hunk with their line in it - taken twice; the sweep found it), so places
+in conflict are kept as lines of the file, which don't move while typing, and `.take theirs` re-diffs buffer vs file.
+Because the stamp is the file's then, the autosave asks `HasConflictOnDisk` itself.
+
+---
+
 ## Pixel drawing in DrawContext (2026-12-24) ✅
 
 **Hitlist #66** (`image-view.md` §3). The primitives the image, diff and graph views draw with, SDL3 only. **Load-bearing

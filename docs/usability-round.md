@@ -1268,6 +1268,29 @@ default next to an agent that changes files all the time).
   changed - so a jump in the text has a cause.
 - The file is marked `[!]` in the workspace tree too (the open-files list already shows the header's markers).
 
+**C, as built (2026-12-28, hitlist #85)** - the merge, on #67's line diff:
+- A file rewritten under unsaved edits is merged, not only marked: base = the file as the editor last read or wrote it,
+  mine = the buffer, theirs = the file now (`LineMerge`, diff3 over line hashes). Their changes apart from yours come in
+  as one undo step, the caret kept on its text; the bar says it calmly for 4 s ("Merged 'x' - your edits kept", their
+  lines). Changes next to each other - no line shared - merge (user, 12-28); a line both changed, or two insertions at
+  the same place, is a conflict, unless both made the same change.
+- A conflict keeps yours there and says where, in amber: "you both changed lines 40-44, 80: yours kept there", with
+  `.take theirs` (the file's lines in those places only - the rest of your edits stay, unsaved), `.s!` / `.take mine`
+  (keep yours, write the file) and `.rl!` (the file as is, drops all your edits). The autosave waits while it lasts.
+- **The base moves to the file after every merge** (and the disk stamp with it): merged twice against the same base, a
+  change next to theirs comes out of the diff as one hunk holding their line too, and the line is taken twice. So the
+  places in conflict are kept as lines of the file - they don't move while you type - and `.take theirs` diffs the
+  buffer against the file and puts the file's lines back where a hunk lands on a place. The file rewritten again during a
+  conflict merges again; the places move with it. A place you make the same as theirs is no longer one.
+- The base is hashes only (`TextBuffer::DiskLineHashes`, 8 bytes a line): a merged text holds only lines of mine or
+  theirs. They are the lines as WRITTEN - a save trims an edited line's trailing blanks (#83), and an autosave mid-word
+  would otherwise make the next line you type on a conflict.
+- Left: the bar's line numbers are those of the merge (they don't follow typing); no `.diff disk` yet (the conflict side
+  by side in #68's view); a file whose line endings changed takes theirs only for the lines merged in.
+- Risk, not seen yet: the folder monitor's flush has no quiet time, so a merge can read a file another program is still
+  writing - a reload has the same exposure, but for a merge the half file also becomes the next base. If it shows, wait
+  for the file to be quiet (size / mtime unchanged for ~100 ms) before `MergeFromDisk` reads it.
+
 ## 22. Note - close files from the open-files list (built 2026-12-11, hitlist #88)
 
 Filed 2026-12-07 (user, daily use on a larger project). A common way of working: open a lot of files to wade through

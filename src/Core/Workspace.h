@@ -348,6 +348,11 @@ namespace gedit {
                     document->SetConflictOnDisk(true);
                     return false;
                 }
+                // A merge left places you both changed (hitlist #85): the file is the base now, so the stamp doesn't
+                // stop this - writing would decide them for yours unasked
+                if ((document != nullptr) && document->HasConflictOnDisk()) {
+                    return false;
+                }
                 return SaveData();
             }
 

@@ -1224,7 +1224,7 @@ def trailing_whitespace(n):
         g.kill()
 
 
-@check('#85 A file changed on disk: a bar over the text - a conflict until it is ended, a silent reload for a while')
+@check('#85 A file changed on disk: a bar over the text - merged apart from your edits, a conflict until ended, a silent reload for a while')
 def disk_change_bar(n):
     sb, work = sandbox('disk_change_bar')
     user_config(sb, 'main:\n  autosave_timeout_ms: 0\n')
@@ -1247,16 +1247,33 @@ def disk_change_bar(n):
         g.send(alt('e'), 0.5)
         g.send(END, 0.1)
         g.type('!', wait=0.3)
+        # Way C (#85): their change apart from mine is merged in - said calmly
         rewrite('one\nTWO\nthree\n')
-        n(g.wait_text('changed on disk - you have unsaved edits', 6.0), 'unsaved edits + the file rewritten: the bar says so')
-        n(g.screen.find('.rl!') and g.screen.find('.s!'), 'and what to do')
+        n(g.wait_text("Merged 'a.txt'", 6.0), 'unsaved edits + their change apart from them: merged, said')
+        n(g.screen.find('line 2 theirs'), 'with their lines')
+        n(g.screen.find('TWO') and g.screen.find('one!'), 'both changes in the buffer')
+        # Both change line 1: a conflict, mine kept there
+        rewrite('ONE\nTWO\nthree\n')
+        n(g.wait_text('you both changed line 1', 6.0), 'both changed the same line: the bar says where')
+        n(g.screen.find('.take theirs') and g.screen.find('.s!'), 'and what to do')
         n(any(name.endswith('[!]') for name in tree_names(g)), f'the tree marks the file ({tree_names(g)})')
+        g.quick('.take theirs', 1.0)
+        n(g.wait_for(lambda g: not g.screen.find('both changed'), 3.0), '.take theirs: the bar goes')
+        n(g.screen.find('ONE') and not g.screen.find('one!'), 'and line 1 is theirs')
+        # Again, and keep mine
+        g.send(alt('e'), 0.5)
+        g.send(UP, 0.1)
+        g.send(UP, 0.1)
+        g.send(END, 0.1)
+        g.type('?', wait=0.3)
+        rewrite('ONE.\nTWO\nthree\n')
+        n(g.wait_text('you both changed line 1', 6.0), 'a conflict again')
         g.quick('.s!', 1.0)
-        n(g.wait_for(lambda g: not g.screen.find('unsaved edits here'), 3.0), '.s! keeps mine: the bar goes')
+        n(g.wait_for(lambda g: not g.screen.find('both changed'), 3.0), '.s! keeps mine: the bar goes')
         with open(path) as f:
-            n(f.read().startswith('one!'), 'and the file has my edit')
+            n(f.read().startswith('ONE?'), 'and the file has my edit')
         # No unsaved edits: reloaded, and said - for a while
-        rewrite('one!\nTWO\nthree\nfour\n')
+        rewrite('ONE?\nTWO2\nthree\nfour\n')
         n(g.wait_text("Reloaded 'a.txt'", 6.0), 'a silent reload of the shown file: said')
         n(g.screen.find('lines 2-4 changed'), 'with the lines that changed')
         n(g.wait_for(lambda g: not g.screen.find('Reloaded'), 8.0), 'and gone after a few seconds')

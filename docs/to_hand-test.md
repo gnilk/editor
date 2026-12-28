@@ -2,6 +2,17 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-28 - #85 way C: a file changed on disk is merged (on `feature/disk-merge`)
+
+- [ ] SDL window, an agent beside you: edit a file, let the agent change other lines - their lines come in, yours stay,
+      the slate 'Merged' bar for a few seconds naming their lines; the caret stays on the line you type on (lines added
+      above it too); one `Cmd+Z` steps their lines back out
+- [ ] the agent changes a line you changed: the amber bar names the line(s), `[!]` in the tree; `.take theirs` gives
+      that line the agent's text and keeps your other edits (still unsaved); `.take mine` / `.s!` writes yours
+- [ ] while in conflict the autosave doesn't write (wait past `autosave_timeout_ms`, the file is still theirs); the agent
+      writes again elsewhere - merged, the bar still names the place
+- [ ] a large file (sqlite3.c) edited and rewritten by a script: the merge doesn't stall typing (the bar comes, no lag)
+
 ## 2026-12-28 - #68 step 3: joining shapes, `.diff list` (on `feature/diff-view-step3`, Mac hand-tested)
 
 - [x] `src/Core/LineDiff.cpp`, `.diff c86df83e`: between the panes each change is a shape - lines removed narrow to a

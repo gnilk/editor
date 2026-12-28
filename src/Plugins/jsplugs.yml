@@ -160,6 +160,12 @@ commands:
     description: Reload active buffer from disk (asks when it has changes not yet saved; '!' reloads anyway)
     script: Scripts/reload.js
   -
+    name: take
+    description: "After a merge with the file changed on disk, the places you both changed: 'theirs' takes the file's lines there (the rest of your edits stay), 'mine' keeps yours and saves"
+    script: Scripts/take.js
+    arguments:
+      - string, theirs or mine
+  -
     name: encoding
     short: enc
     description: Show the active buffer's encoding; '.encoding utf-8' (cp1252, latin1, utf-16le, ...) sets what the next save writes

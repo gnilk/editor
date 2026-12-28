@@ -33,6 +33,8 @@ namespace gedit {
         bool IsModified();
         bool IsChangedOnDisk();
         bool Reload();
+        int NumDiskConflicts();
+        bool TakeTheirs();
         bool ReformatFile();
         bool ReformatBlock();
         bool IsReformatEnabled();

@@ -832,14 +832,34 @@ void Workspace::CheckOpenDocumentsOnDisk(const std::set<std::filesystem::path> &
             continue;
         }
         auto name = UnicodeHelper::utf8to32(path.filename().string());
+        bool isShown = (document == Editor::Instance().GetActiveDocument());
         if (document->IsModified()) {
-            if (!document->HasConflictOnDisk()) {
-                document->SetConflictOnDisk(true);
-                // The shown file: the bar over its text says it (hitlist #85) - another one only here
-                if (document != Editor::Instance().GetActiveDocument()) {
-                    Editor::Instance().ShowStatusMessage(U"'" + name + U"' changed on disk - your unsaved edits are kept");
+            // Merged (hitlist #85, way C): their changes apart from yours are taken in, a place you both changed is a
+            // conflict. The shown file: the bar over its text says it - another one only here.
+            if (!document->MergeFromDisk()) {
+                if (!document->HasConflictOnDisk()) {
+                    document->SetConflictOnDisk(true);
+                    if (!isShown) {
+                        Editor::Instance().ShowStatusMessage(U"'" + name + U"' changed on disk - your unsaved edits are kept");
+                    }
+                    isChanged = true;
                 }
-                isChanged = true;
+                continue;
+            }
+            isChanged = true;
+            auto &merge = document->LastDiskMerge();
+            if (document->HasConflictOnDisk()) {
+                if (!isShown) {
+                    Editor::Instance().ShowStatusMessage(U"'" + name + U"' changed on disk - merged, but you both changed "
+                                                         + UnicodeHelper::utf8to32(std::to_string(document->NumDiskConflicts()))
+                                                         + U" place(s): yours kept there (.take theirs)");
+                }
+            } else if (merge.taken.has_value()) {
+                if (isShown) {
+                    Editor::Instance().NoteReloaded(document, {merge.taken->first, merge.taken->second}, true);
+                } else {
+                    Editor::Instance().ShowStatusMessage(U"'" + name + U"' changed on disk - merged into your unsaved edits");
+                }
             }
             continue;
         }
@@ -847,7 +867,7 @@ void Workspace::CheckOpenDocumentsOnDisk(const std::set<std::filesystem::path> &
             isChanged = true;
             // The file being looked at jumped: say so, and where (hitlist #85)
             auto lines = document->LastReloadedLines();
-            if (lines.has_value() && (document == Editor::Instance().GetActiveDocument())) {
+            if (lines.has_value() && isShown) {
                 Editor::Instance().NoteReloaded(document, {lines->first, lines->second});
             }
         }

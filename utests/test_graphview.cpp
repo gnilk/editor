@@ -18,6 +18,7 @@
 #include "Core/Graphics/SDL3/SDLFontManager.h"
 #include "Core/KeyMappingCache.h"
 #include "Core/Editor/ToolRun.h"
+#include "Core/Session/SessionSerializer.h"
 
 using namespace gedit;
 namespace fs = std::filesystem;
@@ -35,6 +36,7 @@ extern "C" {
     DLL_EXPORT int test_graphview_dashes(ITesting *t);
     DLL_EXPORT int test_graphview_fontsizes(ITesting *t);
     DLL_EXPORT int test_graphview_keepsplace(ITesting *t);
+    DLL_EXPORT int test_graphview_sessionplace(ITesting *t);
     DLL_EXPORT int test_graphview_links(ITesting *t);
     DLL_EXPORT int test_graphview_resolve(ITesting *t);
     DLL_EXPORT int test_graphview_edgeends(ITesting *t);
@@ -263,6 +265,35 @@ DLL_EXPORT int test_graphview_keepsplace(ITesting *t) {
     view.SetDocument(first);
     TR_ASSERT(t, IsNear(view.Zoom(), 2.0f));
     TR_ASSERT(t, IsNear(view.Centre().x, 30.0f) && IsNear(view.Centre().y, 12.0f));
+    return kTR_Pass;
+}
+
+// Zoom and pan are in the session (hitlist #109): a graph left zoomed in comes back there after a restart - through the
+// session's text, into a document opened fresh - and one at fit comes back at fit
+DLL_EXPORT int test_graphview_sessionplace(ITesting *t) {
+    auto path = WriteFile("sessionplace.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 20\"/>\n");
+    auto left = OpenDocument(path);
+    TR_ASSERT(t, left != nullptr);
+    left->SetPictureView({3.0f, {20.0f, 7.5f}});
+    RootSession session;
+    session.documents.push_back(left->ToSession());
+    session.documents.push_back(DocumentSession());     // never zoomed
+    RootSession read;
+    TR_ASSERT(t, SessionSerializer::FromYaml(SessionSerializer::ToYaml(session), read));
+    TR_ASSERT(t, read.documents.size() == 2);
+
+    auto restored = OpenDocument(WriteFile("sessionplace_restored.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 20\"/>\n"));
+    TR_ASSERT(t, restored != nullptr);
+    restored->FromSession(read.documents[0]);
+    GraphView view;
+    view.SetDocument(restored);
+    TR_ASSERT(t, IsNear(view.Zoom(), 3.0f));
+    TR_ASSERT(t, IsNear(view.Centre().x, 20.0f) && IsNear(view.Centre().y, 7.5f));
+
+    restored->FromSession(read.documents[1]);
+    view.SetDocument(nullptr);
+    view.SetDocument(restored);
+    TR_ASSERT(t, ImageViewport::IsFit(view.Zoom()));
     return kTR_Pass;
 }
 

@@ -25,6 +25,7 @@
 #include "Core/Session/SessionState.h"
 #include "Core/Session/SessionManager.h"
 #include "Core/Session/SessionSerializer.h"
+#include <yaml-cpp/yaml.h>
 #include "Core/Session/LayoutSessionSink.h"
 
 using namespace gedit;
@@ -106,6 +107,8 @@ DLL_EXPORT int test_session_geometry_resolve(ITesting *t);
 DLL_EXPORT int test_session_geometry_callback(ITesting *t);
 DLL_EXPORT int test_session_terminal_roundtrip(ITesting *t);
 DLL_EXPORT int test_session_terminal_backcompat(ITesting *t);
+DLL_EXPORT int test_session_picture_roundtrip(ITesting *t);
+DLL_EXPORT int test_session_picture_handedited(ITesting *t);
 }
 
 DLL_EXPORT int test_session(ITesting *t) {
@@ -1122,5 +1125,64 @@ DLL_EXPORT int test_session_workspaceview_dblclick_once(ITesting *t) {
     wv.DoubleClick(coreNode);
     TR_ASSERT(t, wv.hook.actions.size() == 1);
     TR_ASSERT(t, wv.IsExpanded(fx.root / "core"));
+    return kTR_Pass;
+}
+
+// A drawn document's place (hitlist #109) goes through the view state and the session's text; a picture at fit writes
+// nothing, so a text file's entry stays as it was
+DLL_EXPORT int test_session_picture_roundtrip(ITesting *t) {
+    DocumentViewState vs;
+    vs.pictureView = {2.5f, {120.0f, -4.25f}};
+    DocumentViewState restored;
+    restored.FromSession(vs.ToSession());
+    TR_ASSERT(t, restored.pictureView.zoom == 2.5f);
+    TR_ASSERT(t, restored.pictureView.centre.x == 120.0f);
+    TR_ASSERT(t, restored.pictureView.centre.y == -4.25f);
+
+    RootSession s;
+    s.documents = {vs.ToSession(), DocumentViewState().ToSession()};
+    s.documents[0].path = "graphdiff.svg";
+    s.documents[1].path = "a.cpp";
+    auto yaml = SessionSerializer::ToYaml(s);
+    RootSession r;
+    TR_ASSERT(t, SessionSerializer::FromYaml(yaml, r));
+    TR_ASSERT(t, r.documents.size() == 2);
+    TR_ASSERT(t, r.documents[0].pictureZoom == 2.5f);
+    TR_ASSERT(t, r.documents[0].pictureCentreX == 120.0f);
+    TR_ASSERT(t, r.documents[0].pictureCentreY == -4.25f);
+    TR_ASSERT(t, r.documents[1].pictureZoom == 0.0f);
+    // Written once - for the zoomed one only
+    TR_ASSERT(t, yaml.find("picture") != std::string::npos);
+    TR_ASSERT(t, yaml.find("picture", yaml.find("picture") + 1) == std::string::npos);
+    return kTR_Pass;
+}
+
+// The session file is hand-editable: a picture entry that says nothing drawable is fit, and an old session without one
+// opens at fit
+DLL_EXPORT int test_session_picture_handedited(ITesting *t) {
+    auto Read = [](const std::string &picture) {
+        RootSession s;
+        DocumentSession d;
+        d.path = "g.svg";
+        s.documents = {d};
+        auto yaml = SessionSerializer::ToYaml(s);
+        if (!picture.empty()) {
+            auto node = YAML::Load(yaml);
+            node["documents"][0]["picture"] = YAML::Load(picture);
+            YAML::Emitter out;
+            out << node;
+            yaml = out.c_str();
+        }
+        RootSession r;
+        SessionSerializer::FromYaml(yaml, r);
+        return r.documents.empty() ? DocumentSession() : r.documents[0];
+    };
+    TR_ASSERT(t, Read("").pictureZoom == 0.0f);
+    TR_ASSERT(t, Read("{zoom: -2, centreX: 1, centreY: 1}").pictureZoom == 0.0f);
+    TR_ASSERT(t, Read("{zoom: .nan}").pictureZoom == 0.0f);
+    TR_ASSERT(t, Read("{zoom: .inf}").pictureZoom == 0.0f);
+    TR_ASSERT(t, Read("{zoom: lots}").pictureZoom == 0.0f);
+    auto centre = Read("{zoom: 2, centreX: .nan, centreY: 3}");
+    TR_ASSERT(t, (centre.pictureZoom == 2.0f) && (centre.pictureCentreX == 0.0f) && (centre.pictureCentreY == 3.0f));
     return kTR_Pass;
 }

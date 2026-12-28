@@ -78,6 +78,11 @@ namespace gedit {
         int viewBottomLine = 0;
         SelectionSession selection = {};
         DocumentViewMode viewMode = DocumentViewMode::kText;
+        // A drawn document's place (DocumentViewState::pictureView, hitlist #109): zoom 0 is fit, the centre is the
+        // point of the picture at the view's centre
+        float pictureZoom = 0.0f;
+        float pictureCentreX = 0.0f;
+        float pictureCentreY = 0.0f;
     };
 
     // One terminal tab (docs/panel-tabs.md §6): its id names its files (scrollback, history) - "" for the first

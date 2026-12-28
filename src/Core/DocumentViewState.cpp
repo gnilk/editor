@@ -29,6 +29,9 @@ DocumentSession DocumentViewState::ToSession() const {
     session.selection.endY = selEnd.y;
 
     session.viewMode = viewMode;
+    session.pictureZoom = pictureView.zoom;
+    session.pictureCentreX = pictureView.centre.x;
+    session.pictureCentreY = pictureView.centre.y;
     return session;
 }
 
@@ -44,6 +47,7 @@ void DocumentViewState::FromSession(const DocumentSession &session) {
     currentSelection.SetEnd(Point(session.selection.endX, session.selection.endY));
 
     viewMode = session.viewMode;
+    pictureView = {session.pictureZoom, {session.pictureCentreX, session.pictureCentreY}};
 }
 
 std::vector<WrapRow> DocumentViewState::ProjectVisibleRows(const std::vector<Line::Ref> &lines, int tabSize) const {

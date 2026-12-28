@@ -181,9 +181,13 @@ class Hooks(unittest.TestCase):
         through = hook_picture([call("Modal", "View", "added", "Create -> Receive -> Draw"),
                                 call("Modal", "View", "removed", "Old -> Draw")])
         self.assertEqual(through.net_calls(), {})
-        kept = hook_picture([call("Modal", "View", "added", "Create -> Draw", "Create -> Name"),
+        kept = hook_picture([call("Modal", "View", "added", "Create -> Draw", "Create -> Name", "Create -> Instance"),
                              call("Modal", "View", "removed", "Old -> Draw")])
         self.assertEqual(kept.net_calls(), {("Modal", "View", "added"): ["Create -> Name"]})
+        # Two call sites folded into one helper: the callee is still reached - nothing gone (testrunner e6bf399)
+        folded = hook_picture([call("Modal", "View", "added", "Report -> Draw"),
+                               call("Modal", "View", "removed", "Main -> Draw", "Exit -> Draw")])
+        self.assertEqual(folded.net_calls(), {})
 
     # The calls line between them, and --methods still draws them all
     def test_calls_line_and_methods_flag(self):

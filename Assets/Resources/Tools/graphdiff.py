@@ -240,9 +240,8 @@ class Picture:
             self.folded_methods.remove(name)
 
     # The calls the change added / removed between two types, as drawn (nested ones lifted): (source, target, state) ->
-    # ['Caller -> Callee', ...]. A call that only moved between methods of the same two types (OnActivate's -> Instance
-    # now KeymapName's) cancels against its removal; a pair whose only calls are to 'Instance' - a singleton reached,
-    # not a link - is left out.
+    # ['Caller -> Callee', ...]. A callee reached both before and after (from another method, or more / fewer times)
+    # cancels - the link is the same; a call to 'Instance' - a singleton reached, not a link - is never counted.
     def net_calls(self):
         if self.net_calls_cache is not None:
             return self.net_calls_cache
@@ -253,15 +252,11 @@ class Picture:
                 texts[(source, target, call.state)].extend(call.calls)
         out = {}
         for (source, target, state), rows in texts.items():
-            other = collections.Counter(callee_of(text) for text in texts.get((source, target, OTHER_STATE[state]), []))
-            kept = []
-            for text in rows:
-                callee = callee_of(text)
-                if other[callee] > 0:
-                    other[callee] -= 1
-                else:
-                    kept.append(text)
-            if kept and any(callee_of(text) != "Instance" for text in kept):
+            # By the callee, not by count: two call sites folded into one helper (testrunner e6bf399, ExecuteMain /
+            # ExecuteMainExit -> ReportGlobalResult -> AddResult) still reach the same method - nothing gone
+            other = {callee_of(text) for text in texts.get((source, target, OTHER_STATE[state]), [])}
+            kept = [text for text in rows if (callee_of(text) not in other) and (callee_of(text) != "Instance")]
+            if kept:
                 out[(source, target, state)] = kept
         self.net_calls_cache = out
         return out

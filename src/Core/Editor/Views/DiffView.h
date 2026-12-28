@@ -6,7 +6,7 @@
 //
 // Read-only: it moves and scrolls (both sides together), steps between changes (N / P, F7 / Shift+F7), shows the whole
 // file or the changes (C), and Enter opens the text at the line. The base is the document's ('.diff <base>': HEAD by
-// default, BP, a revision) - DocumentDiff looks it up and keeps the rows.
+// default, bp, a revision) - DocumentDiff looks it up and keeps the rows.
 //
 #ifndef GOATEDIT_DIFFVIEW_H
 #define GOATEDIT_DIFFVIEW_H

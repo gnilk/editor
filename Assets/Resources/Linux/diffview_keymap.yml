@@ -1,6 +1,6 @@
 #
 # Keymap file for the diff view - the text against a base revision, side by side (hitlist #68). Alt+G / Opt+G shows
-# it, '.diff [HEAD | BP | <revision>]' picks what it is against (HEAD by default).
+# it, '.diff [HEAD | bp | list | <revision>]' picks what it is against (HEAD by default).
 #
 # Read-only: the arrows, Page Up / Down, Home / End move and scroll; N / F7 the next change, P / Shift+F7 the one before;
 # C the whole file or the changes with a few lines around them; Enter opens the text at the line. Alt+R is the text.

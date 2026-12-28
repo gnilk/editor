@@ -1,6 +1,6 @@
 //
 // DiffView (hitlist #68 step 3): the layout with room for the joining shapes, the joints themselves (which rows each
-// change spans on each side, a change scrolled half out), and the '.diff LIST' list's filter.
+// change spans on each side, a change scrolled half out), and the '.diff list' list's filter.
 //
 #include <testinterface.h>
 

@@ -95,7 +95,7 @@ void DiffView::OnActivate(bool isActivated) {
     }
 }
 
-// A diff of the document against its base - a new one when either changed ('.diff BP' while it is shown)
+// A diff of the document against its base - a new one when either changed ('.diff bp' while it is shown)
 void DiffView::EnsureDiff() {
     if ((document == nullptr) || (document->GetTextBuffer() == nullptr)) {
         diff = nullptr;

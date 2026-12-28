@@ -92,7 +92,7 @@ void DocumentDiff::Lookup(const fs::path &path, const std::string &baseName, Ans
                 onDone(answer);
                 return;
             }
-            showAt(sha, "BP: " + branch + " " + sha.substr(0, 8));
+            showAt(sha, "branch point: " + branch + " " + sha.substr(0, 8));
         });
     });
 }

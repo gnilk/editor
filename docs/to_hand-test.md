@@ -2,13 +2,13 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-28 - #68 step 3: joining shapes, `.diff LIST` (on `feature/diff-view-step3`)
+## 2026-12-28 - #68 step 3: joining shapes, `.diff list` (on `feature/diff-view-step3`, Mac hand-tested)
 
-- [ ] `src/Core/LineDiff.cpp`, `.diff c86df83e`: between the panes each change is a shape - lines removed narrow to a
+- [x] `src/Core/LineDiff.cpp`, `.diff c86df83e`: between the panes each change is a shape - lines removed narrow to a
       point on the right, lines added open from a point on the left, a change of N lines into M a band; colours as the
       rows, readable in both themes; scroll with a change half out of view - its shape still meets the top edge
-- [ ] the cursor's row shows in both line-number columns (on a gap row too)
-- [ ] `.diff LIST`: the commits that changed the file, newest first, a date on the right; type part of a subject or a
+- [x] the cursor's row shows in both line-number columns (on a gap row too)
+- [x] `.diff LIST`: the commits that changed the file, newest first, a date on the right; type part of a subject or a
       hash - it filters; Enter shows the diff against that commit; Esc closes and nothing changes
 
 ## 2026-12-28 - #68 steps 1-2: the diff view (on dev, Mac hand-tested)

@@ -1207,5 +1207,10 @@ DLL_EXPORT int test_session_diffbase_roundtrip(ITesting *t) {
     TR_ASSERT(t, SessionSerializer::FromYaml(yaml, r));
     TR_ASSERT(t, r.documents[0].diffBase == "HEAD~40");
     TR_ASSERT(t, r.documents[1].diffBase == "HEAD");
+    // 'BP' was the branch point's keyword for a day - a session from then reads as 'bp', not a branch named BP
+    s.documents[0].diffBase = "BP";
+    RootSession old;
+    TR_ASSERT(t, SessionSerializer::FromYaml(SessionSerializer::ToYaml(s), old));
+    TR_ASSERT(t, old.documents[0].diffBase == "bp");
     return kTR_Pass;
 }

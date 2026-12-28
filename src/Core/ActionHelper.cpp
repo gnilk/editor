@@ -573,7 +573,7 @@ std::vector<std::string> ActionHelper::ShowDiff(const std::string &base) {
     if (!document->AllowsViewMode(DocumentViewMode::kDiff)) {
         return {"No text to diff - this file isn't read as text"};
     }
-    if (base == "LIST") {
+    if (base == "list") {
         ShowCommitList(document);
         return {};
     }
@@ -690,7 +690,7 @@ std::vector<std::string> ActionHelper::RunActionByName(const std::string &name) 
     return {};
 }
 
-// '.diff LIST': git answers in the background, the list opens on the main thread - for the file that was in front
+// '.diff list': git answers in the background, the list opens on the main thread - for the file that was in front
 void ActionHelper::ShowCommitList(const Document::Ref &document) {
     static constexpr size_t kNumCommits = 15;
     GitRevision::Log(document->GetPath(), kNumCommits, [document](const std::vector<GitRevision::Commit> &commits, const std::string &error) {

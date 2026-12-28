@@ -1,5 +1,5 @@
 //
-// '.diff LIST' (hitlist #68): the last commits that changed the file in front, newest first - typing filters (hash,
+// '.diff list' (hitlist #68): the last commits that changed the file in front, newest first - typing filters (hash,
 // date, subject, any order); Enter shows the file against the one picked in the diff view, Esc closes.
 //
 #ifndef GOATEDIT_COMMITLISTMODAL_H

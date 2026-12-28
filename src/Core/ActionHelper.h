@@ -61,10 +61,10 @@ namespace gedit {
         static void ShowBuildMessages();
         static void JumpBack();
         static void JumpForward();
-        // '.diff [base]' (hitlist #68): the active file against 'base' (HEAD, BP, a revision; none: the one it has) in
+        // '.diff [base]' (hitlist #68): the active file against 'base' (HEAD, bp, a revision; none: the one it has) in
         // the diff view. The lines to show.
         static std::vector<std::string> ShowDiff(const std::string &base);
-        // '.diff LIST': the last commits that changed the file, to pick the base from
+        // '.diff list': the last commits that changed the file, to pick the base from
         static void ShowCommitList(const Document::Ref &document);
 
         // --- All Actions (hitlist #111). A target is a top view by name (glbEditorView: the editor area, whatever

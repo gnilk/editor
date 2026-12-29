@@ -18,7 +18,7 @@ import argparse, bisect, collections, difflib, json, os, re, subprocess, sys
 
 # Its sibling tools, however it was started ('python3 -I' leaves the script's folder out)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from typegraph import Model, TYPE_KINDS, run_export, parse_export
+from typegraph import Model, TYPE_KINDS, run_export, parse_export, same_named_types, split_same_named
 import flowgraph
 
 # How much a type's change says about the structure: an edge (a new base, a new holder, ownership) over a data member
@@ -127,6 +127,9 @@ class Rename:
 
 class StructDiff:
     def __init__(self, base_records, now_records):
+        # One name, a class per platform's header: a type per header (split_same_named)
+        split = same_named_types(base_records, now_records)
+        base_records, now_records = split_same_named(base_records, split), split_same_named(now_records, split)
         self.base, self.now = Model(base_records, DIFF_KINDS), Model(now_records, DIFF_KINDS)
         self.types = {}                 # name -> TypeChange, the touched types only
         self.edges = []                 # EdgeChange, sorted

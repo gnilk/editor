@@ -300,6 +300,41 @@ class PlatformAlias(unittest.TestCase):
         self.assertEqual(model.resolve_all("Nothing", ""), [])
 
 
+# One class name, a header per platform (testrunner 2654db4: trun::ProcessImpl in unix/ and win32/): a type per header,
+# each out-of-line method the copy in its folder's, the plain name standing for both
+class SameNamePerPlatform(unittest.TestCase):
+    def records(self):
+        records = [{"kind": "export", "version": 1, "at": None},
+                   {"kind": "symbol", "file": "src/o.h", "symbol": "class", "name": "trun::Owner", "def": True, "line": 1}]
+        for folder in ("unix", "win32"):
+            records += [{"kind": "symbol", "file": f"src/{folder}/p.h", "symbol": "class", "name": "trun::Proc",
+                         "def": True, "line": 1},
+                        {"kind": "symbol", "file": f"src/{folder}/p.h", "symbol": "method", "name": "trun::Proc::Run",
+                         "parent": "trun::Proc", "def": False, "line": 2},
+                        {"kind": "symbol", "file": f"src/{folder}/p.cpp", "symbol": "function", "name": "Proc::Run",
+                         "def": True, "line": 1, "begin": 1, "end": 3}]
+        return records
+
+    def test_a_body_changed_on_one_platform(self):
+        text = "void Proc::Run() {\n    wait(0);\n}\n"
+        base = {"src/unix/p.cpp": text, "src/win32/p.cpp": text}
+        now = dict(base, **{"src/win32/p.cpp": text.replace("wait(0)", "wait(10)")})
+        result = structdiff.StructDiff(self.records(), self.records())
+        result.compare_calls(set(base), base.get, now.get)
+        self.assertEqual({owner: dict(methods) for owner, methods in result.bodies.items()},
+                         {"trun::Proc [win32]": {"Run": ("src/win32/p.cpp", 1)}})
+
+    def test_both_copies_and_the_plain_name(self):
+        result = structdiff.StructDiff(self.records(), self.records())
+        self.assertEqual(sorted(result.now.types), ["trun::Owner", "trun::Proc [unix]", "trun::Proc [win32]"])
+        self.assertEqual(result.now.resolve_all("Proc", "trun::Owner"), ["trun::Proc [unix]", "trun::Proc [win32]"])
+
+    # One header per name is no split - a file-local class two .cpp files both have neither
+    def test_one_header_no_split(self):
+        records = self.records()[:5]
+        self.assertEqual(structdiff.same_named_types(records), set())
+
+
 class FunctionsAndIncludes(unittest.TestCase):
     # A free function by its qualified name; an out-of-line method definition ('Doc::Load', the namespace left out in
     # the .cpp) is no free function

@@ -158,7 +158,7 @@ class NestedTypeMoves(unittest.TestCase):
 
 
 # A file's classes, as the scanner would export them: {class: {"members": {name: type}, "bases": [...],
-# "bodies": {method: [body lines]}, "methods": [declared only]}} - and its text, each method's body on its own lines
+# "bodies": {method: [body lines]}, "methods": [declared only], "returns": {method: type}}} - and its text, each method's body on its own lines
 def code(file, classes):
     records, lines = [{"kind": "export", "version": 1, "at": None}], []
     for name, spec in classes.items():
@@ -174,7 +174,8 @@ def code(file, classes):
             records.append({"kind": "edge", "file": file, "edge": "inherits", "from": name, "to": base, "line": 1})
         for method in spec.get("methods", []):
             records.append({"kind": "symbol", "file": file, "symbol": "method", "name": f"{name}::{method}",
-                            "parent": name, "type": "void", "def": False, "line": len(lines), "end": len(lines)})
+                            "parent": name, "type": spec.get("returns", {}).get(method, "void"), "def": False,
+                            "line": len(lines), "end": len(lines)})
         for method, body in spec.get("bodies", {}).items():
             lines.append(f"    void {method}() {{")
             first = len(lines)
@@ -219,6 +220,27 @@ class Calls(unittest.TestCase):
                                  "bodies": {"OnKey": ["model->Update();", "PostMessage([this]() {", "    model->Update();",
                                                       "});"]}}})
         self.assertEqual(result, [("View", "Model", "added", ("OnKey -> Update", "OnKey -> Update (via PostMessage)"))])
+
+    # 'for (auto &f : funcs)' over a member sequence: the element's type is known (testrunner b5d0391 - a guess at the
+    # base and a call now was drawn as a call added)
+    def test_range_for_over_a_member(self):
+        result = calls({"Func": {"methods": ["Run"]}, "Module": {"members": {"funcs": "std::vector<Func::Ref>"}}},
+                       {"Func": {"methods": ["Run"]},
+                        "Module": {"members": {"funcs": "std::vector<Func::Ref>"},
+                                   "bodies": {"Execute": ["for (auto &f : funcs) {", "    f->Run();", "}"]}}})
+        self.assertEqual(result, [("Module", "Func", "added", ("Execute -> Run",))])
+
+    # The same loop over a map's values ('auto &[name, f]') and over a call's sequence: nothing added or removed
+    def test_loop_forms_are_the_same_calls(self):
+        func = {"methods": ["Run"]}
+        result = calls({"Func": func,
+                        "Module": {"members": {"funcs": "std::map<std::string, Func::Ref>"},
+                                   "bodies": {"Execute": ["for (auto &[name, f] : funcs) {", "    f->Run();", "}"]}}},
+                       {"Func": func,
+                        "Module": {"members": {"funcs": "std::map<std::string, Func::Ref>"},
+                                   "methods": ["Selected"], "returns": {"Selected": "std::vector<Func::Ref>"},
+                                   "bodies": {"Execute": ["for (auto &f : Selected()) {", "    f->Run();", "}"]}}})
+        self.assertEqual(result, [])
 
     # A call into the caller's own base is a call on itself
     def test_not_into_its_own_base(self):

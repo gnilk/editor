@@ -28,6 +28,10 @@ KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "catch", "static
             "reinterpret_cast", "decltype", "alignof", "noexcept", "throw", "new", "delete", "assert", "defined",
             "static_assert", "co_return", "co_await", "typeid", "requires", "operator"}
 WRAPPERS = re.compile(r"\b(?:std::)?(?:shared_ptr|unique_ptr|weak_ptr|optional|reference_wrapper)\s*<")
+# A sequence container as written, its element type the group: 'std::vector<TestFunc::Ref>', 'std::list<Item *>'
+SEQUENCE = r"\b(?:std::)?(?:vector|list|deque|set|unordered_set|span|array)\s*<\s*((?:[^<>;(),]|<[^<>]*>)+?)\s*(?:,[^<>]*)?>"
+# A map as written, its value type the group: 'std::map<std::string, TestModule::Ref>'
+MAP = r"\b(?:std::)?(?:map|unordered_map|multimap)\s*<\s*(?:[^<>;(),]|<[^<>]*>)+,\s*((?:[^<>;(),]|<[^<>]*>)+?)\s*>"
 ACTION = re.compile(r"\b(?:kAction|kUIAction)::(k\w+)")
 ACTION_GUARD = re.compile(r"(==|case)\s*(?:kAction|kUIAction)::(k\w+)")
 GUARD_LINES = 4     # a call this many lines below 'case kActionX:' / '== kActionX' is guarded by it
@@ -159,7 +163,57 @@ class Flow:
                 resolved = self.chain_type(text, len(text), function, found)
                 if resolved:
                     found[match.group(1)] = resolved
+        # 'for (auto &item : items)' - an element of a sequence a parameter, local or member is ('std::vector<TestFunc::Ref>
+        # testFuncs'); a map's element is a pair, left out
+        elements = {m.group(2): m.group(1) for m in re.finditer(SEQUENCE + r"\s*[&*]*\s*([a-z_]\w*)\s*[=;,){]", body)}
+        for match in re.finditer(r"\bfor\s*\(\s*(?:const\s+)?auto\s*[&*]*\s*([a-z_]\w*)\s*:\s*([A-Za-z_]\w*)\s*(\(|\))", body):
+            item, container, is_call = match.group(1), match.group(2), match.group(3) == "("
+            if item in found:
+                continue
+            if is_call:
+                written = self.returned_element(function.owner, container)
+            else:
+                written = elements.get(container) or self.member_element(function.owner, container)
+            resolved = self.class_of(written, scope) if written else None
+            if resolved:
+                found[item] = resolved
+        # 'for (auto &[name, module] : modules)' over a map ('std::map<std::string, TestModule::Ref>'): the value's type
+        values = {m.group(2): m.group(1) for m in re.finditer(MAP + r"\s*[&*]*\s*([a-z_]\w*)\s*[=;,){]", body)}
+        for match in re.finditer(r"\bfor\s*\(\s*(?:const\s+)?auto\s*&*\s*\[\s*\w+\s*,\s*([a-z_]\w*)\s*\]\s*:\s*([A-Za-z_]\w*)\s*\)", body):
+            value, container = match.groups()
+            written = values.get(container) or self.member_written(function.owner, container, MAP)
+            resolved = self.class_of(written, scope) if (written and value not in found) else None
+            if resolved:
+                found[value] = resolved
         return found
+
+    # The element type of the sequence a call returns ('for (auto &m : SelectModules(all))'): a method of the owner, else
+    # a free function of the name
+    def returned_element(self, owner, name):
+        targets = self.method_targets(owner, name, virtual=False) if owner else []
+        key = targets[0][0] if targets else (name if name in self.functions else None)
+        written = self.functions[key].return_type() if key else None
+        m = re.fullmatch(SEQUENCE + r"\s*", (written or "").replace("const ", "").strip().rstrip("&").strip())
+        return m.group(1) if m else None
+
+    # The element type a member sequence is written with ('std::vector<TestFunc::Ref> testFuncs' -> 'TestFunc::Ref'), a
+    # map's value type with MAP
+    def member_element(self, owner, name):
+        return self.member_written(owner, name, SEQUENCE)
+
+    def member_written(self, owner, name, container):
+        queue, seen = [owner], set()
+        while queue:
+            current = queue.pop(0)
+            if (current in seen) or (current is None):
+                continue
+            seen.add(current)
+            written = self.members[current].get(name)
+            if written:
+                m = re.fullmatch(container + r"\s*", written.strip())
+                return m.group(1) if m else None
+            queue.extend(self.bases[current])
+        return None
 
     # A type as written -> a class: wrappers, '::Ref', pointers and 'const' taken off
     def class_of(self, written, scope):

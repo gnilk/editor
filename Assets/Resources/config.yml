@@ -20,7 +20,7 @@ main:
   # Where the panels go (hitlist #77): portrait - one panel below the editor with every tab; landscape - the tabs of
   # panel_right (below) in a full-height panel on the right, panel's at the bottom; auto - landscape when the window is
   # wider than 3:2 at start-up. A tab keeps its home in both: portrait shows the right panel's tabs at the bottom.
-  layout: portrait
+  layout: auto
   # The AI agent the editor works with (hitlist #78, docs/agent-integration.md): none | claude. none - the editor as it
   # always was: nothing is started or sent. Only from your user config - a project's config can't set it.
   ai_integration: none

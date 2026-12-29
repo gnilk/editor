@@ -37,13 +37,13 @@ list(APPEND extlibs fmt)
 
 # ---------------------------------------------------------------------------
 # gnklog — pinned SHA (own lib, no stable tag; 2026-11-16: its warning options are PRIVATE; 2026-11-26: no <Windows.h>
-# in its headers; 2026-12-29: Consume no longer hangs when the sink thread's notification is lost)
+# in its headers; 2026-12-29: Consume no longer hangs; CMake: fmt selection reworked, links Threads)
 # ---------------------------------------------------------------------------
 set(LOG_HAVE_FMT ON)
 set(LOG_FMT_DIR ${fmt_SOURCE_DIR})
 FetchContent_Declare(gnklog
     GIT_REPOSITORY https://github.com/gnilk/gnklog
-    GIT_TAG        ec71b40bcaf36c3522203e9a37fa82db5adb9b0f
+    GIT_TAG        df08ab9ad331683b3de71f5b9ef45925e763bb69
     GIT_SHALLOW    FALSE
 )
 FetchContent_MakeAvailable(gnklog)

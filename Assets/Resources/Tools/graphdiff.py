@@ -14,9 +14,15 @@
 #   --rows N     at most N member lines on a type (default 8)
 #   --tests      keep the types of test files (utests/, tests/, test_*.cpp); default: left out, named
 #   --nested     draw nested types as their own boxes; default: a line in the type around them
-#   --methods    draw the types that only gained / lost methods; default: a line each above the picture
+#   --methods    draw the types that only gained / lost methods; default: a line each above the picture, unless a
+#                call the change added / removed joins one to a type drawn for its structure - where a feature plugs in (#113)
 #   --values     draw the value types (held by value only, holding no other type - Point, Rect); default: named above
 #   --no-calls   leave out the calls between drawn types no inherits / holds edge joins
+#   --view feature  the feature picture (#114, '.run featurediff'): the types the change touched with the methods it
+#                added, removed or changed the body of (~), the calls between them (also where an edge joins them), and an
+#                unchanged type only where a call the change added / removed lands - a helper many types call (callers
+#                >= max(10, 1.5 x the 95th percentile)) is a 'uses' line instead; unchanged inherits / holds left out; a
+#                touched type no call joins to the rest is a line above the picture (unless it is all there is)
 #   --focus NAME one type and its neighbourhood: the types --context steps away (default 1) over inherits / holds at
 #                either revision, a member moved between them, a call between them - changed or not, nothing folded,
 #                the type's own lines not cut; at most --max types, the changed first. The graph view's Enter (#72).
@@ -27,7 +33,8 @@
 # same colours; grey ones are unchanged. Line styles as typegraph.py: hollow triangle = inherits, solid + filled diamond =
 # owns, dashed + hollow diamond = shares, dotted = borrows. A thin light line with an open arrow, 'calls N' (green) /
 # 'calls N gone' (red): calls the change added / removed between two drawn types nothing else joins ('posts' - in a lambda handed
-# to a poster); the methods are in typediff's report.
+# to a poster); the methods are in typediff's report. A call that only moved between methods of the same two types is not
+# counted, nor a pair whose only calls reach 'Instance' (a singleton, not a link). The legend names only what is drawn.
 #
 # As .svg it is the graph view's document (#72, docs/graph-view.md): every type, row, edge and folder carries an id and
 # a class saying what it is, a type and a row link to their line ('src/Core/Document.h#L20', from the project root) and
@@ -78,12 +85,16 @@ def main():
     ap.add_argument("--methods", action="store_true")
     ap.add_argument("--values", action="store_true")
     ap.add_argument("--no-calls", action="store_true")
+    ap.add_argument("--view", choices=("structure", "feature"), default="structure",
+                    help="feature: the methods a change touched and the calls between types - for feature work (#114)")
     ap.add_argument("--focus", help="one type (qualified or its short name) and its neighbourhood")
     a = ap.parse_args()
     if a.focus and a.context <= 0:
         a.context = 1
 
     diff = structdiff.diff_from_arguments(ap, a)
+    if a.view == "feature":
+        a.callers = structdiff.callers_by_type(diff, a.root or ".")
     picture = Picture(diff, a)
     text = io.StringIO()
     picture.write_dot(text)
@@ -100,6 +111,12 @@ class Picture:
         self.folded_methods = []                        # types whose methods only changed, a line each above it
         self.move_how = {(m.source, m.target): m.how for m in diff.moves}
         self.member_places = None                       # (type, member) -> (file, line), now - member_place
+        self.net_calls_cache = None                     # net_calls
+        self.is_feature = getattr(a, "view", "structure") == "feature"
+        self.body_types = set()                         # feature: types drawn for a method body touched, nothing else
+        self.uses = collections.defaultdict(set)        # feature: drawn type -> helper types its new calls reach
+        if self.is_feature:
+            a.methods = True
         self.focus = self.resolve_focus(a.focus) if getattr(a, "focus", None) else None
         if self.focus:
             self.nodes = self.neighbourhood(self.focus, a.context)
@@ -113,6 +130,8 @@ class Picture:
         else:
             self.changes = self.pick_changes()
             self.nodes = set(self.changes)
+            if self.is_feature:
+                self.add_feature_types()
             self.edges = self.pick_edges()
 
     # The changed types the picture shows, the most telling first, up to --max
@@ -132,11 +151,115 @@ class Picture:
                 self.left_out[f"over --max {self.a.max}"].append(short_name(change.name))
             else:
                 chosen.append(change.name)
+        self.promote_hooks(chosen)
         # A nested type whose outer one is unchanged: the outer one comes in, to carry the line
         for outer in self.nested_rows:
             if outer not in self.diff.types and not (not self.a.tests and is_test_file(self.diff.model_of(outer).types[outer]["file"])):
                 chosen.append(outer)
         return chosen
+
+    # The feature picture (#114): besides the changed types, the types a method body was touched in, and the unchanged
+    # types a call the change added or removed reaches or comes from - a helper many types call (callers_by_type) is a
+    # 'uses' line on its caller instead of a box
+    def add_feature_types(self):
+        for owner in sorted(self.diff.bodies):
+            name = self.lift(owner)
+            if (name in self.nodes) or self.is_test_type(name):
+                continue
+            if len(self.nodes) >= self.a.max:
+                self.left_out[f"over --max {self.a.max}"].append(short_name(name))
+                continue
+            self.nodes.add(name)
+            self.changes.append(name)
+            if name not in self.diff.types:
+                self.body_types.add(name)
+        hubs = self.helper_types()
+        for (source, target, state) in sorted(self.net_calls()):
+            if (source in self.nodes) == (target in self.nodes):
+                continue
+            outside = target if source in self.nodes else source
+            if self.is_test_type(outside):
+                continue
+            if (outside == target) and (outside in hubs):
+                self.uses[source].add(target)
+            elif len(self.nodes) < self.a.max:
+                self.nodes.add(outside)
+            else:
+                self.left_out[f"over --max {self.a.max}"].append(short_name(outside))
+        # A type whose methods only changed and that no call joins to another drawn type is a line above the picture -
+        # what came along with the feature (a refactor), not the feature (#111: six views gaining KeymapName())
+        linked = set()
+        for (source, target, _) in self.net_calls():
+            if (source in self.nodes) and (target in self.nodes):
+                linked.update((source, target))
+        # ... unless that leaves nothing changed to draw: a fix that is one method body is that box (trun's ConsumePipes)
+        unlinked = [n for n in sorted(self.nodes) if (self.state_of(n) == "methods") and (n not in linked) and (n != self.focus)]
+        if any(self.state_of(n) != "context" for n in self.nodes - set(unlinked)):
+            for name in unlinked:
+                self.nodes.discard(name)
+                self.changes.remove(name)
+                self.folded_methods.append(name)
+
+    # Types called from at least max(10, 1.5 x the 95th percentile) other types - singletons, string helpers
+    def helper_types(self):
+        callers = getattr(self.a, "callers", None) or {}
+        if not callers:
+            return set()
+        counts = sorted(callers.values(), reverse=True)
+        limit = max(10, 1.5 * counts[len(counts) // 20])
+        return {name for name, count in callers.items() if count >= limit}
+
+    def is_test_type(self, name):
+        if self.a.tests:
+            return False
+        model = self.diff.now if name in self.diff.now.types else self.diff.base
+        record = model.types.get(name)
+        return (record is not None) and is_test_file(record["file"])
+
+    # A type whose only change is methods is drawn when a call the change added or removed joins it to a type drawn for
+    # its structure (added, removed, changed) - the place a feature is plugged in (#113: ActionHelper::ShowAllActions creating
+    # AllActionsModal). One step: a methods-only type joined only to another methods-only one stays a line.
+    def promote_hooks(self, chosen):
+        if self.a.methods:
+            return
+        drawn = {name for name in chosen if self.diff.types[name].state in ("added", "removed")
+                 or self.diff.types[name].weight > WEIGHT_METHODS}
+        joined = collections.defaultdict(set)
+        # A call removed counts too: a hook unplugged (tcov's BreakpointManager losing its call into the removed
+        # SymbolTypeChecker) is as telling as one plugged in
+        for (source, target, state) in self.net_calls():
+            joined[source].add(target)
+            joined[target].add(source)
+        for name in list(self.folded_methods):
+            if not (joined[name] & drawn):
+                continue
+            if len(chosen) >= self.a.max:
+                self.left_out[f"over --max {self.a.max}"].append(short_name(name))
+            else:
+                chosen.append(name)
+            self.folded_methods.remove(name)
+
+    # The calls the change added / removed between two types, as drawn (nested ones lifted): (source, target, state) ->
+    # ['Caller -> Callee', ...]. A callee reached both before and after (from another method, or more / fewer times)
+    # cancels - the link is the same; a call to 'Instance' - a singleton reached, not a link - is never counted.
+    def net_calls(self):
+        if self.net_calls_cache is not None:
+            return self.net_calls_cache
+        texts = collections.defaultdict(list)
+        for call in self.diff.calls:
+            source, target = self.lift(call.source), self.lift(call.target)
+            if source != target:
+                texts[(source, target, call.state)].extend(call.calls)
+        out = {}
+        for (source, target, state), rows in texts.items():
+            # By the callee, not by count: two call sites folded into one helper (testrunner e6bf399, ExecuteMain /
+            # ExecuteMainExit -> ReportGlobalResult -> AddResult) still reach the same method - nothing gone
+            other = {callee_of(text) for text in texts.get((source, target, OTHER_STATE[state]), [])}
+            kept = [text for text in rows if (callee_of(text) not in other) and (callee_of(text) != "Instance")]
+            if kept:
+                out[(source, target, state)] = kept
+        self.net_calls_cache = out
+        return out
 
     # 'struct Extents' - a line in the type around it; the nested type's name, for the line's link
     def nested_row(self, change):
@@ -214,6 +337,9 @@ class Picture:
         for _ in range(0 if self.focus else self.a.context):
             self.grow_context()
         unchanged = {}
+        # The feature picture is about calls: what a type holds or derives from, unchanged, is the structure picture's
+        if self.is_feature and not self.focus:
+            return changed, unchanged
         for model in (self.diff.now, self.diff.base):
             for source, target, kind, own in model.edges:
                 source, target = self.lift(source), self.lift(target)
@@ -273,6 +399,8 @@ class Picture:
 
     def state_of(self, name):
         change = self.diff.types.get(name)
+        if name in self.body_types:
+            return "methods"
         if change is None:
             return "context"
         if (change.state == "changed") and (change.weight <= WEIGHT_METHODS) and not self.nested_rows.get(name):
@@ -315,17 +443,16 @@ class Picture:
         joined |= {frozenset((self.lift(m.source), self.lift(m.target))) for m in self.diff.moves}
         counts = collections.defaultdict(lambda: [0, 0])     # (source, target, state) -> [calls, posts]
         texts = collections.defaultdict(list)                # (source, target, state) -> 'Load -> Load', for the tooltip
-        for call in self.diff.calls:
-            source, target = self.lift(call.source), self.lift(call.target)
-            if (source not in self.nodes) or (target not in self.nodes) or (source == target):
+        for (source, target, state), rows in self.net_calls().items():
+            if (source not in self.nodes) or (target not in self.nodes):
                 continue
-            if frozenset((source, target)) in joined:
+            if (frozenset((source, target)) in joined) and not self.is_feature:
                 continue
             if self.focus and self.focus not in (source, target):
                 continue
-            for text in call.calls:
-                counts[(source, target, call.state)][1 if text.endswith(")") and "(via " in text else 0] += 1
-                texts[(source, target, call.state)].append(text)
+            for text in rows:
+                counts[(source, target, state)][1 if text.endswith(")") and "(via " in text else 0] += 1
+                texts[(source, target, state)].append(text)
         for (source, target, state), (calls, posts) in sorted(counts.items()):
             words = [f"calls {calls}"] * bool(calls) + [f"posts {posts}"] * bool(posts)
             label = ", ".join(words) if state == "added" else ", ".join(words) + " gone"
@@ -404,17 +531,31 @@ class Picture:
             plain = [r for r in change.members if r[0] not in "<>"]
             members = [self.member_row(name, sign, text) for sign, text, _ in plain if not text.endswith("()")]
             methods = [self.member_row(name, sign, text) for sign, text, _ in plain if text.endswith("()")]
-            if change.state in ("added", "removed"):
+            if change.state in ("added", "removed") and not self.is_feature:
                 rows += members
                 if methods:
                     rows.append(Row("", f"{len(methods)} methods", None, "\n".join(r.text for r in methods)))
             else:
                 rows += members + methods
+        if self.is_feature:
+            rows += self.feature_rows(change, name)
         limit = max(self.a.rows, 200) if (name == self.focus) else self.a.rows
         if len(rows) > limit:
             kept = limit - 1
             hidden = rows[kept:]
             rows = rows[:kept] + [Row("", f"... {len(hidden)} more", None, "\n".join(r.tooltip for r in hidden))]
+        return rows
+
+    # '~ ConsumePipes()' for a method whose body the change touched (not one added or removed - its own row says that),
+    # then 'uses Config, UnicodeHelper' for the helpers its new calls reach
+    def feature_rows(self, change, name):
+        listed = {text for _, text, _ in change.members} if change is not None else set()
+        bodies = self.diff.bodies.get(name, {})
+        rows = [Row("~", f"~ {method}()", bodies[method] or self.member_place(name, method), f"~ {method}(): its body changed")
+                for method in sorted(bodies) if f"{method}()" not in listed]
+        if self.uses.get(name):
+            helpers = sorted(short_name(t) for t in self.uses[name])
+            rows.append(Row("", "uses " + cut_list(helpers, ROW_CHARS - 5), None, "uses " + ", ".join(helpers)))
         return rows
 
     # '+ cache: TextureCache', '= bIsReadOnly -> isReadOnly: bool' - linked to the member's line now
@@ -446,7 +587,7 @@ class Picture:
     def title_html(self):
         diff = self.diff
         counts = collections.Counter(c.state for c in diff.types.values())
-        lines = [f'<b>structure diff</b>  {html(diff.title)}',
+        lines = [f'<b>{"feature" if self.is_feature else "structure"} diff</b>  {html(diff.title)}',
                  f'{counts["added"]} types added, {counts["removed"]} removed, {counts["changed"]} changed']
         if self.focus:
             steps = self.a.context
@@ -462,21 +603,27 @@ class Picture:
             lines.append('<font color="#555555">value types (--values draws them): </font>' + ", ".join(named) + more)
         methods = [n for n in self.folded_methods if n not in self.nodes]
         if methods:
-            lines.append(f'<font color="#555555">only methods changed (--methods draws them):</font>')
+            lines.append(f'<font color="#555555">{"touched, no call joins them to the rest:" if self.is_feature else "only methods changed (--methods draws them):"}</font>')
             for name in methods[:HEADER_TYPES]:
-                rows = [f"{s} {t}" for s, t, _ in self.diff.types[name].members if s in "+-"]
+                change = self.diff.types.get(name)
+                rows = [f"{s} {t}" for s, t, _ in change.members if s in "+-"] if change else []
+                rows += [f"~ {m}()" for m in sorted(self.diff.bodies.get(name, ())) if f"+ {m}()" not in rows]
                 lines.append(f'<font point-size="10">    <b>{html(short_name(name))}</b>  '
                              f'<font color="#555555">{html(cut_list(rows, 110))}</font></font>')
             if len(methods) > HEADER_TYPES:
                 lines.append(f'<font point-size="10" color="#555555">    ... {len(methods) - HEADER_TYPES} more</font>')
         if diff.left_out:
             lines.append(f'<font color="#777777">not read: {len(diff.left_out)} untracked files no build file names</font>')
+        # Only the kinds the picture has - a legend naming 'changed' with nothing amber implies changes (#113)
+        present = {self.state_of(name) for name in self.nodes}
         legend = "".join(f'<td bgcolor="{NODE_STYLE[s][0]}" border="1" color="{NODE_STYLE[s][1]}"> {label} </td><td> </td>'
                          for s, label in (("added", "added"), ("removed", "removed"), ("changed", "changed"),
-                                          ("methods", "methods only"), ("context", "unchanged")))
+                                          ("methods", "methods changed" if self.is_feature else "methods only"),
+                                          ("context", "unchanged")) if s in present)
         rows = "".join(f'<tr><td align="left" colspan="10">{line}</td></tr>' for line in lines)
-        return (f'<table border="0" cellborder="0" cellspacing="2">{rows}'
-                f'<tr><td align="left"><table border="0" cellspacing="0" cellpadding="2"><tr>{legend}</tr></table></td></tr></table>')
+        if legend:
+            rows += f'<tr><td align="left"><table border="0" cellspacing="0" cellpadding="2"><tr>{legend}</tr></table></td></tr>'
+        return f'<table border="0" cellborder="0" cellspacing="2">{rows}</table>'
 
 
     def sign_of(self, name):
@@ -538,6 +685,14 @@ def cut_list(names, width):
 def is_test_file(path):
     parts = path.split("/")
     return bool(TEST_FOLDERS & set(parts[:-1])) or parts[-1].startswith("test_")
+
+
+OTHER_STATE = {"added": "removed", "removed": "added"}
+
+
+# 'Load -> Decode (via PostMessage)' -> 'Decode', 'Execute -> ReceiveResults -> FillFrom' -> 'FillFrom'
+def callee_of(text):
+    return text.split(" (", 1)[0].rsplit(" -> ", 1)[-1]
 
 
 def short_name(name):

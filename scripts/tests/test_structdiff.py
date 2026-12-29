@@ -158,7 +158,7 @@ class NestedTypeMoves(unittest.TestCase):
 
 
 # A file's classes, as the scanner would export them: {class: {"members": {name: type}, "bases": [...],
-# "bodies": {method: [body lines]}, "methods": [declared only]}} - and its text, each method's body on its own lines
+# "bodies": {method: [body lines]}, "methods": [declared only], "returns": {method: type}}} - and its text, each method's body on its own lines
 def code(file, classes):
     records, lines = [{"kind": "export", "version": 1, "at": None}], []
     for name, spec in classes.items():
@@ -174,7 +174,8 @@ def code(file, classes):
             records.append({"kind": "edge", "file": file, "edge": "inherits", "from": name, "to": base, "line": 1})
         for method in spec.get("methods", []):
             records.append({"kind": "symbol", "file": file, "symbol": "method", "name": f"{name}::{method}",
-                            "parent": name, "type": "void", "def": False, "line": len(lines), "end": len(lines)})
+                            "parent": name, "type": spec.get("returns", {}).get(method, "void"), "def": False,
+                            "line": len(lines), "end": len(lines)})
         for method, body in spec.get("bodies", {}).items():
             lines.append(f"    void {method}() {{")
             first = len(lines)
@@ -220,11 +221,140 @@ class Calls(unittest.TestCase):
                                                       "});"]}}})
         self.assertEqual(result, [("View", "Model", "added", ("OnKey -> Update", "OnKey -> Update (via PostMessage)"))])
 
+    # 'for (auto &f : funcs)' over a member sequence: the element's type is known (testrunner b5d0391 - a guess at the
+    # base and a call now was drawn as a call added)
+    def test_range_for_over_a_member(self):
+        result = calls({"Func": {"methods": ["Run"]}, "Module": {"members": {"funcs": "std::vector<Func::Ref>"}}},
+                       {"Func": {"methods": ["Run"]},
+                        "Module": {"members": {"funcs": "std::vector<Func::Ref>"},
+                                   "bodies": {"Execute": ["for (auto &f : funcs) {", "    f->Run();", "}"]}}})
+        self.assertEqual(result, [("Module", "Func", "added", ("Execute -> Run",))])
+
+    # The same loop over a map's values ('auto &[name, f]') and over a call's sequence: nothing added or removed
+    def test_loop_forms_are_the_same_calls(self):
+        func = {"methods": ["Run"]}
+        result = calls({"Func": func,
+                        "Module": {"members": {"funcs": "std::map<std::string, Func::Ref>"},
+                                   "bodies": {"Execute": ["for (auto &[name, f] : funcs) {", "    f->Run();", "}"]}}},
+                       {"Func": func,
+                        "Module": {"members": {"funcs": "std::map<std::string, Func::Ref>"},
+                                   "methods": ["Selected"], "returns": {"Selected": "std::vector<Func::Ref>"},
+                                   "bodies": {"Execute": ["for (auto &f : Selected()) {", "    f->Run();", "}"]}}})
+        self.assertEqual(result, [])
+
     # A call into the caller's own base is a call on itself
     def test_not_into_its_own_base(self):
         result = calls({"Base": {"methods": ["Reset"]}, "Text": {"bases": ["Base"], "bodies": {"Load": ["x();"]}}},
                        {"Base": {"methods": ["Reset"]}, "Text": {"bases": ["Base"], "bodies": {"Load": ["Reset();"]}}})
         self.assertEqual(result, [])
+
+
+def bodies(base, now):
+    (base_records, base_text), (now_records, now_text) = code("a.h", base), code("a.h", now)
+    result = structdiff.StructDiff(base_records, now_records)
+    result.compare_calls({"a.h"}, {"a.h": base_text}.get, {"a.h": now_text}.get)
+    return {owner: dict(methods) for owner, methods in result.bodies.items()}
+
+
+# featurediff (#114): the methods a change touched the body of - a fix that is only bodies
+class Bodies(unittest.TestCase):
+    def test_a_line_changed_in_a_body(self):
+        result = bodies({"Pipe": {"bodies": {"Read": ["n = read();", "forward(buf);"], "Close": ["close();"]}}},
+                        {"Pipe": {"bodies": {"Read": ["n = read();", "forward(buf, n);"], "Close": ["close();"]}}})
+        self.assertEqual(list(result), ["Pipe"])
+        self.assertEqual(list(result["Pipe"]), ["Read"])
+        self.assertEqual(result["Pipe"]["Read"][0], "a.h")
+
+    # A line only removed counts too - it is found in the base's body
+    def test_a_line_removed(self):
+        result = bodies({"Pipe": {"bodies": {"Read": ["n = read();", "log(n);"]}}},
+                        {"Pipe": {"bodies": {"Read": ["n = read();"]}}})
+        self.assertEqual(list(result.get("Pipe", {})), ["Read"])
+
+    def test_nothing_changed(self):
+        same = {"Pipe": {"bodies": {"Read": ["n = read();"]}}}
+        self.assertEqual(bodies(same, same), {})
+
+
+# Logic moved out of a method into a file's static helper (testrunner a2113c8): the helper's calls are the method's -
+# the call into the decoder only moved, the frame buffer's are new
+class CallsThroughFreeFunctions(unittest.TestCase):
+    def test_moved_into_a_helper(self):
+        header = [{"kind": "export", "version": 1, "at": None},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "class", "name": "Decoder", "def": True, "line": 1, "end": 1},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "method", "name": "Decoder::Process", "parent": "Decoder",
+                   "type": "bool", "def": False, "line": 1, "end": 1},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "class", "name": "Buffer", "def": True, "line": 2, "end": 2},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "method", "name": "Buffer::Fill", "parent": "Buffer",
+                   "type": "void", "def": False, "line": 2, "end": 2},
+                  {"kind": "symbol", "file": "a.cpp", "symbol": "class", "name": "Exec", "def": True, "line": 3, "end": 3}]
+        base_text = "class Decoder;\nclass Buffer;\nclass Exec;\nvoid Exec::Run() {\n    Decoder d;\n    d.Process();\n}\n"
+        base = header + [{"kind": "symbol", "file": "a.cpp", "symbol": "function", "name": "Exec::Run", "type": "void",
+                          "def": True, "line": 4, "end": 7}]
+        now_text = ("class Decoder;\nclass Buffer;\nclass Exec;\nstatic void Receive(Buffer &b) {\n    b.Fill();\n"
+                    "    Decoder d;\n    d.Process();\n}\nvoid Exec::Run() {\n    Buffer b;\n    Receive(b);\n}\n")
+        now = header + [{"kind": "symbol", "file": "a.cpp", "symbol": "function", "name": "Receive", "type": "void",
+                         "def": True, "line": 4, "end": 8},
+                        {"kind": "symbol", "file": "a.cpp", "symbol": "function", "name": "Exec::Run", "type": "void",
+                         "def": True, "line": 9, "end": 12}]
+        result = structdiff.StructDiff(base, now)
+        result.compare_calls({"a.cpp"}, {"a.cpp": base_text}.get, {"a.cpp": now_text}.get)
+        calls = sorted((c.source, c.target, c.state, tuple(c.calls)) for c in result.calls)
+        self.assertIn(("Exec", "Buffer", "added", ("Run -> Receive -> Fill",)), calls)
+        self.assertIn(("Exec", "Decoder", "added", ("Run -> Receive -> Process",)), calls)
+        self.assertIn(("Exec", "Decoder", "removed", ("Run -> Process",)), calls)
+
+
+# An alias defined once per platform (the scanner reads a whole-line 'using' in the skipped arm too): every type
+class PlatformAlias(unittest.TestCase):
+    def test_resolve_all(self):
+        records = [{"kind": "export", "version": 1, "at": None}]
+        for name in ("PipeWin", "FifoUnix", "Other"):
+            records.append({"kind": "symbol", "file": "a.h", "symbol": "class", "name": name, "def": True, "line": 1})
+        for target in ("PipeWin", "FifoUnix"):
+            records.append({"kind": "symbol", "file": "a.cpp", "symbol": "alias", "name": "Transport", "type": target,
+                            "def": True, "line": 2})
+        records.append({"kind": "symbol", "file": "a.cpp", "symbol": "alias", "name": "One", "type": "Other",
+                        "def": True, "line": 3})
+        model = structdiff.Model(records)
+        self.assertEqual(model.resolve_all("Transport", ""), ["PipeWin", "FifoUnix"])
+        self.assertEqual(model.resolve_all("One", ""), ["Other"])
+        self.assertEqual(model.resolve_all("Nothing", ""), [])
+
+
+# One class name, a header per platform (testrunner 2654db4: trun::ProcessImpl in unix/ and win32/): a type per header,
+# each out-of-line method the copy in its folder's, the plain name standing for both
+class SameNamePerPlatform(unittest.TestCase):
+    def records(self):
+        records = [{"kind": "export", "version": 1, "at": None},
+                   {"kind": "symbol", "file": "src/o.h", "symbol": "class", "name": "trun::Owner", "def": True, "line": 1}]
+        for folder in ("unix", "win32"):
+            records += [{"kind": "symbol", "file": f"src/{folder}/p.h", "symbol": "class", "name": "trun::Proc",
+                         "def": True, "line": 1},
+                        {"kind": "symbol", "file": f"src/{folder}/p.h", "symbol": "method", "name": "trun::Proc::Run",
+                         "parent": "trun::Proc", "def": False, "line": 2},
+                        {"kind": "symbol", "file": f"src/{folder}/p.cpp", "symbol": "function", "name": "Proc::Run",
+                         "def": True, "line": 1, "begin": 1, "end": 3}]
+        return records
+
+    def test_a_body_changed_on_one_platform(self):
+        text = "void Proc::Run() {\n    wait(0);\n}\n"
+        base = {"src/unix/p.cpp": text, "src/win32/p.cpp": text}
+        now = dict(base, **{"src/win32/p.cpp": text.replace("wait(0)", "wait(10)")})
+        result = structdiff.StructDiff(self.records(), self.records())
+        result.compare_calls(set(base), base.get, now.get)
+        self.assertEqual({owner: dict(methods) for owner, methods in result.bodies.items()},
+                         {"trun::Proc [win32]": {"Run": ("src/win32/p.cpp", 1)}})
+
+    def test_both_copies_and_the_plain_name(self):
+        result = structdiff.StructDiff(self.records(), self.records())
+        self.assertEqual(sorted(result.now.types), ["trun::Owner", "trun::Proc [unix]", "trun::Proc [win32]"])
+        self.assertEqual(result.now.resolve_all("Proc", "trun::Owner"), ["trun::Proc [unix]", "trun::Proc [win32]"])
+
+    # One header per name is no split - a file-local class two .cpp files both have neither
+    def test_one_header_no_split(self):
+        records = self.records()[:5]
+        self.assertEqual(structdiff.same_named_types(records), set())
 
 
 class FunctionsAndIncludes(unittest.TestCase):

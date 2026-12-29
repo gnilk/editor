@@ -56,6 +56,7 @@ class Model:
         self.types = {}                                 # qualified name -> symbol record (the definition)
         self.by_short = collections.defaultdict(list)   # last name component -> qualified names
         self.aliases = {}                               # qualified name -> what it stands for, as written
+        self.alias_alternatives = collections.defaultdict(list)    # ... every definition, as written (resolve_all)
         raw_edges = []
         for record in records:
             kind = record.get("kind")
@@ -63,6 +64,9 @@ class Model:
                 self.types.setdefault(record["name"], record)
             elif (kind == "symbol") and (record["symbol"] == "alias") and record.get("type"):
                 self.aliases.setdefault(record["name"], record["type"])
+                # One per platform under '#if' ('using ModuleIPCTransport = IPCPipeWin' / '= IPCFifoUnix'): all kept
+                if record["type"] not in self.alias_alternatives[record["name"]]:
+                    self.alias_alternatives[record["name"]].append(record["type"])
             elif (kind == "edge") and (record["edge"] in ("inherits", "holds")):
                 raw_edges.append(record)
         for name in self.types:
@@ -121,7 +125,7 @@ class Model:
         if (found is None) and (depth < MAX_ALIAS_STEPS):
             alias = self.lookup(written, source, self.aliases)
             if alias is not None:
-                target = alias_target(self.aliases[alias])
+                target = self.alias_type(self.aliases[alias])
                 if target:
                     return self.resolve(target, alias.rsplit("::", 1)[0] if "::" in alias else "", depth + 1)
         if found is not None:
@@ -131,6 +135,27 @@ class Model:
         short = written.rsplit("::", 1)[-1]
         matches = [n for n in self.by_short.get(short, []) if (n == written) or n.endswith("::" + written)]
         return matches[0] if len(matches) == 1 else None
+
+    # Every class 'written' can stand for: an alias defined once per platform resolves to each of them, anything else
+    # as resolve does (an empty list when it doesn't)
+    def resolve_all(self, written, source):
+        if self.lookup(written, source, self.types) is None:
+            alias = self.lookup(written, source, self.aliases)
+            if (alias is not None) and (len(self.alias_alternatives.get(alias, [])) > 1):
+                scope = alias.rsplit("::", 1)[0] if "::" in alias else ""
+                found = []
+                for target in filter(None, (self.alias_type(w) for w in self.alias_alternatives[alias])):
+                    name = self.resolve(target, scope)
+                    if name and (name not in found):
+                        found.append(name)
+                if found:
+                    return found
+        name = self.resolve(written, source)
+        return [name] if name else []
+
+    # What an alias names, as a type: a type's own name as is (a split copy, 'trun::ProcessImpl [unix]'), else alias_target
+    def alias_type(self, written):
+        return written if written in self.types else alias_target(written)
 
     # The class an out-of-line definition's qualifier names ('SDLDrawContext::DrawImagePixels' in
     # SDL3/SDLDrawContext.cpp, the namespace left to a 'using'): resolved as written, else - two classes of the name, SDL2's
@@ -172,6 +197,94 @@ class Model:
         if not matches:
             raise SystemExit(f"typegraph: no class or struct '{word}' in the export")
         return matches
+
+
+# A class defined in more than one header under one name - one per platform, 'trun::ProcessImpl' in unix/process_unix.h
+# and in win32/process_win32.h, picked by the build - is a type per header: split_same_named names each after its
+# folder ('trun::ProcessImpl [unix]'). The names, from every record set given, so a base and a now split alike.
+HEADER_SUFFIXES = (".h", ".hh", ".hpp", ".hxx")
+
+
+def same_named_types(*record_sets):
+    names = set()
+    for records in record_sets:
+        files = collections.defaultdict(set)
+        for record in records:
+            if (record.get("kind") == "symbol") and (record["symbol"] in TYPE_KINDS) and record["def"] \
+                    and record["file"].endswith(HEADER_SUFFIXES):
+                files[record["name"]].add(record["file"])
+        names |= {name for name, defined in files.items() if len(defined) > 1}
+    return names
+
+
+# The tag a header's copy of a type gets: its folder, the folder and file when two copies share a folder
+def copy_tag(file, files):
+    folder = os.path.basename(os.path.dirname(file)) or "."
+    if sum(1 for f in files if os.path.dirname(f) == os.path.dirname(file)) > 1:
+        return f"{folder}/{os.path.splitext(os.path.basename(file))[0]}"
+    return folder
+
+
+# The records with each of 'names' split per header: its symbols and edges in that header renamed, an out-of-line
+# method defined elsewhere given to the copy in its folder (else the copy whose header its file includes), and the plain
+# name an alias for every copy - what names it from outside (a forward declaration, 'ProcessImpl *impl') reaches each
+def split_same_named(records, names):
+    if not names:
+        return records
+    copies = collections.defaultdict(dict)          # name -> {header: name of the copy}
+    for record in records:
+        if (record.get("kind") == "symbol") and (record["name"] in names) and (record["symbol"] in TYPE_KINDS) \
+                and record["def"] and record["file"].endswith(HEADER_SUFFIXES):
+            copies[record["name"]][record["file"]] = None
+    for name, headers in copies.items():
+        for header in headers:
+            headers[header] = f"{name} [{copy_tag(header, headers)}]"
+    includes = collections.defaultdict(set)         # file -> the basenames it includes
+    for record in records:
+        if (record.get("kind") == "edge") and (record["edge"] == "includes"):
+            includes[record["file"]].add(os.path.basename(record["to"]))
+
+    def renamed(text, file):
+        for name, headers in copies.items():
+            copy = headers.get(file)
+            if copy and ((text == name) or text.startswith(name + "::")):
+                return copy + text[len(name):]
+        return text
+
+    def owner_copy(qualifier, file):
+        for name, headers in copies.items():
+            if (qualifier != name) and not name.endswith("::" + qualifier):
+                continue
+            near = [c for h, c in headers.items() if os.path.dirname(h) == os.path.dirname(file)]
+            if len(near) != 1:
+                near = [c for h, c in headers.items() if os.path.basename(h) in includes[file]]
+            if len(near) == 1:
+                return near[0]
+        return None
+
+    out = []
+    for record in records:
+        kind = record.get("kind")
+        if (kind == "symbol") and (record["file"] not in {h for hs in copies.values() for h in hs}) \
+                and (record["symbol"] == "function") and ("::" in record["name"]):
+            qualifier, short = record["name"].rsplit("::", 1)
+            copy = owner_copy(qualifier, record["file"])
+            if copy:
+                record = dict(record, name=f"{copy}::{short}")
+        elif kind == "symbol":
+            changed = {k: renamed(record[k], record["file"]) for k in ("name", "parent") if record.get(k)}
+            if any(changed[k] != record[k] for k in changed):
+                record = dict(record, **changed)
+        elif (kind == "edge") and record.get("from"):
+            source = renamed(record["from"], record["file"])
+            if source != record["from"]:
+                record = dict(record, **{"from": source})
+        out.append(record)
+    for name, headers in sorted(copies.items()):
+        for header, copy in sorted(headers.items()):
+            out.append({"kind": "symbol", "file": header, "symbol": "alias", "name": name, "type": copy, "def": True,
+                        "line": 0})
+    return out
 
 
 def read_export(a):

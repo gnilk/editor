@@ -93,6 +93,7 @@ namespace gedit {
         bool IsBetweenStatements() const;
         void ScanPreprocessorLine(const std::vector<Token> &lineTokens);
         bool IsSkipping() const;
+        bool IsAliasLine(const std::vector<Token> &lineTokens) const;
 
         void ScanToken(size_t idxToken);
         void ScanTokenInScope(size_t idxToken);

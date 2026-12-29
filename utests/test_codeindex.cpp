@@ -140,6 +140,7 @@ extern "C" {
     DLL_EXPORT int test_codeindex_struct_enums(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_ctypedefs(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_preprocessor(ITesting *t);
+    DLL_EXPORT int test_codeindex_struct_aliasarms(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_include_comment(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_macros(ITesting *t);
     DLL_EXPORT int test_codeindex_struct_initializers(ITesting *t);
@@ -715,6 +716,33 @@ DLL_EXPORT int test_codeindex_struct_include_comment(ITesting *t) {
         numIncludes += (edge.kind == kEdgeKind::kIncludes) ? 1 : 0;
     }
     TR_ASSERT(t, numIncludes == 3);
+    return kTR_Pass;
+}
+
+// A skipped arm is read for one thing: a whole-line 'using X = Y;' - the other platform's alias (testrunner's
+// ModuleIPCTransport, IPCPipeWin / IPCFifoUnix), so a call through it reaches both (hitlist #114). Nothing else there is.
+DLL_EXPORT int test_codeindex_struct_aliasarms(ITesting *t) {
+    auto structure = ScanCPP(
+        U"#ifdef _WIN32\n"
+        U"using Transport = gnilk::PipeWin;\n"
+        U"#else\n"
+        U"using Transport = gnilk::FifoUnix;   // the default\n"
+        U"class Hidden {};\n"
+        U"using Fn = void (*)(int);\n"
+        U"#endif\n"
+        U"class After {};\n");
+    std::vector<std::u32string> aliased;
+    for (auto &symbol : structure.symbols) {
+        if ((symbol.kind == kSymbolKind::kAlias) && (symbol.qualifiedName == U"Transport")) {
+            aliased.push_back(symbol.type);
+        }
+    }
+    TR_ASSERT(t, aliased.size() == 2);
+    TR_ASSERT(t, std::find(aliased.begin(), aliased.end(), U"gnilk::FifoUnix") != aliased.end());
+    TR_ASSERT(t, Find(structure, U"Hidden", kSymbolKind::kClass) == nullptr);
+    TR_ASSERT(t, Find(structure, U"Fn", kSymbolKind::kAlias) == nullptr);
+    TR_ASSERT(t, Find(structure, U"After", kSymbolKind::kClass) != nullptr);
+    TR_ASSERT(t, structure.numUnclosedBraces == 0);
     return kTR_Pass;
 }
 

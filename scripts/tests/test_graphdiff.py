@@ -36,7 +36,7 @@ def export(types):
 
 def options(**overrides):
     a = argparse.Namespace(context=0, max=40, rows=8, max_in=6, tests=False, nested=False, methods=True, values=True,
-                           no_calls=False, focus=None)
+                           no_calls=False, focus=None, view="structure")
     for key, value in overrides.items():
         setattr(a, key, value)
     return a
@@ -119,6 +119,152 @@ class DotText(unittest.TestCase):
         text = dot_text(BASE, NOW)
         self.assertIn('id="folder:src/Core"; class="folder"', text)
         self.assertIn('id="folder:src/Core/Editor"; class="folder"', text)
+
+
+# #113: a methods-only type gets a box when a call the change added joins it to a type drawn for its structure
+HOOK_BASE = {"Helper": {"methods": {"Old": 3}}, "Api": {"methods": {"Run": 4}}, "Util": {"methods": {"Do": 5}},
+             "View": {"methods": {"Draw": 6}}}
+HOOK_NOW = {"Helper": {"methods": {"Old": 3, "ShowModal": 4}}, "Api": {"methods": {"Run": 4, "RunMore": 5}},
+            "Util": {"methods": {"Do": 5, "DoMore": 6}}, "View": {"methods": {"Draw": 6, "Name": 7}},
+            "Modal": {"members": {"rows": ("int", 2)}, "methods": {"Create": 3}}}
+
+
+def call(source, target, state, *calls):
+    change = structdiff.CallChange(source, target, state)
+    change.calls = list(calls)
+    return change
+
+
+def hook_picture(calls, **overrides):
+    diff = structdiff.StructDiff(export(HOOK_BASE), export(HOOK_NOW))
+    diff.calls = calls
+    return graphdiff.Picture(diff, options(**{"methods": False, **overrides}))
+
+
+class Hooks(unittest.TestCase):
+    def test_a_call_into_a_new_type_draws_its_caller(self):
+        picture = hook_picture([call("Helper", "Modal", "added", "ShowModal -> Create")])
+        self.assertIn("Helper", picture.nodes)
+        self.assertNotIn("Helper", picture.folded_methods)
+        self.assertEqual(picture.state_of("Helper"), "methods")
+
+    def test_a_call_out_of_a_new_type_draws_its_callee(self):
+        picture = hook_picture([call("Modal", "Util", "added", "Create -> DoMore")])
+        self.assertIn("Util", picture.nodes)
+
+    # A hook unplugged: a call removed into a removed type draws its caller too
+    def test_a_removed_call_into_a_removed_type(self):
+        diff = structdiff.StructDiff(export({**HOOK_BASE, "Checker": {"members": {"kind": ("int", 2)}}}), export(HOOK_NOW))
+        diff.calls = [call("Helper", "Checker", "removed", "Old -> Classify")]
+        picture = graphdiff.Picture(diff, options(methods=False))
+        self.assertIn("Helper", picture.nodes)
+
+    # One step: joined only to a methods-only type, even a drawn one, it stays a line
+    def test_one_step(self):
+        picture = hook_picture([call("Helper", "Modal", "added", "ShowModal -> Create"),
+                                call("Api", "Helper", "added", "RunMore -> ShowModal")])
+        self.assertIn("Helper", picture.nodes)
+        self.assertNotIn("Api", picture.nodes)
+        self.assertIn("Api", picture.folded_methods)
+
+    # Reaching a singleton is not a link
+    def test_instance_only_is_no_link(self):
+        picture = hook_picture([call("Modal", "Util", "added", "Create -> Instance")])
+        self.assertNotIn("Util", picture.nodes)
+
+    # A call that only moved between the methods of the same two types cancels against its removal
+    def test_moved_calls_cancel(self):
+        picture = hook_picture([call("Modal", "View", "added", "Create -> Draw"),
+                                call("Modal", "View", "removed", "Old -> Draw")])
+        self.assertNotIn("View", picture.nodes)
+        self.assertEqual(picture.net_calls(), {})
+        through = hook_picture([call("Modal", "View", "added", "Create -> Receive -> Draw"),
+                                call("Modal", "View", "removed", "Old -> Draw")])
+        self.assertEqual(through.net_calls(), {})
+        kept = hook_picture([call("Modal", "View", "added", "Create -> Draw", "Create -> Name", "Create -> Instance"),
+                             call("Modal", "View", "removed", "Old -> Draw")])
+        self.assertEqual(kept.net_calls(), {("Modal", "View", "added"): ["Create -> Name"]})
+        # Two call sites folded into one helper: the callee is still reached - nothing gone (testrunner e6bf399)
+        folded = hook_picture([call("Modal", "View", "added", "Report -> Draw"),
+                               call("Modal", "View", "removed", "Main -> Draw", "Exit -> Draw")])
+        self.assertEqual(folded.net_calls(), {})
+
+    # The calls line between them, and --methods still draws them all
+    def test_calls_line_and_methods_flag(self):
+        out = io.StringIO()
+        picture = hook_picture([call("Helper", "Modal", "added", "ShowModal -> Create")])
+        picture.write_dot(out)
+        self.assertIn('id="call:Helper->Modal:added"', out.getvalue())
+        everything = hook_picture([], methods=True)
+        self.assertTrue({"Helper", "Api", "Util", "View"} <= everything.nodes)
+
+    # The legend names only the kinds the picture has
+    def test_legend_only_present_kinds(self):
+        text = dot_text({"A": {}}, {"A": {}, "B": {}})
+        legend = text[text.index("label=<"):text.index("labelloc")]
+        self.assertIn(" added ", legend)
+        self.assertNotIn(" changed ", legend)
+        self.assertNotIn(" methods only ", legend)
+
+
+# #114: the feature picture - methods touched, calls, unchanged types only where a call lands
+def feature_picture(base, now, calls=(), bodies=None, callers=None, **overrides):
+    diff = structdiff.StructDiff(export(base), export(now))
+    diff.calls = list(calls)
+    for owner, methods in (bodies or {}).items():
+        diff.bodies[owner] = {m: None for m in methods}
+    a = options(**{"view": "feature", "methods": False, **overrides})
+    a.callers = callers or {}
+    return graphdiff.Picture(diff, a)
+
+
+FEATURE_BASE = {"Runner": {"methods": {"Start": 3}}, "Config": {"methods": {"Get": 4}}, "Pipe": {"methods": {"Read": 5}},
+                "Log": {}, "Str": {}, "View": {"methods": {"Draw": 6}}, "Base": {}}
+FEATURE_NOW = {"Runner": {"methods": {"Start": 3}}, "Config": {"methods": {"Get": 4, "IsTrun": 5}},
+               "Pipe": {"methods": {"Read": 5}}, "Log": {}, "Str": {}, "View": {"methods": {"Draw": 6, "Name": 7}, "bases": ["Base"]},
+               "Base": {}}
+
+
+class Feature(unittest.TestCase):
+    # tcov Phase 3: a body calls a new method of an unchanged-structure type - both drawn, the call between them
+    def test_a_body_calling_a_new_method(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW, [call("Runner", "Config", "added", "Start -> IsTrun")],
+                                  bodies={"Runner": ["Start"]})
+        self.assertTrue({"Runner", "Config"} <= picture.nodes)
+        self.assertEqual(picture.state_of("Runner"), "methods")
+        out = io.StringIO()
+        picture.write_dot(out)
+        self.assertIn("~ Start()", out.getvalue())
+        self.assertIn('id="call:Runner->Config:added"', out.getvalue())
+        self.assertIn("feature diff", out.getvalue())
+
+    # An unchanged type a new call reaches is drawn; one many types call is a 'uses' line on the caller
+    def test_unchanged_callee_and_helpers(self):
+        callers = {"Log": 40, "Str": 3, **{f"T{i}": 1 for i in range(30)}}
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW,
+                                  [call("Config", "Str", "added", "IsTrun -> Lower"), call("Config", "Log", "added", "IsTrun -> Write")],
+                                  callers=callers)
+        self.assertIn("Str", picture.nodes)
+        self.assertEqual(picture.state_of("Str"), "context")
+        self.assertNotIn("Log", picture.nodes)
+        self.assertEqual(picture.uses["Config"], {"Log"})
+
+    # A fix that is one method body: that box, even with nothing joined to it
+    def test_one_body_alone_is_drawn(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_BASE, bodies={"Pipe": ["Read"]})
+        self.assertEqual(picture.nodes, {"Pipe"})
+
+    # Touched but joined by no call while the picture has more: a line above it
+    def test_unlinked_touched_type_is_a_line(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW, [call("Runner", "Config", "added", "Start -> IsTrun")],
+                                  bodies={"Runner": ["Start"], "Pipe": ["Read"]})
+        self.assertNotIn("Pipe", picture.nodes)
+        self.assertIn("Pipe", picture.folded_methods)
+
+    # What a type holds or derives from, unchanged, is the structure picture's
+    def test_no_unchanged_structure_edges(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW, [call("View", "Base", "added", "Name -> Id")])
+        self.assertEqual(picture.edges[1], {})
 
 
 # The graph view's Enter (#72 step 4): one type and what is around it

@@ -14,11 +14,11 @@
 #   now: the work tree as saved - the files git tracks, and the untracked ones a tracked build file names. Other untracked
 #   files are left out and named: code lying around for reference would read as part of the change.
 #   --head <revision>: compare to a revision instead of the work tree.
-import argparse, collections, difflib, json, os, re, subprocess, sys
+import argparse, bisect, collections, difflib, json, os, re, subprocess, sys
 
 # Its sibling tools, however it was started ('python3 -I' leaves the script's folder out)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from typegraph import Model, TYPE_KINDS, run_export, parse_export
+from typegraph import Model, TYPE_KINDS, run_export, parse_export, same_named_types, split_same_named
 import flowgraph
 
 # How much a type's change says about the structure: an edge (a new base, a new holder, ownership) over a data member
@@ -97,6 +97,9 @@ class Move:
 
 # Calls from one type's methods to another's that a change added or removed - the event flow between types (hitlist
 # #105's probe, flowgraph.py)
+FREE_DEPTH = 3     # free functions followed from a method when reading its calls
+
+
 class CallChange:
     def __init__(self, source, target, state):
         self.source, self.target = source, target       # the caller's type, the callee's
@@ -124,6 +127,9 @@ class Rename:
 
 class StructDiff:
     def __init__(self, base_records, now_records):
+        # One name, a class per platform's header: a type per header (split_same_named)
+        split = same_named_types(base_records, now_records)
+        base_records, now_records = split_same_named(base_records, split), split_same_named(now_records, split)
         self.base, self.now = Model(base_records, DIFF_KINDS), Model(now_records, DIFF_KINDS)
         self.types = {}                 # name -> TypeChange, the touched types only
         self.edges = []                 # EdgeChange, sorted
@@ -131,6 +137,8 @@ class StructDiff:
         self.renames = []               # Rename
         self.calls = []                 # CallChange, sorted - only once compare_calls has read the code
         self.calls_compared = False
+        # type -> {method whose body the change touched: (file, line) of the body now, None for one only at the base}
+        self.bodies = collections.defaultdict(dict)
         self.base_records, self.now_records = base_records, now_records
         self.title = ""                 # 'base 5ead2e39 (the branch point with dev) .. the work tree'
         self.left_out = []              # untracked files not read as part of the change
@@ -321,8 +329,11 @@ class StructDiff:
                 return renamed[key]
             owner, short = key.rsplit("::", 1)
             return f"{self.name_now(owner)}::{short}"
-        base = self.calls_in(flowgraph.Flow(self.base_records, root, read_base, files), key_now)
-        now = self.calls_in(flowgraph.Flow(self.now_records, root, read_now, files), lambda key: key)
+        base_flow = flowgraph.Flow(self.base_records, root, read_base, files)
+        now_flow = flowgraph.Flow(self.now_records, root, read_now, files)
+        base = self.calls_in(base_flow, key_now)
+        now = self.calls_in(now_flow, lambda key: key)
+        self.compare_bodies(files, base_flow, now_flow, key_now)
         groups = {}
         for state, rows in (("added", now - base), ("removed", base - now)):
             for source, caller, target, callee, via in sorted(rows):
@@ -331,22 +342,68 @@ class StructDiff:
         self.calls = [groups[key] for key in sorted(groups)]
         self.calls_compared = True
 
+    # The methods of types whose body a changed line falls in - at the base (a line removed) or now (a line added) - by
+    # their name now: the change in a fix that is only bodies (featurediff, #114). Free functions are left out.
+    def compare_bodies(self, files, base_flow, now_flow, key_now):
+        lines = {}                                      # file -> (lines changed at the base, now), 1-based, sorted
+        for name in files:
+            base_text, now_text = base_flow.read(name) or "", now_flow.read(name) or ""
+            if base_text == now_text:
+                continue
+            base_lines, now_lines = [], []
+            matcher = difflib.SequenceMatcher(None, base_text.splitlines(), now_text.splitlines(), autojunk=False)
+            for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+                if tag != "equal":
+                    base_lines.extend(range(i1 + 1, i2 + 1))
+                    now_lines.extend(range(j1 + 1, j2 + 1))
+            lines[name] = (base_lines, now_lines)
+        if not lines:
+            return
+        for flow, which, to_now in ((base_flow, 0, key_now), (now_flow, 1, lambda key: key)):
+            for function in flow.functions.values():
+                if function.owner not in flow.types.types:
+                    continue
+                for body in function.bodies():
+                    changed = lines.get(body["file"])
+                    if not changed:
+                        continue
+                    first, last = body.get("begin", body["line"]), body["end"]
+                    at = bisect.bisect_left(changed[which], first)
+                    if (at < len(changed[which])) and (changed[which][at] <= last):
+                        owner, short = to_now(function.key).rsplit("::", 1)
+                        place = (body["file"], body["line"]) if which == 1 else None
+                        if place or (short not in self.bodies[owner]):
+                            self.bodies[owner][short] = place
+                        break
+
     # (caller's type, caller, callee's type, callee, 'via <poster>' or '') for every call between two types
+    # A free function a method calls is part of what the method does: its calls count as the method's, through up to
+    # FREE_DEPTH free functions, named on the way ('Execute -> ReceiveResults -> FillFrom') - logic moved out of a method
+    # into a file's static helpers is no call removed (testrunner a2113c8)
     def calls_in(self, flow, key_now):
         out = set()
         for function in flow.functions.values():
             if function.owner not in flow.types.types:
                 continue
-            for callee_key, how, label in function.calls:
-                callee = flow.functions.get(callee_key)
-                if (how not in ("call", "deferred")) or (callee is None) or (callee.owner not in flow.types.types):
-                    continue
-                source, caller = key_now(function.key).rsplit("::", 1)
+            source, caller = key_now(function.key).rsplit("::", 1)
+            for callee_key, how, label, path in self.reached(flow, function, [], {function.key}):
                 target, called = key_now(callee_key).rsplit("::", 1)
                 if (source == target) or (target in self.bases_of(source)):
                     continue
+                called = " -> ".join(path + [called])
                 out.add((source, caller, target, called, label if how == "deferred" else ""))
         return out
+
+    # (callee key, how, label, free functions on the way) for the typed functions 'function' reaches
+    def reached(self, flow, function, path, seen):
+        for callee_key, how, label in function.calls:
+            callee = flow.functions.get(callee_key)
+            if (how not in ("call", "deferred")) or (callee is None) or (callee_key in seen):
+                continue
+            if callee.owner in flow.types.types:
+                yield callee_key, how, label, path
+            elif (callee.owner is None) and (how == "call") and (len(path) < FREE_DEPTH):
+                yield from self.reached(flow, callee, path + [callee.short], seen | {callee_key})
 
     # A method's key at the base -> its key now, for the methods that moved or were renamed
     def methods_now(self):
@@ -636,6 +693,24 @@ def without_stray_files(records):
     if not stray:
         return records, [], in_build
     return [r for r in records if r.get("file") not in stray], sorted(stray), in_build
+
+
+# How many other types call each type, over the whole tree as it is now (the work tree, or the --head revision): what a
+# helper is - featurediff folds the types many call into a 'uses' line (#114)
+def callers_by_type(diff, root="."):
+    read = None
+    if diff.head_revision:
+        files = sorted({r["file"] for r in diff.now_records if r.get("file")})
+        texts = revision_texts(diff.head_revision, {f: os.path.join(root, f) if root != "." else f for f in files})
+        read = texts.get
+    flow = flowgraph.Flow(diff.now_records, root, read)
+    callers = collections.defaultdict(set)
+    for function in flow.functions.values():
+        for callee_key, how, _ in function.calls:
+            callee = flow.functions.get(callee_key)
+            if callee and callee.owner and function.owner and (how in ("call", "deferred")) and (callee.owner != function.owner):
+                callers[callee.owner].add(function.owner)
+    return {name: len(owners) for name, owners in callers.items()}
 
 
 def load(goatedit, bench, root, revision, head):

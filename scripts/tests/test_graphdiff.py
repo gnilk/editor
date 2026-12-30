@@ -375,5 +375,39 @@ class Svg(unittest.TestCase):
         self.assertIn("folder", groups["folder:src/Core"].get("class").split())
 
 
+# Vendored code (a copy of stb in src/ext/stb/) is left out, its folder named; a library under ext/ with a build file of
+# its own (the editor's src/ext/gvt) is the project's code. And a C 'typedef struct { ... } name;' the scanner exports
+# without a name draws nothing (the raytracer's stb_image.h: Graphviz refused an empty title).
+class VendoredAndAnonymous(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.root = tempfile.mkdtemp(prefix="test_graphdiff_vendored_")
+        os.makedirs(os.path.join(self.root, "src/ext/own"))
+        open(os.path.join(self.root, "src/ext/own/CMakeLists.txt"), "w").close()
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def picture(self, **overrides):
+        now = {"Scene": {"file": "src/Core/Scene.h"}, "stbi_context": {"file": "src/ext/stb/stb_image.h"},
+               "stbi_png": {"file": "src/ext/stb/stb_image.h"}, "Grid": {"file": "src/ext/own/Grid.h"}}
+        records = export(now) + [{"kind": "symbol", "file": "src/ext/stb/stb_image.h", "symbol": "struct", "name": "",
+                                  "def": True, "line": 9}]
+        picture = graphdiff.Picture(structdiff.StructDiff(export({}), records), options(root=self.root, **overrides))
+        out = io.StringIO()
+        picture.write_dot(out)
+        return picture, out.getvalue()
+
+    def test_vendored_left_out_named(self):
+        picture, text = self.picture()
+        self.assertEqual(sorted(picture.nodes), ["Grid", "Scene"])
+        self.assertEqual(picture.left_out["vendored (--vendored)"], ["src/ext/stb/ (2 types)"])
+        self.assertNotIn("<b></b>", text)
+
+    def test_vendored_kept_when_asked(self):
+        picture, _ = self.picture(vendored=True)
+        self.assertEqual(sorted(picture.nodes), ["Grid", "Scene", "stbi_context", "stbi_png"])
+
+
 if __name__ == "__main__":
     unittest.main()

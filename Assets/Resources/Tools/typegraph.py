@@ -61,7 +61,9 @@ class Model:
         for record in records:
             kind = record.get("kind")
             if (kind == "symbol") and (record["symbol"] in kinds) and record["def"]:
-                self.types.setdefault(record["name"], record)
+                # An anonymous one ('typedef struct { ... } stbi__context;' in C) has no name to draw or look up
+                if record["name"] and not record["name"].endswith("::"):
+                    self.types.setdefault(record["name"], record)
             elif (kind == "symbol") and (record["symbol"] == "alias") and record.get("type"):
                 self.aliases.setdefault(record["name"], record["type"])
                 # One per platform under '#if' ('using ModuleIPCTransport = IPCPipeWin' / '= IPCFifoUnix'): all kept

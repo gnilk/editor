@@ -13,6 +13,8 @@
 #                (default 40); the rest are named
 #   --rows N     at most N member lines on a type (default 8)
 #   --tests      keep the types of test files (utests/, tests/, test_*.cpp); default: left out, named
+#   --vendored   keep the types of vendored code (ext/, third_party/, vendor/, external/ ...); default: left out, the
+#                folder named
 #   --nested     draw nested types as their own boxes; default: a line in the type around them
 #   --methods    draw the types that only gained / lost methods; default: a line each above the picture, unless a
 #                call the change added / removed joins one to a type drawn for its structure - where a feature plugs in (#113)
@@ -49,6 +51,9 @@ from typegraph import OWN_STYLE, PICTURE_FORMATS, dot_id, run_dot, write_folders
 DEFAULT_MAX_TYPES = 40
 DEFAULT_ROWS = 8
 TEST_FOLDERS = {"utests", "tests", "test", "unittests"}
+# Code kept in the tree but not the project's own - a copy of stb, a vendored library
+BUILD_FILES = ("CMakeLists.txt", "Makefile", "meson.build", "BUILD", "BUILD.bazel")
+VENDORED_FOLDERS = {"ext", "external", "extern", "third_party", "thirdparty", "3rdparty", "vendor", "vendored"}
 
 # Fill, border, border style - per state of a type
 NODE_STYLE = {
@@ -81,6 +86,7 @@ def main():
     ap.add_argument("--rows", type=int, default=DEFAULT_ROWS)
     ap.add_argument("--max-in", type=int, default=6, help="--context: at most this many holders / derived types of a type")
     ap.add_argument("--tests", action="store_true")
+    ap.add_argument("--vendored", action="store_true")
     ap.add_argument("--nested", action="store_true")
     ap.add_argument("--methods", action="store_true")
     ap.add_argument("--values", action="store_true")
@@ -137,9 +143,12 @@ class Picture:
     # The changed types the picture shows, the most telling first, up to --max
     def pick_changes(self):
         chosen = []
+        vendored = collections.Counter()
         for change in sorted(self.diff.types.values(), key=lambda c: (-c.weight, c.name)):
             if not self.a.tests and is_test_file(change.file):
                 self.left_out["test types (--tests)"].append(short_name(change.name))
+            elif self.is_vendored_file(change.file):
+                vendored[vendored_folder(change.file)] += 1
             elif not self.a.nested and self.outer_type(change.name):
                 self.nested_rows[self.outer_type(change.name)].append(self.nested_row(change))
             elif not self.a.values and self.is_value_type(change.name):
@@ -151,10 +160,12 @@ class Picture:
                 self.left_out[f"over --max {self.a.max}"].append(short_name(change.name))
             else:
                 chosen.append(change.name)
+        for folder, count in sorted(vendored.items()):
+            self.left_out["vendored (--vendored)"].append(f"{folder}/ ({count} type{'s' if count != 1 else ''})")
         self.promote_hooks(chosen)
         # A nested type whose outer one is unchanged: the outer one comes in, to carry the line
         for outer in self.nested_rows:
-            if outer not in self.diff.types and not (not self.a.tests and is_test_file(self.diff.model_of(outer).types[outer]["file"])):
+            if outer not in self.diff.types and not self.is_hidden_file(self.diff.model_of(outer).types[outer]["file"]):
                 chosen.append(outer)
         return chosen
 
@@ -209,12 +220,22 @@ class Picture:
         limit = max(10, 1.5 * counts[len(counts) // 20])
         return {name for name, count in callers.items() if count >= limit}
 
+    # A test type or a vendored one, unless asked for
     def is_test_type(self, name):
-        if self.a.tests:
-            return False
         model = self.diff.now if name in self.diff.now.types else self.diff.base
         record = model.types.get(name)
-        return (record is not None) and is_test_file(record["file"])
+        return (record is not None) and self.is_hidden_file(record["file"])
+
+    def is_hidden_file(self, path):
+        return (not self.a.tests and is_test_file(path)) or self.is_vendored_file(path)
+
+    # In a vendored folder ('src/ext/stb/'), unless the library there has a build file of its own: one developed in
+    # place (the editor's src/ext/gvt, with its CMakeLists.txt and tests) is the project's own code
+    def is_vendored_file(self, path):
+        if getattr(self.a, "vendored", False) or not (VENDORED_FOLDERS & set(path.split("/")[:-1])):
+            return False
+        folder = os.path.join(getattr(self.a, "root", None) or ".", vendored_folder(path))
+        return not any(os.path.isfile(os.path.join(folder, name)) for name in BUILD_FILES)
 
     # A type whose only change is methods is drawn when a call the change added or removed joins it to a type drawn for
     # its structure (added, removed, changed) - the place a feature is plugged in (#113: ActionHelper::ShowAllActions creating
@@ -373,7 +394,7 @@ class Picture:
 
     def is_shown_type(self, name):
         model = self.diff.model_of(name)
-        return (name in model.types) and (self.a.tests or not is_test_file(model.types[name]["file"]))
+        return (name in model.types) and not self.is_hidden_file(model.types[name]["file"])
 
     # A nested type stands for its outermost type when nested types aren't drawn
     def lift(self, name):
@@ -685,6 +706,15 @@ def cut_list(names, width):
 def is_test_file(path):
     parts = path.split("/")
     return bool(TEST_FOLDERS & set(parts[:-1])) or parts[-1].startswith("test_")
+
+
+# The folder up to and with the vendored one's child: 'src/ext/stb/stb_image.h' -> 'src/ext/stb'
+def vendored_folder(path):
+    parts = path.split("/")[:-1]
+    for i, part in enumerate(parts):
+        if part in VENDORED_FOLDERS:
+            return "/".join(parts[:i + 2])
+    return "/".join(parts)
 
 
 OTHER_STATE = {"added": "removed", "removed": "added"}

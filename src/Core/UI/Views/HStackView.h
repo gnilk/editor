@@ -46,6 +46,11 @@ namespace gedit {
             StackableView stackView = {.layout = layout, .view = view};
             viewStack.push_back(stackView);
             view->SetLayoutHandler(this);
+            // A fixed item's width is its own: said explicitly, so a window resize doesn't clear it (ViewBase::DoResize)
+            // while the item is hidden - the minimap, hidden from the start under a graph, came back as wide as the screen
+            if (layout == kFixed) {
+                view->SetViewRect(view->GetViewRect());
+            }
             AddView(view);
             RecomputeLayout();
         }

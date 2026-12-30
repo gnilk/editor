@@ -4,19 +4,22 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 
 ## 2026-12-30 - #119: `.ps`, what runs in the background (on dev)
 
-- [ ] `.ps` in the editor on the editor repo (or the raytracer): a root line, its monitor running with events counted, git status idle with a last answer, the code index idle with files and symbols
-- [ ] `cmake --build bld` while watching: `.ps` again - the monitor's 'left out' grows (bld/ is ignored), git status stays idle
-- [ ] `.run featurediff <base>` + `l`: `.ps` during the run says '.run featurediff <base> running for N s (live)', and lists featurediff.svg under live
-- [ ] the lines read well in the console width you use (nothing important cut at the right)
+- [x] `.ps` in the editor on the editor repo (or the raytracer): a root line, its monitor running with events counted, git status idle with a last answer, the code index idle with files and symbols
+- [x] `cmake --build bld` while watching: `.ps` again - the monitor's 'left out' grows (bld/ is ignored), git status stays idle
+- [x] `.run featurediff <base>` + `l`: `.ps` during the run says '.run featurediff <base> running for N s (live)', and lists featurediff.svg under live
+- [x] the lines read well in the console width you use (nothing important cut at the right)
 
 ## 2026-12-30 - #117: commits in a featurediff graph, one at a time (on dev)
 
-- [ ] on testrunner: `.run featurediff audit-base`, then `n` in the graph: the first audit fix drawn alone; the status line says 'commit 1/31 <sha> <subject>'
-- [ ] `n` again and again: one commit after the other, each drawing quick enough to watch (a run each - a few seconds on testrunner)
-- [ ] `p` steps back; `p` at the first draws nothing; `n` past the last: the whole range again ('All of the range')
-- [ ] `c`: the list - 'all of them (31 commits)' first, then newest first, the one drawn selected; typing filters ('pipe'); Enter draws it, Esc closes
-- [ ] Backspace after a few steps walks back through them (instant - the files are there)
-- [ ] `.run featurediff` with no revision (the branch point): `c` / `n` still find the commits since it
+- [x] on testrunner: `.run featurediff audit-base`, then `n` in the graph: the first audit fix drawn alone; the status line says 'commit 1/31 <sha> <subject>'
+- [x] `n` again and again: one commit after the other, each drawing quick enough to watch (a run each - a few seconds on testrunner)
+- [x] `p` steps back; `p` at the first draws nothing; `n` past the last: the whole range again ('All of the range')
+- [x] `c`: the list - 'all of them (31 commits)' first, then newest first, the one drawn selected; typing filters ('pipe'); Enter draws it, Esc closes
+- [x] Backspace after a few steps walks back through them (instant - the files are there)
+- [ ] `.run featurediff` with no revision (the branch point) on a feature branch: `c` / `n` still find the commits since it
+      (testrunner sits on dev itself: there the branch point is HEAD, the graph says 0 types and `c` says 'No commits since 021ac33' - right)
+- [ ] the minimap fix (12-30, `rendering_bug_1.png`): quit with a graph in front, start again, resize the window, open a text file -
+      the minimap at the editor's right edge, its usual width; the text and the tree drawn as always
 - [ ] live (`l`) on the whole range, then `n`: the commit drawn alone doesn't flash against the whole one (another drawing); back to the whole range: live still on
 - [ ] on the raytracer replay (after `./raytracer-replay.sh`): `.run featurediff base`, `c` lists the 38 commits, `n` walks the build-up of the tracer
 

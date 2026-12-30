@@ -11,6 +11,8 @@
 #include "Core/UI/Views/HSplitView.h"
 #include "Core/UI/Views/VSplitView.h"
 #include "Core/UI/Views/TabbedView.h"
+#include "Core/UI/Views/HStackView.h"
+#include "Core/UI/Views/VStackView.h"
 #include "Core/UI/UIHost.h"
 #include "Core/MouseEvent.h"
 #include "Core/Keyboard.h"
@@ -1304,5 +1306,39 @@ extern "C" int test_layout_tabs_infoline(ITesting *t) {
     tabbed.SetActiveTab(0);
     tabbed.SetTabInfoLine(0, U"");
     TR_ASSERT(t, a.GetViewRect().TopLeft().y == content.TopLeft().y + 1);
+    return kTR_Pass;
+}
+
+// A fixed item of a stack keeps its own size through a window resize while it is hidden (2026-12-30: the minimap,
+// hidden while a graph was shown, lost its width on a resize - ViewBase::DoResize clears a size never set explicitly -
+// and came back as wide as the screen, drawn over the editor and the tree)
+extern "C" int test_layout_stack_fixed_hidden_resize(ITesting *t) {
+    RootView rootView;
+    VStackView vStack;
+    rootView.AddView(&vStack);
+    // Hidden from the start, as the minimap is when the session opens on a graph
+    ViewBase header;
+    header.SetHeight(2);
+    header.SetVisible(false);
+    HStackView hStack;
+    vStack.AddSubView(&header, kFixed);
+    vStack.AddSubView(&hStack, kFill);
+    ViewBase fill;
+    ViewBase fixed;
+    fixed.SetWidth(10);
+    fixed.SetVisible(false);
+    hStack.AddSubView(&fill, kFill);
+    hStack.AddSubView(&fixed, kFixed);
+
+    rootView.Initialize();
+    rootView.Resize();
+    rootView.Initialize();
+
+    fixed.SetVisible(true);
+    header.SetVisible(true);
+    rootView.Initialize();
+    TR_ASSERT(t, fixed.GetViewRect().Width() == 10);
+    TR_ASSERT(t, header.GetViewRect().Height() == 2);
+    TR_ASSERT(t, fill.GetViewRect().Width() == hStack.GetContentRect().Width() - 10);
     return kTR_Pass;
 }

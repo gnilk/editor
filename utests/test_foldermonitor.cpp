@@ -25,6 +25,7 @@ DLL_EXPORT int test_foldermonitor_stopinflight(ITesting *t);
 DLL_EXPORT int test_foldermonitor_repeat(ITesting *t);
 DLL_EXPORT int test_foldermonitor_watchignored(ITesting *t);
 DLL_EXPORT int test_foldermonitor_watchignored_move(ITesting *t);
+DLL_EXPORT int test_foldermonitor_ignoredcreated(ITesting *t);
 }
 
 DLL_EXPORT int test_foldermonitor(ITesting *t) {
@@ -301,6 +302,46 @@ DLL_EXPORT int test_foldermonitor_watchignored_move(ITesting *t) {
     TR_ASSERT(t, dirty.contains(root / "private"));
 
     TR_ASSERT(t, monitor->Stop());
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// A folder .gitignore covers, made while running ('bld/' by a cmake configure): the folder it is in lists it, so that
+// folder is dirty - the tree shows the new entry, dimmed. What is written inside it (the build) stays unheard.
+DLL_EXPORT int test_foldermonitor_ignoredcreated(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_fm_ignoredcreated");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "src");
+    fs::create_directories(root / ".git");      // a repository: its .gitignore counts
+    { std::ofstream(root / ".gitignore") << "bld/\n"; }
+
+    PostCollector collector;
+    std::set<fs::path> dirty;
+    auto monitor = CreatePlatformPoint(root);
+    monitor->SetExclusionRules(ExclusionRules::Create(root, {}, true));
+    monitor->SetPostToMain([&collector](std::function<void()> callback) { collector.Post(std::move(callback)); });
+    monitor->SetDirtyHandler([&dirty](const std::set<fs::path> &folders, bool) {
+        dirty.insert(folders.begin(), folders.end());
+    });
+    TR_ASSERT(t, monitor->Start());
+    // What the setup above wrote may still arrive - not the change looked at
+    collector.RunUntil([]() { return false; }, 800ms);
+    dirty.clear();
+
+    fs::create_directories(root / "bld");
+    TR_ASSERT(t, collector.RunUntil([&dirty, &root]() { return dirty.contains(root); }, 3000ms));
+
+    // The build writing in it: neither it nor the root is dirty again
+    dirty.clear();
+    fs::create_directories(root / "bld" / "CMakeFiles");
+    { std::ofstream(root / "bld" / "CMakeCache.txt") << "x\n"; }
+    collector.RunUntil([]() { return false; }, 800ms);
+    TR_ASSERT(t, !dirty.contains(root / "bld"));
+    TR_ASSERT(t, !dirty.contains(root));
+
+    monitor->Stop();
     fs::remove_all(root, ec);
     return kTR_Pass;
 }

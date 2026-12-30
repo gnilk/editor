@@ -49,6 +49,7 @@ DLL_EXPORT int test_workspace_ignoredmove_savedas(ITesting *t);
 DLL_EXPORT int test_workspace_saveas_fails(ITesting *t);
 DLL_EXPORT int test_workspace_movetwoflushes(ITesting *t);
 DLL_EXPORT int test_workspace_openstalefolder(ITesting *t);
+DLL_EXPORT int test_workspace_openignoredfolder(ITesting *t);
 DLL_EXPORT int test_workspace_scannode_keepsopen(ITesting *t);
 DLL_EXPORT int test_workspace_reconcile(ITesting *t);
 DLL_EXPORT int test_workspace_monitorflush(ITesting *t);
@@ -882,6 +883,37 @@ DLL_EXPORT int test_workspace_openstalefolder(ITesting *t) {
     auto node = workspace.NewDocumentWithFileRef(root / "docs" / "domain" / "qa.md");
     TR_ASSERT(t, node != nullptr);
     TR_ASSERT(t, projectRoot->GetRootNode()->FindNodeWithPath(root / "docs" / "domain" / "qa.md") == node);
+
+    fs::remove_all(root, ec);
+    return kTR_Pass;
+}
+
+// A folder .gitignore covers, made after the root was listed ('bld/' by cmake in the terminal): a file in it opens
+// under the project, in that folder shown dimmed - not under 'default' (the raytracer trial, 2026-12-30)
+DLL_EXPORT int test_workspace_openignoredfolder(ITesting *t) {
+    namespace fs = std::filesystem;
+    auto root = pathutil::CanonicalPath(fs::temp_directory_path() / "goat_ws_openignoredfolder");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "src");
+    fs::create_directories(root / ".git");
+    { std::ofstream(root / ".gitignore") << "bld/\n"; }
+
+    // Opened by the path as given - on macOS the temp folder is below the '/var' symlink, the shell reports
+    // '/private/var/...'
+    Workspace workspace;
+    TR_ASSERT(t, workspace.OpenFolder((fs::temp_directory_path() / "goat_ws_openignoredfolder").string()));
+    auto projectRoot = workspace.GetProjectRoots()[0];
+
+    // Made behind the tree's back
+    fs::create_directories(root / "bld");
+    { std::ofstream(root / "bld" / "out.txt") << "x\n"; }
+
+    auto node = workspace.NewDocumentWithFileRef(root / "bld" / "out.txt");
+    TR_ASSERT(t, node != nullptr);
+    TR_ASSERT(t, projectRoot->GetRootNode()->FindNodeWithPath(root / "bld" / "out.txt") == node);
+    auto bld = projectRoot->GetRootNode()->FindNodeWithPath(root / "bld");
+    TR_ASSERT(t, (bld != nullptr) && bld->IsIgnored());
 
     fs::remove_all(root, ec);
     return kTR_Pass;

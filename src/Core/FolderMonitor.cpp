@@ -55,6 +55,18 @@ bool FolderMonitor::MonitorPoint::IsPathExcluded(const std::filesystem::path &pa
     return !IsWatchedIgnored(normal) && !IsWatchedIgnored(normal.parent_path());
 }
 
+bool FolderMonitor::MonitorPoint::IsIgnoredEntryOfListedFolder(const std::filesystem::path &path) const {
+    if (exclusionRules == nullptr) {
+        return false;
+    }
+    auto parent = path.lexically_normal().parent_path();
+    if ((parent != pathToMonitor) && IsPathExcluded(parent)) {
+        return false;
+    }
+    std::error_code error;
+    return exclusionRules->Check(path, std::filesystem::is_directory(path, error)) == ExclusionRules::kVerdict::kIgnored;
+}
+
 void FolderMonitor::MonitorPoint::WatchIgnored(const std::filesystem::path &folder) {
     auto canonical = pathutil::CanonicalPath(folder).lexically_normal();
     {
@@ -93,6 +105,13 @@ void FolderMonitor::MonitorPoint::OnRawEvent(const std::filesystem::path &path) 
     // A removed entry can't be canonicalized, its folder usually can (CanonicalPath keeps the missing tail)
     auto canonical = pathutil::CanonicalPath(path);
     if (IsPathExcluded(canonical)) {
+        // An ignored entry of a folder the tree lists ('bld/' made by cmake, .gitignore naming it before it existed):
+        // that folder lists it, dimmed - the entry itself stays unheard until it is listed in turn
+        if (IsIgnoredEntryOfListedFolder(canonical)) {
+            std::lock_guard<std::mutex> guard(dataGuard);
+            dirtyFolders.insert(canonical.parent_path());
+            PostFlush();
+        }
         return;
     }
 

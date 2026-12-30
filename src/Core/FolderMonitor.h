@@ -95,6 +95,8 @@ namespace gedit {
             virtual void OnWatchIgnored(const std::filesystem::path &folder) {
             }
             bool IsWatchedIgnored(const std::filesystem::path &folder) const;
+            // Ignored, in a folder that isn't: the folder lists it (dimmed), so a new one makes that folder dirty
+            bool IsIgnoredEntryOfListedFolder(const std::filesystem::path &path) const;
             // 'folder' or something below it is watched though ignored - an OS-level exclusion of it would deafen that
             bool HasWatchedIgnoredAtOrBelow(const std::filesystem::path &folder) const;
         private:

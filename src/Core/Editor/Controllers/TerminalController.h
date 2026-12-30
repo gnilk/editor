@@ -212,6 +212,7 @@ namespace gedit {
         void CommitShellOwnedLine();
         bool CommitShellOwnedDotCommand();
         void RunDotCommand(const std::u32string &cmdLine);
+        void ExecuteDotCommand(const std::u32string &cmdLine);
         static std::string ConsoleText(const std::u32string &str);
         void RecordCommand(const std::u32string &cmdLine);
         void MarkCommandOutput();

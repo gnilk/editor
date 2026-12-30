@@ -302,6 +302,13 @@ namespace gedit {
         void SetEditorAgentInfoLine(const std::u32string &line);
         // The project's root: the folder given at launch (a project), else the working directory
         std::filesystem::path GetProjectRootPath();
+        // A relative file name a command was given ('.o out.txt'): from the folder the command was typed in - a
+        // terminal's shell folder while its dot command runs (SetCommandDirectory) - else as given (the working directory)
+        std::filesystem::path ResolveCommandPath(const std::filesystem::path &path) const;
+        // Set by a terminal around the dot command it runs, empty after
+        void SetCommandDirectory(const std::filesystem::path &directory) {
+            commandDirectory = directory;
+        }
 
         const Theme::Ref GetTheme() {
             return theme;
@@ -436,6 +443,7 @@ namespace gedit {
         AgentAsk agentAsk;
         ToolRun toolRun;
         std::filesystem::path argAssetDir;  // '--asset-dir', replaces the system asset lookup when set
+        std::filesystem::path commandDirectory;     // the shell folder of the terminal whose dot command runs, else empty
         std::vector<std::string> pendingFiles;
         std::string importThemeFile;
         std::string importThemeName;        // '--name', default: from the theme's own name

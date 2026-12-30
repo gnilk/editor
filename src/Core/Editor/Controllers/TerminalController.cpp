@@ -1129,7 +1129,7 @@ bool TerminalController::CommitShellOwnedDotCommand() {
     WriteToPty("\x05\x15\r");
     ExitShellOwned();
     RecordCommand(cmdLine);
-    PluginExecutor::ParseAndExecuteWithCmdPrefix(cmdLine);
+    ExecuteDotCommand(cmdLine);
     ScrollToBottom();
     Editor::Instance().TriggerUIRedraw();
     return true;
@@ -1186,7 +1186,7 @@ void TerminalController::RunDotCommand(const std::u32string &cmdLine) {
         screen.MarkOutputEnd();
         screen.Feed(ConsoleText(cmdLine) + "\r\n");
     }
-    PluginExecutor::ParseAndExecuteWithCmdPrefix(cmdLine);
+    ExecuteDotCommand(cmdLine);
     if (isShellEnded) {
         return;     // no prompt to bring back
     }
@@ -1196,6 +1196,13 @@ void TerminalController::RunDotCommand(const std::u32string &cmdLine) {
     }
     static auto newline = std::u32string(U"\n");
     shell->SendCmd(newline);
+}
+
+// A dot command typed here runs from the shell's folder: a relative name ('.o out.txt' in bld/) is a file there
+void TerminalController::ExecuteDotCommand(const std::u32string &cmdLine) {
+    Editor::Instance().SetCommandDirectory(shell != nullptr ? shell->GetWorkingDirectory() : std::string());
+    PluginExecutor::ParseAndExecuteWithCmdPrefix(cmdLine);
+    Editor::Instance().SetCommandDirectory({});
 }
 
 // A committed command line - typed locally (CommitLine) or finished in readline after Tab (ForwardActionToShell):

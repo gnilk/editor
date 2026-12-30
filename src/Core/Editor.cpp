@@ -769,6 +769,13 @@ void Editor::SetEditorAgentInfoLine(const std::u32string &line) {
     }
 }
 
+std::filesystem::path Editor::ResolveCommandPath(const std::filesystem::path &path) const {
+    if (path.empty() || path.is_absolute() || commandDirectory.empty()) {
+        return path;
+    }
+    return (commandDirectory / path).lexically_normal();
+}
+
 std::filesystem::path Editor::GetProjectRootPath() {
     if (workspace != nullptr) {
         for (auto &root : workspace->GetProjectRoots()) {

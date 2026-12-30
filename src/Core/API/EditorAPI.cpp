@@ -148,7 +148,8 @@ DocumentAPI::Ref EditorAPI::LoadDocument(const char *filename) {
     if (workspace == nullptr) {
         return nullptr;
     }
-    auto node = workspace->NewDocumentWithFileRef(filename);
+    // '.o out.txt' typed in a terminal: the shell's folder, not the editor's
+    auto node = workspace->NewDocumentWithFileRef(Editor::Instance().ResolveCommandPath(filename));
     if (node == nullptr) {
         return nullptr;
     }

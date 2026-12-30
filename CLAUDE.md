@@ -65,7 +65,7 @@ test/module, and the special token `-` means "everything else". This controls ex
 cases starting with `parse`. **Test-case names drop the `test_<module>_` prefix** — e.g. the function
 `test_terminalscreen_resize` is selected with `-m terminalscreen -t resize`.
 
-**Always run trun from the build directory (`cmake-build-debug/`)** — test fixtures (`testfiles/`, `sqlite3.c`) are resolved relative to the working directory. Assets are not: `test_main` locates `libutests` with `dladdr` and passes `--asset-dir <libdir>/resources`, so tests never pick up an installed copy.
+**Always run trun from the build directory (`cmake-build-debug/`)** — test fixtures (`testfiles/`) are resolved relative to the working directory. Assets are not: `test_main` locates `libutests` with `dladdr` and passes `--asset-dir <libdir>/resources`, so tests never pick up an installed copy.
 
 ```sh
 cd cmake-build-debug && trun ./libutests.so                         # all
@@ -101,7 +101,7 @@ the index export tools read (hitlist #74, `docs/index-export.md`); `--at` reads 
 `./gedit-bench --check <file-or-dir>` lists files whose braces don't balance at the end (usually a lexer
 misread); `./gedit-bench --braces <file>` prints the lexer's brace depth per line to find the line.
 
-The sqlite3-parse case is the slow one (13-15 s in a debug build) - in parallel it no longer holds the run up. `test_timer`/`test_timer_exit` are pre/post module hooks (intentionally empty). The logger (gnklog) is tested in its own repo - the editor has no logger tests.
+`test_timer`/`test_timer_exit` are pre/post module hooks (intentionally empty). The logger (gnklog) is tested in its own repo - the editor has no logger tests.
 
 ## Architecture
 

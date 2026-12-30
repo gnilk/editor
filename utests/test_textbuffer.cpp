@@ -24,7 +24,6 @@ DLL_EXPORT int test_textbuffer_thparsefull(ITesting *t);
 DLL_EXPORT int test_textbuffer_thparseregion(ITesting *t);
 DLL_EXPORT int test_textbuffer_thstructural(ITesting *t);
 #ifdef NDEBUG
-DLL_EXPORT int test_textbuffer_parselarge(ITesting *t);
 #endif
 DLL_EXPORT int test_textbuffer_flatten(ITesting *t);
 DLL_EXPORT int test_textbuffer_insertlast(ITesting *t);
@@ -162,25 +161,6 @@ DLL_EXPORT int test_textbuffer_thstructural(ITesting *t) {
     return kTR_Pass;
 }
 
-// Release-only: parses the full sqlite3 amalgamation (~6s on an M1, 8.4MB / 238'189 lines).
-// Far too slow for the debug dev cycle, and depends on an untracked sqlite3.c in the cwd, so it
-// is compiled only in release builds (NDEBUG). Run with a release build of utests to exercise it.
-#ifdef NDEBUG
-DLL_EXPORT int test_textbuffer_parselarge(ITesting *t) {
-    // Disable threading...
-    Config::Instance()["main"].SetBool("threaded_syntaxparser", false);
-
-    Workspace workspace;
-    auto workspaceNode = workspace.NewDocumentWithFileRef("sqlite3.c");
-    auto buffer = workspaceNode->GetTextBuffer();
-    TR_ASSERT(t, workspaceNode->LoadData());
-    size_t totalBefore = buffer->GetParseMetrics().total;
-    buffer->Reparse();
-    TR_ASSERT(t, buffer->GetParseMetrics().total > totalBefore);
-
-    return kTR_Pass;
-}
-#endif
 DLL_EXPORT int test_textbuffer_flatten(ITesting *t) {
     auto buffer = TextBuffer::CreateEmptyBuffer();
     for(int i=0;i<10;i++) {

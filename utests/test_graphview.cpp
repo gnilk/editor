@@ -48,6 +48,8 @@ extern "C" {
     DLL_EXPORT int test_graphview_focuskeys(ITesting *t);
     DLL_EXPORT int test_graphview_livetrigger(ITesting *t);
     DLL_EXPORT int test_graphview_liveonlyours(ITesting *t);
+    DLL_EXPORT int test_graphview_fresh(ITesting *t);
+    DLL_EXPORT int test_graphview_flash(ITesting *t);
 }
 
 namespace {
@@ -488,5 +490,75 @@ DLL_EXPORT int test_graphview_liveonlyours(ITesting *t) {
     TR_ASSERT(t, toolRun.SetLive(path, false));
     toolRun.OnFoldersChanged({fs::path("/work/project/src")}, "/work/project");
     TR_ASSERT(t, !toolRun.IsRunning());
+    return kTR_Pass;
+}
+
+namespace {
+    // A Graphviz-shaped drawing: boxes {name: rows}, edges 'a->b'
+    SvgDocument::Ref SmallGraph(const std::vector<std::pair<std::string, std::vector<std::string>>> &boxes,
+                                const std::vector<std::string> &edges) {
+        std::string text = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\"><g id=\"graph0\" class=\"graph\">";
+        float y = 10.0f;
+        for (auto &[name, rows] : boxes) {
+            text += "<g id=\"type:" + name + "\" class=\"node\"><title>" + name + "</title>";
+            text += "<polygon fill=\"#e0f0e0\" stroke=\"#000000\" points=\"10," + std::to_string(y) + " 200," + std::to_string(y) +
+                    " 200," + std::to_string(y + 60) + " 10," + std::to_string(y + 60) + "\"/>";
+            text += "<text x=\"20\" y=\"" + std::to_string(y + 14) + "\" font-size=\"10\" fill=\"#000000\">" + name + "</text>";
+            float rowY = y + 28;
+            for (auto &row : rows) {
+                text += "<text x=\"20\" y=\"" + std::to_string(rowY) + "\" font-size=\"9\" fill=\"#000000\">" + row + "</text>";
+                rowY += 11;
+            }
+            text += "</g>";
+            y += 80;
+        }
+        for (auto &edge : edges) {
+            text += "<g class=\"edge\"><title>" + edge + "</title><path fill=\"none\" stroke=\"#000000\" d=\"M5,5 L50,50\"/></g>";
+        }
+        text += "</g></svg>";
+        SvgDocument::Error error;
+        return SvgDocument::Parse(text, error);
+    }
+}
+
+// What an update added, by name: a new box, a new row in a box that was there, a new edge - and nothing for a drawing
+// that shares no box with the one before (another graph opened in the same view)
+DLL_EXPORT int test_graphview_fresh(ITesting *t) {
+    auto before = SmallGraph({{"Camera", {"+ RayAt()"}}, {"Scene", {"+ Add()"}}}, {"Scene->Camera"});
+    auto now = SmallGraph({{"Camera", {"+ RayAt()", "+ Focus()"}}, {"Scene", {"+ Add()"}}, {"Material", {"+ Scatter()"}}},
+                          {"Scene->Camera", "Scene->Material"});
+    TR_ASSERT(t, (before != nullptr) && (now != nullptr));
+
+    auto keysBefore = GraphView::KeysOf(*before);
+    TR_ASSERT(t, keysBefore.nodes.size() == 2);
+    TR_ASSERT(t, keysBefore.nodes["Camera"].contains(U"+ RayAt()"));
+    TR_ASSERT(t, keysBefore.edges.contains("Scene->Camera"));
+
+    auto fresh = GraphView::FreshIn(keysBefore, GraphView::KeysOf(*now));
+    TR_ASSERT(t, fresh.nodes == std::set<std::string>({"Material"}));
+    TR_ASSERT(t, fresh.rows.size() == 1);
+    TR_ASSERT(t, fresh.rows["Camera"] == std::set<std::u32string>({U"+ Focus()"}));
+    TR_ASSERT(t, fresh.edges == std::set<std::string>({"Scene->Material"}));
+
+    // The same drawing again adds nothing
+    TR_ASSERT(t, GraphView::FreshIn(GraphView::KeysOf(*now), GraphView::KeysOf(*now)).IsEmpty());
+    // Another graph: nothing in common, nothing flashes
+    auto other = SmallGraph({{"Foo", {}}, {"Bar", {}}}, {"Foo->Bar"});
+    TR_ASSERT(t, GraphView::FreshIn(keysBefore, GraphView::KeysOf(*other)).IsEmpty());
+    return kTR_Pass;
+}
+
+// Full at first, held a moment, then down to nothing at kFreshFlashMs - never above 1 or below 0
+DLL_EXPORT int test_graphview_flash(ITesting *t) {
+    TR_ASSERT(t, GraphView::FlashAt(0) == 1.0f);
+    TR_ASSERT(t, GraphView::FlashAt(GraphView::kFreshFlashMs / 10) == 1.0f);
+    float last = 1.0f;
+    for (int ms = 0; ms <= GraphView::kFreshFlashMs; ms += 50) {
+        auto flash = GraphView::FlashAt(ms);
+        TR_ASSERT(t, (flash >= 0.0f) && (flash <= 1.0f) && (flash <= last));
+        last = flash;
+    }
+    TR_ASSERT(t, GraphView::FlashAt(GraphView::kFreshFlashMs) == 0.0f);
+    TR_ASSERT(t, GraphView::FlashAt(-5) == 0.0f);
     return kTR_Pass;
 }

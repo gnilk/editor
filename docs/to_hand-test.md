@@ -2,6 +2,17 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-30 - #120: what an update added flashes, then keeps a dot (on dev)
+
+- [ ] `.run featurediff <base>` + `l` on the raytracer: a type the agent adds flashes amber, fades to green in ~2 s
+- [ ] a method added to a type already drawn: an amber strip across its row, fading into the box's colour
+- [ ] a new call between drawn types: the edge flashes amber and thick, then normal
+- [ ] after the fade: an amber dot at the new box's top right, one just left of a new row - until an update adds more
+- [ ] an update that adds nothing (an edit inside a body): the dots stay, nothing flashes
+- [ ] zoomed out to names only: a new box still flashes; the row dots are gone while rows aren't drawn
+- [ ] another graph opened (`.run types ...`, Backspace / focus): nothing flashes
+- [ ] the CPU goes quiet after the flash (no redraws while nothing animates)
+
 ## 2026-12-28 - #85 way C: a file changed on disk is merged (on `feature/disk-merge`)
 
 - [ ] SDL window, an agent beside you: edit a file, let the agent change other lines - their lines come in, yours stay,

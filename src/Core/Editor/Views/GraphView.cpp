@@ -10,6 +10,7 @@
 #include "Core/Config/Config.h"
 #include "Core/Editor.h"
 #include "Core/RuntimeConfig.h"
+#include "Core/Runloop.h"
 #include "Core/UI/Graphics/DrawContext.h"
 #include "Core/UnicodeHelper.h"
 
@@ -19,6 +20,28 @@ using namespace gedit;
 static const std::string cfgSectionName = "graphview";
 
 namespace {
+    // What an update added: the flash, its outline, the dot left after it
+    const ColorRGBA kFreshFill = ColorRGBA::FromRGBA(1.0f, 0.80f, 0.20f, 1.0f);
+    const ColorRGBA kFreshStroke = ColorRGBA::FromRGBA(0.95f, 0.55f, 0.0f, 1.0f);
+    const ColorRGBA kFreshMarker = ColorRGBA::FromRGBA(0.95f, 0.55f, 0.0f, 1.0f);
+
+    // 'from' at weight 1, 'to' at 0
+    ColorRGBA Mixed(const ColorRGBA &from, const ColorRGBA &to, float weight) {
+        return ColorRGBA::FromRGBA(from.R() * weight + to.R() * (1.0f - weight), from.G() * weight + to.G() * (1.0f - weight),
+                                   from.B() * weight + to.B() * (1.0f - weight), to.A());
+    }
+
+    // A filled dot of 'radius' screen pixels
+    void FillDot(const DrawContext &dc, const PixelPoint &centre, float radius, const ColorRGBA &colour) {
+        static constexpr int kCorners = 12;
+        std::vector<PixelPoint> corners;
+        for (int i = 0; i < kCorners; i++) {
+            auto angle = (float)i * 6.2831853f / (float)kCorners;
+            corners.push_back({centre.x + radius * std::cos(angle), centre.y + radius * std::sin(angle)});
+        }
+        dc.FillConvexPolygonPixels(corners, colour);
+    }
+
     // Dimmed: towards white, the drawing's own background - no blending needed
     ColorRGBA Faded(const ColorRGBA &colour, float alpha) {
         if (alpha >= 1.0f) {
@@ -419,6 +442,9 @@ void GraphView::DrawViewContents() {
     }
     Prepare(*current);
     DrawShapes(dc, *current, mapping);
+    if (CurrentFlash() > 0.0f) {
+        ScheduleFreshFrame();
+    }
     if (isHovering && (hoveredLink >= 0) && (hoveredLink < (int)current->Links().size())) {
         DrawTooltip(dc, current->Links()[hoveredLink].title);
     }
@@ -454,6 +480,84 @@ void GraphView::Prepare(const SvgDocument &current) {
         highlight = {};
         hoveredLink = -1;
     }
+    NoteUpdate(current);
+    MarkFresh(current);
+}
+
+// A drawing of the same file again: what it added starts to flash - an update that adds nothing keeps the last marks
+void GraphView::NoteUpdate(const SvgDocument &current) {
+    auto keys = KeysOf(current);
+    if ((keysDocument == document.get()) && !previousKeys.nodes.empty()) {
+        auto added = FreshIn(previousKeys, keys);
+        if (!added.IsEmpty()) {
+            fresh = std::move(added);
+            freshSince = std::chrono::steady_clock::now();
+        }
+    } else {
+        fresh = {};
+    }
+    keysDocument = document.get();
+    previousKeys = std::move(keys);
+}
+
+// The new things by name -> by index in this drawing
+void GraphView::MarkFresh(const SvgDocument &current) {
+    auto &groups = current.Groups();
+    freshGroups.assign(groups.size(), false);
+    freshTexts.assign(current.Shapes().size(), false);
+    if (fresh.IsEmpty()) {
+        return;
+    }
+    for (size_t i = 0; i < groups.size(); i++) {
+        if (groups[i].HasClass("node")) {
+            freshGroups[i] = fresh.nodes.contains(groups[i].title);
+        } else if (groups[i].HasClass("edge")) {
+            freshGroups[i] = fresh.edges.contains(groups[i].title);
+        }
+    }
+    auto &shapes = current.Shapes();
+    for (size_t i = 0; i < shapes.size(); i++) {
+        auto owner = (i < shapeOwners.size()) ? shapeOwners[i] : -1;
+        if ((shapes[i].kind != SvgDocument::kShape::kText) || (owner < 0) || !groups[owner].HasClass("node")) {
+            continue;
+        }
+        auto itRows = fresh.rows.find(groups[owner].title);
+        freshTexts[i] = (itRows != fresh.rows.end()) && itRows->second.contains(shapes[i].text);
+    }
+}
+
+float GraphView::CurrentFlash() const {
+    if (fresh.IsEmpty()) {
+        return 0.0f;
+    }
+    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - freshSince);
+    return FlashAt(elapsed.count());
+}
+
+float GraphView::FlashAt(int64_t elapsedMs) {
+    static constexpr float kHold = 0.15f;      // of kFreshFlashMs at full strength, then the fade
+    auto t = (float)elapsedMs / (float)kFreshFlashMs;
+    if ((t < 0.0f) || (t >= 1.0f)) {
+        return 0.0f;
+    }
+    if (t < kHold) {
+        return 1.0f;
+    }
+    auto left = 1.0f - (t - kHold) / (1.0f - kHold);
+    return left * left;
+}
+
+// One more frame of the flash: the timer waits after it fires until it is restarted, so it stops with the flash
+void GraphView::ScheduleFreshFrame() {
+    if (freshTimer == nullptr) {
+        freshTimer = Timer::Create(Timer::DurationMS(kFreshFrameMs), []() {
+            Runloop::PostMessage(0x00, [](uint32_t) {
+                Editor::Instance().TriggerUIRedraw();
+            });
+        });
+        return;
+    }
+    freshTimer->Restart();
 }
 
 // In paint order; a shape wholly outside the view is skipped
@@ -464,6 +568,7 @@ void GraphView::DrawShapes(const DrawContext &dc, const SvgDocument &current, co
     auto &shapes = current.Shapes();
     // A box zoomed out to its name alone: drawn after everything, so its rows' cells don't cover it
     std::vector<std::pair<size_t, int>> names;
+    auto flash = CurrentFlash();
     for (size_t i = 0; i < shapes.size(); i++) {
         auto &shape = shapes[i];
         auto bounds = mapping.ToScreen(shape.bounds);
@@ -478,12 +583,23 @@ void GraphView::DrawShapes(const DrawContext &dc, const SvgDocument &current, co
                          current.Groups()[owner].HasClass("edge");
         auto alpha = isDimmed ? kDimAlpha : 1.0f;
         auto widthFactor = isLitEdge ? 2.0f : 1.0f;
+        // New with the last update: its colours from the flash's towards its own, an edge thicker meanwhile
+        bool isFlashing = (flash > 0.0f) && (owner >= 0) && (owner < (int)freshGroups.size()) && freshGroups[owner] &&
+                          (shape.kind != SvgDocument::kShape::kText);
+        SvgDocument::Shape flashed;
+        if (isFlashing) {
+            flashed = shape;
+            flashed.fill.colour = Mixed(kFreshFill, shape.fill.colour, flash);
+            flashed.stroke.colour = Mixed(kFreshStroke, shape.stroke.colour, flash);
+            widthFactor *= 1.0f + 1.5f * flash;
+        }
+        auto &drawn = isFlashing ? flashed : shape;
         switch (shape.kind) {
             case SvgDocument::kShape::kArea:
-                DrawArea(dc, shape, mapping, alpha, widthFactor);
+                DrawArea(dc, drawn, mapping, alpha, widthFactor);
                 break;
             case SvgDocument::kShape::kLines:
-                DrawRuns(dc, shape, mapping, false, alpha, widthFactor);
+                DrawRuns(dc, drawn, mapping, false, alpha, widthFactor);
                 break;
             case SvgDocument::kShape::kText: {
                 // Zoomed out past reading a box's title: the box shows its name alone, as large as reads
@@ -494,6 +610,9 @@ void GraphView::DrawShapes(const DrawContext &dc, const SvgDocument &current, co
                     }
                     break;
                 }
+                if ((flash > 0.0f) && isNode && (i < freshTexts.size()) && freshTexts[i]) {
+                    DrawFreshRow(dc, current, shape, owner, mapping, flash);
+                }
                 DrawTextShape(dc, shape, mapping, alpha);
                 break;
             }
@@ -502,6 +621,61 @@ void GraphView::DrawShapes(const DrawContext &dc, const SvgDocument &current, co
     for (auto &[index, owner] : names) {
         bool isDimmed = highlight.IsActive() && !highlight.isLit[owner];
         DrawNodeName(dc, current, shapes[index], owner, mapping, isDimmed ? kDimAlpha : 1.0f);
+    }
+    DrawFreshMarkers(dc, current, mapping);
+}
+
+// A new row in a box that was there: a strip across the box behind its text
+void GraphView::DrawFreshRow(const DrawContext &dc, const SvgDocument &current, const SvgDocument::Shape &text, int node,
+                             const Mapping &mapping, float flash) {
+    auto &group = current.Groups()[node];
+    if (!group.hasOutline) {
+        return;
+    }
+    PixelRect strip = {group.outline.x + 1.0f, text.bounds.y - 1.0f, group.outline.width - 2.0f, text.bounds.height + 2.0f};
+    auto rect = mapping.ToScreen(strip);
+    std::vector<PixelPoint> corners = {{rect.x, rect.y}, {rect.x + rect.width, rect.y},
+                                       {rect.x + rect.width, rect.y + rect.height}, {rect.x, rect.y + rect.height}};
+    // Towards the box's own fill (its first filled area), so the strip is gone when the flash is
+    auto base = ColorRGBA::FromRGBA(1.0f, 1.0f, 1.0f, 1.0f);
+    auto &shapes = current.Shapes();
+    for (size_t i = 0; (i < shapes.size()) && (i < shapeOwners.size()); i++) {
+        if ((shapeOwners[i] == node) && (shapes[i].kind == SvgDocument::kShape::kArea) && shapes[i].fill.isSet) {
+            base = shapes[i].fill.colour;
+            break;
+        }
+    }
+    dc.FillConvexPolygonPixels(corners, Mixed(kFreshFill, base, flash));
+}
+
+// What the last update added keeps a dot until an update adds something else: a box at its top right corner, a row
+// just outside its box's left edge (not over the text) - a row only where the rows are drawn
+void GraphView::DrawFreshMarkers(const DrawContext &dc, const SvgDocument &current, const Mapping &mapping) {
+    if (fresh.IsEmpty()) {
+        return;
+    }
+    auto radius = std::max(2.5f, 3.0f * mapping.density);
+    auto &groups = current.Groups();
+    for (size_t i = 0; (i < groups.size()) && (i < freshGroups.size()); i++) {
+        if (!freshGroups[i] || !groups[i].HasClass("node") || !groups[i].hasOutline) {
+            continue;
+        }
+        auto box = mapping.ToScreen(groups[i].outline);
+        FillDot(dc, {box.x + box.width - radius * 2.2f, box.y + radius * 2.2f}, radius, kFreshMarker);
+    }
+    auto readable = kReadableTextPixels * mapping.density;
+    auto &shapes = current.Shapes();
+    for (size_t i = 0; (i < shapes.size()) && (i < freshTexts.size()); i++) {
+        auto owner = (i < shapeOwners.size()) ? shapeOwners[i] : -1;
+        if (!freshTexts[i] || (owner < 0) || !groups[owner].hasOutline) {
+            continue;
+        }
+        if ((nodeTitles[owner] >= 0) && (mapping.ToScreenLength(shapes[nodeTitles[owner]].fontSize) < readable)) {
+            continue;
+        }
+        auto box = mapping.ToScreen(groups[owner].outline);
+        auto row = mapping.ToScreen(shapes[i].bounds);
+        FillDot(dc, {box.x - radius * 1.8f, row.y + row.height / 2.0f}, radius, kFreshMarker);
     }
 }
 
@@ -845,6 +1019,59 @@ int GraphView::OwnerOf(const SvgDocument &current, const SvgDocument::Shape &sha
         }
     }
     return -1;
+}
+
+// A box by its Graphviz node name (the <title> Graphviz writes) with every text drawn in it; an edge by its title
+GraphView::GraphKeys GraphView::KeysOf(const SvgDocument &drawing) {
+    GraphKeys keys;
+    auto &groups = drawing.Groups();
+    for (auto &group : groups) {
+        if (group.title.empty()) {
+            continue;
+        }
+        if (group.HasClass("node")) {
+            keys.nodes[group.title];
+        } else if (group.HasClass("edge")) {
+            keys.edges.insert(group.title);
+        }
+    }
+    for (auto &shape : drawing.Shapes()) {
+        if ((shape.kind != SvgDocument::kShape::kText) || shape.text.empty()) {
+            continue;
+        }
+        auto owner = OwnerOf(drawing, shape);
+        if ((owner >= 0) && groups[owner].HasClass("node") && !groups[owner].title.empty()) {
+            keys.nodes[groups[owner].title].insert(shape.text);
+        }
+    }
+    return keys;
+}
+
+GraphView::Fresh GraphView::FreshIn(const GraphKeys &before, const GraphKeys &now) {
+    Fresh added;
+    bool isShared = false;
+    for (auto &[name, texts] : now.nodes) {
+        auto itBefore = before.nodes.find(name);
+        if (itBefore == before.nodes.end()) {
+            added.nodes.insert(name);
+            continue;
+        }
+        isShared = true;
+        for (auto &text : texts) {
+            if (!itBefore->second.contains(text)) {
+                added.rows[name].insert(text);
+            }
+        }
+    }
+    if (!isShared) {
+        return {};
+    }
+    for (auto &edge : now.edges) {
+        if (!before.edges.contains(edge)) {
+            added.edges.insert(edge);
+        }
+    }
+    return added;
 }
 
 int GraphView::TitleOf(const SvgDocument &current, int node) {

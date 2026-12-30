@@ -178,6 +178,9 @@ bool ToolRun::Launch(const RunRecipe::Ref &recipe, const RunRecipe::Values &valu
     // A failed start calls the exit callback here - posted, so 'running' is cleared after this returns
     newRunning->process->Start();
     auto description = recipe->Describe(values);
+    if (auto head = values.find("head"); (head != values.end()) && recipe->CanDrawCommit()) {
+        description = (recipe->Title().empty() ? recipe->Name() : recipe->Title()) + ", commit " + head->second.substr(0, 7);
+    }
     if (auto node = values.find("node"); (node != values.end()) && recipe->CanFocus()) {
         description += " around " + node->second;
     }
@@ -237,6 +240,60 @@ bool ToolRun::Focus(const fs::path &output, const std::string &node, int steps, 
     return Launch(recipe, values, arguments, outMessage);
 }
 
+bool ToolRun::CanDrawCommit(const fs::path &output) const {
+    auto it = runs.find(RunKey(output));
+    return (it != runs.end()) && it->second.recipe->CanDrawCommit();
+}
+
+std::optional<ToolRun::CommitPlace> ToolRun::CommitOf(const fs::path &output) const {
+    auto it = runs.find(RunKey(output));
+    if ((it == runs.end()) || (it->second.range == nullptr)) {
+        return std::nullopt;
+    }
+    return CommitPlace{it->second.range->commits, it->second.commitIndex, it->second.range->whole};
+}
+
+bool ToolRun::DrawCommit(const fs::path &output, const std::vector<GitRevision::Commit> &commits, int index, std::string &outMessage) {
+    auto it = runs.find(RunKey(output));
+    if (it == runs.end()) {
+        outMessage = "Can't draw a commit - this editor didn't run what wrote " + output.filename().string() + " (.run it again)";
+        return false;
+    }
+    auto &ran = it->second;
+    if (!ran.recipe->CanDrawCommit()) {
+        outMessage = "Can't draw a commit - the recipe '" + ran.recipe->Name() + "' has no 'commit'";
+        return false;
+    }
+    auto range = ran.range;
+    if (range == nullptr) {
+        auto wholeValues = ran.values;
+        // The whole range as it was asked for - a commit is never drawn around a node
+        wholeValues.erase("node");
+        wholeValues.erase("steps");
+        range = std::make_shared<const CommitRange>(CommitRange{commits, wholeValues, output});
+    }
+    if ((index < 0) || ((size_t)index >= range->commits.size())) {
+        outMessage = "No such commit in the range";
+        return false;
+    }
+    auto &commit = range->commits[(size_t)index];
+    auto values = range->values;
+    values[RunRecipe::COMMIT_BASE_ARG] = commit.sha + "^";
+    values["head"] = commit.sha;
+    auto origin = fs::path(range->values.at("output"));
+    values["output"] = (origin.parent_path() / RunRecipe::CommitOutputName(origin.filename().string(), commit.sha)).string();
+    auto arguments = ran.recipe->ToolArguments(values);
+    auto commitArguments = ran.recipe->CommitArguments(values);
+    arguments.insert(arguments.end(), commitArguments.begin(), commitArguments.end());
+    auto recipe = ran.recipe;
+    if (!Launch(recipe, values, arguments, outMessage)) {
+        return false;
+    }
+    running->range = range;
+    running->commitIndex = index;
+    return true;
+}
+
 std::string ToolRun::Stop() {
     if (running == nullptr) {
         return "Nothing runs";
@@ -276,7 +333,7 @@ void ToolRun::OnExit(const Running::Ref &done, const Process::Result &result) {
                ".run " + name + " ran, but wrote no " + done->outputFile.string());
         return;
     }
-    runs[RunKey(done->outputFile)] = {done->recipe, done->values, done->arguments};
+    runs[RunKey(done->outputFile)] = {done->recipe, done->values, done->arguments, done->range, done->commitIndex};
     if (done->isLive) {
         // Reloaded where it is; the file the user is in stays the active one
         if (auto workspace = Editor::Instance().GetWorkspace(); workspace != nullptr) {
@@ -370,7 +427,10 @@ void ToolRun::RunLive() {
     }
     auto &ran = runs.at(key);
     std::string message;
-    Launch(ran.recipe, ran.values, ran.arguments, message, true);
+    if (Launch(ran.recipe, ran.values, ran.arguments, message, true)) {
+        running->range = ran.range;
+        running->commitIndex = ran.commitIndex;
+    }
 }
 
 bool ToolRun::IsOpen(const fs::path &output) {

@@ -22,6 +22,12 @@
 // Live (step 5): L has the run that wrote the graph run again whenever the code changes (ToolRun's live outputs - the
 // folder monitor, debounced); the graph reloads where it is, and the status line says 'live'.
 //
+// Commits (#117): a graph whose recipe has 'commit:' (featurediff, graphdiff) names the commits it compares in its root
+// group ('base-<sha>', 'head-<sha>'). C lists the commits between them (git, newest first, the first row the whole
+// range) and Enter draws one alone (ToolRun::DrawCommit); N / P the commit after / before the one drawn - from the
+// whole range N starts at the first, P at the last; N past the last is the whole range again. The status line says
+// 'commit 3/12'. Each goes on the back stack, so Backspace walks back.
+//
 // What an update added (the raytracer trial, 2026-12-30): when the same file is drawn again, the boxes, rows and edges
 // that weren't in the drawing before flash amber and fade to their own colours (kFreshFlashMs), then keep a dot until
 // an update adds something else - in a picture of thirty types, the two the agent just made. Compared by name: a box by
@@ -33,12 +39,14 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "Core/Document.h"
+#include "Core/Git/GitRevision.h"
 #include "Core/ImageViewport.h"
 #include "Core/Timer.h"
 #include "Core/UI/Graphics/Svg/SvgDocument.h"
@@ -182,6 +190,9 @@ namespace gedit {
         static int OwnerOf(const SvgDocument &drawing, const SvgDocument::Shape &shape);
         // A node's title: its first text - Graphviz writes a box's title cell first; -1 when it has none
         static int TitleOf(const SvgDocument &drawing, int node);
+        // The commits a tool's graph compares: its root group's 'base-<sha>' and 'head-<sha>' (full shas only; head
+        // empty for the work tree). False when it names no base
+        static bool CommitsOf(const SvgDocument &drawing, std::string &outBase, std::string &outHead);
         // Where a link leads: the path from the project root if the file is there, else from 'base' (the SVG's folder);
         // empty when neither has it
         static std::string ResolveLink(const std::string &path, const std::filesystem::path &root, const std::filesystem::path &base);
@@ -207,6 +218,13 @@ namespace gedit {
         void RunFocus(const std::string &node, int steps);
         void GoBack();
         void ToggleLive();
+        using RangeDelegate = std::function<void(const std::vector<GitRevision::Commit> &commits, int current,
+                                                 const std::filesystem::path &whole)>;
+        void WithCommits(RangeDelegate then);
+        void ShowCommits();
+        void StepCommit(int delta);
+        void DrawCommitAt(const std::vector<GitRevision::Commit> &commits, int index);
+        void OpenWhole(const std::filesystem::path &whole);
         bool OnZoomAction(kAction action);
         bool OnPanAction(const EditorAction &kpAction);
         void OnWheel(const MouseEvent &mouseEvent);

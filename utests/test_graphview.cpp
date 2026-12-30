@@ -13,6 +13,7 @@
 
 #include "Core/Config/ConfigNode.h"
 #include "Core/Editor.h"
+#include "Core/Editor/Modals/CommitListModal.h"
 #include "Core/Editor/Views/GraphView.h"
 #include "Core/FileKinds.h"
 #include "Core/Graphics/SDL3/SDLFontManager.h"
@@ -26,6 +27,8 @@ namespace fs = std::filesystem;
 extern "C" {
     DLL_EXPORT int test_graphview(ITesting *t);
     DLL_EXPORT int test_graphview_kind(ITesting *t);
+    DLL_EXPORT int test_graphview_commits(ITesting *t);
+    DLL_EXPORT int test_graphview_commitlist(ITesting *t);
     DLL_EXPORT int test_graphview_kindtext(ITesting *t);
     DLL_EXPORT int test_graphview_open(ITesting *t);
     DLL_EXPORT int test_graphview_drawing(ITesting *t);
@@ -560,5 +563,68 @@ DLL_EXPORT int test_graphview_flash(ITesting *t) {
     }
     TR_ASSERT(t, GraphView::FlashAt(GraphView::kFreshFlashMs) == 0.0f);
     TR_ASSERT(t, GraphView::FlashAt(-5) == 0.0f);
+    return kTR_Pass;
+}
+
+// #117: the commits a graph compares, from its root group's classes as Graphviz writes them ('-' as '&#45;'); only full
+// shas count, and only on the goatedit graph's own group
+DLL_EXPORT int test_graphview_commits(ITesting *t) {
+    auto base = std::string(40, 'a');
+    auto head = std::string("1c0ba20c04dd734f487d2203b596c5c6740a3c36");
+    auto svg = [](const std::string &classes) {
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g id=\"graphdiff\" class=\"" + classes +
+               "\"><g class=\"base&#45;" + std::string(40, 'b') + "\"><rect width=\"1\" height=\"1\"/></g></g></svg>";
+    };
+    SvgDocument::Error error;
+    std::string gotBase, gotHead;
+    auto both = SvgDocument::Parse(svg("graph goatedit&#45;graph format&#45;1 base&#45;" + base + " head&#45;" + head), error);
+    TR_ASSERT(t, both != nullptr);
+    TR_ASSERT(t, GraphView::CommitsOf(*both, gotBase, gotHead));
+    TR_ASSERT(t, (gotBase == base) && (gotHead == head));
+    // The work tree: no head
+    auto workTree = SvgDocument::Parse(svg("graph goatedit&#45;graph base&#45;" + base), error);
+    TR_ASSERT(t, GraphView::CommitsOf(*workTree, gotBase, gotHead) && (gotBase == base) && gotHead.empty());
+    // Not a sha; not the goatedit graph (the inner group's class doesn't count)
+    auto shortSha = SvgDocument::Parse(svg("graph goatedit&#45;graph base&#45;1c0ba20"), error);
+    TR_ASSERT(t, !GraphView::CommitsOf(*shortSha, gotBase, gotHead));
+    auto other = SvgDocument::Parse(svg("graph"), error);
+    TR_ASSERT(t, !GraphView::CommitsOf(*other, gotBase, gotHead));
+    return kTR_Pass;
+}
+
+// The graph's commit list: the whole range first whatever is typed, the commit drawn now selected
+namespace {
+    class CommitListProbe : public CommitListModal {
+    public:
+        using CommitListModal::CommitListModal;
+        std::vector<std::u32string> Rows(const std::u32string &query) {
+            return OnQuery(query);
+        }
+        int Initial(const std::u32string &query) {
+            return OnInitialRow(query);
+        }
+        std::u32string Detail(int idxRow) {
+            return OnRowDetail(idxRow);
+        }
+    };
+}
+
+DLL_EXPORT int test_graphview_commitlist(ITesting *t) {
+    std::vector<GitRevision::Commit> commits = {{std::string(40, 'c'), "ccccccc", "2026-12-30", "third: loops"},
+                                                {std::string(40, 'b'), "bbbbbbb", "2026-12-29", "second: pipes"},
+                                                {std::string(40, 'a'), "aaaaaaa", "2026-12-28", "first: filter"}};
+    CommitListProbe list("Commits", U"all of them", commits, 1, [](int) {});
+    auto rows = list.Rows(U"");
+    TR_ASSERT(t, rows.size() == 4);
+    TR_ASSERT(t, rows[0] == U"all of them");
+    TR_ASSERT(t, rows[2] == U"bbbbbbb  second: pipes");
+    TR_ASSERT(t, list.Initial(U"") == 2);
+    TR_ASSERT(t, list.Detail(2) == U"2/3  2026-12-29");
+    TR_ASSERT(t, list.Detail(0).empty());
+    auto filtered = list.Rows(U"pipes");
+    TR_ASSERT(t, (filtered.size() == 2) && (filtered[0] == U"all of them"));
+    CommitListProbe whole("Commits", U"all of them", commits, -1, [](int) {});
+    whole.Rows(U"");
+    TR_ASSERT(t, whole.Initial(U"") == 0);
     return kTR_Pass;
 }

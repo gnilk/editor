@@ -76,12 +76,18 @@ namespace gedit {
 
         // The last 'count' commits that changed 'file' (renames followed), newest first
         static void Log(const std::filesystem::path &file, size_t count, LogDelegate onDone);
+        // The commits after 'base' up to 'head' ('git log base..head' under 'root', first parents only), newest first, at
+        // most 'count' - the commits a branch made since it left its trunk (#117)
+        static void Range(const std::filesystem::path &root, const std::string &base, const std::string &head, size_t count,
+                          LogDelegate onDone);
 
         // The same, waiting - for a caller already off the main thread, and tests
         static FileText ShowAndWait(const std::filesystem::path &file, const std::string &revision);
         static FileText ShowPathAndWait(const std::filesystem::path &topLevel, const std::string &path, const std::string &revision);
         static ChangedFiles ChangedAndWait(const std::filesystem::path &root, const std::string &from, const std::string &to);
         static std::vector<Commit> LogAndWait(const std::filesystem::path &file, size_t count, std::string *outError = nullptr);
+        static std::vector<Commit> RangeAndWait(const std::filesystem::path &root, const std::string &base, const std::string &head,
+                                                size_t count, std::string *outError = nullptr);
         static std::string DefaultBranchAndWait(const std::filesystem::path &root, const std::string &preferred);
         static std::string MergeBaseAndWait(const std::filesystem::path &root, const std::string &a, const std::string &b,
                                             std::string *outError = nullptr);

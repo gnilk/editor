@@ -114,4 +114,25 @@ SVG wherever `dot` is installed.
    view there says what the drawing is (`graph · N types`), Alt+R shows the XML, and `.run structure` is the diff as
    text. When it comes: a text tree close to typediff's report.
 
+7. **Commits** (#117, built 2026-12-30): a feature run over many commits (the testrunner audit, a commit per finding;
+   an agent's session replayed) drawn a commit at a time, without typing a hash.
+   - **Keys:** `c` lists the commits since the graph's base - a condensed log, one line a commit (short sha, subject;
+     `3/12` and the date dimmed), filtered as you type, newest first, the first row the whole range, the one drawn now
+     selected (`CommitListModal`, as `.diff list`); Enter draws it. `n` / `p` the commit after / before the one drawn;
+     from the whole range `n` starts at the first commit, `p` at the last; `n` past the last is the whole range again.
+     Each goes on the back stack, so Backspace walks back. The status line says `commit 3/12 <sha> <subject>`.
+   - **The range:** graphdiff writes the commits it compares into the root group's classes (`base-<sha>`, and
+     `head-<sha>` with `--head`; none for the work tree), so a graph whose base was the branch point (no revision
+     given) still knows it. The editor asks git for `base..head` (`GitRevision::Range`, first parents, at most 500;
+     `HEAD` when the graph is of the work tree). Only full shas are read from the file, and only to ask git - what runs
+     is the recipe's.
+   - **A commit alone:** a recipe with `commit:` (`featurediff.yml`, `graphdiff.yml`: `--head {head}`) runs again with
+     its arg `revision` set to `<sha>^` and those words added; the output is `<recipe>.commit-<sha10>.svg`
+     (`RunRecipe::CommitOutputName`), so stepping back is instant. A commit run keeps its range and place
+     (`ToolRun::CommitOf`), so `n` / `p` from it need no git call. A commit is never drawn around a focus.
+   - Checks: `checks.py graph_commits` (a fake tool, three commits: n / p, past either end, c, Backspace),
+     `test_graphview commits / commitlist`, `test_runrecipe commit*`, `test_gitrevision range`,
+     `test_graphdiff Feature.test_the_commits_in_the_root_classes`.
+   - Not done: a right-click menu on a commit (#121); the commit strip drawn above the picture (the list was cheaper and
+     filters); a merge's second parent.
 Also: `typegraph.py` and `flowgraph.py` get the same attributes so they open in the view too (folders already have them).

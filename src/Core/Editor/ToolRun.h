@@ -14,6 +14,11 @@
 // '.goatedit/' (the runs' own output) and '.git/' (what the tools' git commands touch) don't count. A change during a
 // run gives one more run after it. Live ends when the file is no longer open.
 //
+// Commits (the graph view's C / N / P, #117): a recipe with 'commit' draws one commit of a range alone - the range
+// (git's list of the commits since the drawing's base, newest first) is handed in once, from the whole range's
+// output; each commit's run keeps it and its place in it, so the next / previous commit needs no git call. A commit's
+// sha comes from git, never from the drawing.
+//
 // Runs on the UI thread; the tool's exit is posted back to it (Process calls back on its own thread).
 //
 
@@ -29,6 +34,7 @@
 
 #include <set>
 
+#include "Core/Git/GitRevision.h"
 #include "Core/Process.h"
 #include "Core/Timer.h"
 #include "Core/Tools/RunRecipe.h"
@@ -64,15 +70,40 @@ namespace gedit {
         // True when it started; 'outMessage' says what happens, or why not
         bool Focus(const std::filesystem::path &output, const std::string &node, int steps, std::string &outMessage);
 
+        // The commits of a range and which of them an output draws
+        struct CommitPlace {
+            std::vector<GitRevision::Commit> commits;   // newest first, as git lists them
+            int index = -1;                             // into commits; -1: the whole range
+            std::filesystem::path whole;                // the output that draws the whole range
+        };
+        // Can the recipe that wrote 'output' draw a commit alone
+        bool CanDrawCommit(const std::filesystem::path &output) const;
+        // The range and the commit 'output' draws; none when it draws no commit alone (the whole range, or not a run)
+        std::optional<CommitPlace> CommitOf(const std::filesystem::path &output) const;
+        // Runs the recipe that wrote 'output' again for commits[index] alone; 'commits' is used when 'output' draws the
+        // whole range, else the range it has. Its own file opens when it is done. True when it started; 'outMessage'
+        // says what happens, or why not
+        bool DrawCommit(const std::filesystem::path &output, const std::vector<GitRevision::Commit> &commits, int index,
+                        std::string &outMessage);
+
         // Keep 'output' up to date (live) or stop; false when this editor didn't run what wrote it
         bool SetLive(const std::filesystem::path &output, bool isLive);
         bool IsLive(const std::filesystem::path &output) const;
         // The folder monitor's changed folders (the workspace's dirty folders): a live output's run is due
         void OnFoldersChanged(const std::set<std::filesystem::path> &folders, const std::filesystem::path &root);
+        // How a run's output is known: its absolute path, normalised
+        static std::string RunKey(const std::filesystem::path &output);
         // Does a change in 'folder' count for a live output - not under '<root>/.goatedit' or '<root>/.git'
         static bool IsLiveTrigger(const std::filesystem::path &folder, const std::filesystem::path &root);
 
     private:
+        // What every commit drawn from one range shares: the commits, the whole range's values and output
+        struct CommitRange {
+            using Ref = std::shared_ptr<const CommitRange>;
+            std::vector<GitRevision::Commit> commits;
+            RunRecipe::Values values;
+            std::filesystem::path whole;
+        };
         struct Running {
             using Ref = std::shared_ptr<Running>;
             RunRecipe::Ref recipe;
@@ -83,6 +114,8 @@ namespace gedit {
             std::string stdOut;
             std::string stdErr;
             bool isLive = false;                // reloads its output quietly - never opens or activates it
+            CommitRange::Ref range = nullptr;   // a commit drawn alone: its range and place in it
+            int commitIndex = -1;
         };
 
     private:
@@ -93,7 +126,6 @@ namespace gedit {
                     std::string &outMessage, bool isLive = false);
         void RunLive();
         static bool IsOpen(const std::filesystem::path &output);
-        static std::string RunKey(const std::filesystem::path &output);
         std::string Stop();
         void OnExit(const Running::Ref &done, const Process::Result &result);
         void OpenOutput(const Running::Ref &done);
@@ -104,6 +136,8 @@ namespace gedit {
             RunRecipe::Ref recipe;
             RunRecipe::Values values;
             std::vector<std::string> arguments;     // as it ran - a live run runs it so again
+            CommitRange::Ref range = nullptr;
+            int commitIndex = -1;
         };
 
     private:

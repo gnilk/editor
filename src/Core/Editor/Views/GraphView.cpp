@@ -5,10 +5,14 @@
 #include <cmath>
 #include <cstdio>
 
+#include <fmt/format.h>
+
 #include "GraphView.h"
 #include "Core/ActionHelper.h"
 #include "Core/Config/Config.h"
 #include "Core/Editor.h"
+#include "Core/Editor/Modals/CommitListModal.h"
+#include "Core/UI/Views/RootView.h"
 #include "Core/RuntimeConfig.h"
 #include "Core/Runloop.h"
 #include "Core/UI/Graphics/DrawContext.h"
@@ -163,6 +167,15 @@ bool GraphView::OnGraphAction(kAction action) {
         case kAction::kActionGraphLive:
             ToggleLive();
             return true;
+        case kAction::kActionGraphCommits:
+            ShowCommits();
+            return true;
+        case kAction::kActionGraphNextCommit:
+            StepCommit(1);
+            return true;
+        case kAction::kActionGraphPreviousCommit:
+            StepCommit(-1);
+            return true;
         default:
             return false;
     }
@@ -243,6 +256,113 @@ void GraphView::GoBack() {
         }
     }
     Editor::Instance().ShowStatusMessage(U"Nothing to go back to");
+}
+
+// The commits of the range this graph is in: the run's own when it draws one commit, else git's list of the commits
+// between the drawing's base and head (in the background - 'then' runs on the main thread, if the graph is still in front)
+void GraphView::WithCommits(RangeDelegate then) {
+    static constexpr size_t kMaxCommits = 500;
+    if (document == nullptr) {
+        return;
+    }
+    auto &editor = Editor::Instance();
+    auto &toolRun = editor.GetToolRun();
+    auto path = document->GetPath();
+    if (auto place = toolRun.CommitOf(path); place.has_value()) {
+        then(place->commits, place->index, place->whole);
+        return;
+    }
+    if (!toolRun.CanDrawCommit(path)) {
+        editor.ShowStatusMessage(U"No commits - this graph isn't from a .run whose recipe draws one (.run featurediff, .run graphdiff)");
+        return;
+    }
+    auto current = Drawing();
+    std::string base, head;
+    if ((current == nullptr) || !CommitsOf(*current, base, head)) {
+        editor.ShowStatusMessage(U"No commits - the graph doesn't name its base (an older tool; run it again)");
+        return;
+    }
+    auto shown = document;
+    GitRevision::Range(editor.GetProjectRootPath(), base, head.empty() ? "HEAD" : head, kMaxCommits,
+                       [this, shown, base, path, then](const std::vector<GitRevision::Commit> &commits, const std::string &error) {
+        Runloop::PostMessage(0x00, [this, shown, base, path, then, commits, error](uint32_t) {
+            auto &app = Editor::Instance();
+            if ((app.GetActiveDocument() != shown) || (document != shown)) {
+                return;
+            }
+            if (!error.empty() || commits.empty()) {
+                app.ShowStatusMessage(error.empty() ? U"No commits since " + UnicodeHelper::utf8to32(base.substr(0, 7)) +
+                                                         U" - the changes are in the work tree" : UnicodeHelper::utf8to32(error));
+                return;
+            }
+            then(commits, -1, path);
+        });
+    });
+}
+
+void GraphView::ShowCommits() {
+    WithCommits([this](const std::vector<GitRevision::Commit> &commits, int current, const std::filesystem::path &whole) {
+        if (!RuntimeConfig::Instance().HasRootView()) {
+            return;
+        }
+        auto count = std::to_string(commits.size()) + ((commits.size() == 1) ? " commit" : " commits");
+        auto modal = std::make_unique<CommitListModal>("Commits since the base", UnicodeHelper::utf8to32("all of them  (" + count + ")"),
+                                                       commits, current, [this, commits, whole](int idxCommit) {
+            if (idxCommit < 0) {
+                OpenWhole(whole);
+            } else {
+                DrawCommitAt(commits, idxCommit);
+            }
+        });
+        auto commitList = modal.get();
+        RuntimeConfig::Instance().GetRootViewAs<RootView>()->ShowModal(std::move(modal));
+        commitList->SetQuery(U"");
+    });
+}
+
+// +1 the commit after the one drawn (newer), -1 the one before; the commits are newest first
+void GraphView::StepCommit(int delta) {
+    WithCommits([this, delta](const std::vector<GitRevision::Commit> &commits, int current, const std::filesystem::path &whole) {
+        auto count = (int)commits.size();
+        auto target = (current < 0) ? ((delta > 0) ? count - 1 : 0) : current - delta;
+        if (target < 0) {
+            OpenWhole(whole);
+            return;
+        }
+        if (target >= count) {
+            Editor::Instance().ShowStatusMessage(U"The first commit since the base - N goes forward, C lists them");
+            return;
+        }
+        DrawCommitAt(commits, target);
+    });
+}
+
+// The tool runs again for one commit; this graph goes on the back stack once it has started
+void GraphView::DrawCommitAt(const std::vector<GitRevision::Commit> &commits, int index) {
+    if (document == nullptr) {
+        return;
+    }
+    std::string message;
+    auto path = document->GetPath();
+    if (Editor::Instance().GetToolRun().DrawCommit(path, commits, index, message)) {
+        backStack.push_back(path);
+    }
+    Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32(message));
+}
+
+void GraphView::OpenWhole(const std::filesystem::path &whole) {
+    if ((document == nullptr) || (ToolRun::RunKey(document->GetPath()) == ToolRun::RunKey(whole))) {
+        Editor::Instance().ShowStatusMessage(U"All of the range is drawn");
+        return;
+    }
+    std::error_code error;
+    auto path = document->GetPath();
+    if (!std::filesystem::is_regular_file(whole, error) || !ActionHelper::JumpTo(whole.string(), 0, 0)) {
+        Editor::Instance().ShowStatusMessage(U"The whole range's graph is gone - .run it again");
+        return;
+    }
+    backStack.push_back(path);
+    Editor::Instance().ShowStatusMessage(U"All of the range");
 }
 
 // The image view's keys: in / out a power of two around the view's centre, fit the view, 1:1
@@ -963,6 +1083,30 @@ float GraphView::DashSegment(const PixelPoint &a, const PixelPoint &b, const std
     return std::fmod(phase + length, total);
 }
 
+bool GraphView::CommitsOf(const SvgDocument &drawing, std::string &outBase, std::string &outHead) {
+    auto isSha = [](const std::string &text) {
+        return (text.size() == 40) && std::all_of(text.begin(), text.end(), [](char ch) {
+            return ((ch >= '0') && (ch <= '9')) || ((ch >= 'a') && (ch <= 'f'));
+        });
+    };
+    outBase.clear();
+    outHead.clear();
+    for (auto &group : drawing.Groups()) {
+        if (!group.HasClass("goatedit-graph")) {
+            continue;
+        }
+        for (auto &name : group.classes) {
+            if ((name.rfind("base-", 0) == 0) && isSha(name.substr(5))) {
+                outBase = name.substr(5);
+            } else if ((name.rfind("head-", 0) == 0) && isSha(name.substr(5))) {
+                outHead = name.substr(5);
+            }
+        }
+        break;
+    }
+    return !outBase.empty();
+}
+
 bool GraphView::ParseLink(const std::string &href, std::string &path, size_t &line) {
     if (href.empty() || (href.find("://") != std::string::npos) || (href[0] == '#')) {
         return false;
@@ -1150,6 +1294,14 @@ std::pair<std::u32string, std::u32string> GraphView::GetStatusBarInfo() {
         char buf[32];
         snprintf(buf, sizeof(buf), "%d%%%s", (int)std::lround(scale * 100.0f), ImageViewport::IsFit(zoom) ? " (fit)" : "");
         statusRight = UnicodeHelper::utf8to32(buf);
+    }
+    if (document != nullptr) {
+        if (auto place = Editor::Instance().GetToolRun().CommitOf(document->GetPath()); place.has_value() && (place->index >= 0) &&
+            ((size_t)place->index < place->commits.size())) {
+            auto &commit = place->commits[(size_t)place->index];
+            statusCenter += UnicodeHelper::utf8to32(fmt::format(" | commit {}/{} {} {}", place->commits.size() - (size_t)place->index,
+                                                                place->commits.size(), commit.shortSha, commit.subject));
+        }
     }
     if ((document != nullptr) && Editor::Instance().GetToolRun().IsLive(document->GetPath())) {
         statusRight = U"live \u00b7 " + statusRight;

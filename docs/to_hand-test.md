@@ -2,6 +2,17 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-30 - #117: commits in a featurediff graph, one at a time (on dev)
+
+- [ ] on testrunner: `.run featurediff audit-base`, then `n` in the graph: the first audit fix drawn alone; the status line says 'commit 1/31 <sha> <subject>'
+- [ ] `n` again and again: one commit after the other, each drawing quick enough to watch (a run each - a few seconds on testrunner)
+- [ ] `p` steps back; `p` at the first draws nothing; `n` past the last: the whole range again ('All of the range')
+- [ ] `c`: the list - 'all of them (31 commits)' first, then newest first, the one drawn selected; typing filters ('pipe'); Enter draws it, Esc closes
+- [ ] Backspace after a few steps walks back through them (instant - the files are there)
+- [ ] `.run featurediff` with no revision (the branch point): `c` / `n` still find the commits since it
+- [ ] live (`l`) on the whole range, then `n`: the commit drawn alone doesn't flash against the whole one (another drawing); back to the whole range: live still on
+- [ ] on the raytracer replay (after `./raytracer-replay.sh`): `.run featurediff base`, `c` lists the 38 commits, `n` walks the build-up of the tracer
+
 ## 2026-12-30 - #116: a changed body's lines in a `~` row's tooltip (on dev)
 
 - [ ] `.run featurediff <base>` on a change that edits a method body: hovering its `~ Method()` row shows '~ Method(): its body changed - N lines added, M removed', then the lines

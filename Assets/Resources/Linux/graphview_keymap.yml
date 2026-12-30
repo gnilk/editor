@@ -9,6 +9,9 @@
 # what is around it (the tool runs again), ] / [ a step more / less around it, Backspace the graph before. L keeps the
 # graph live: its run again when the code changes (a save, an agent writing files), reloaded where it is.
 #
+# Commits (a recipe with 'commit:' - .run featurediff, .run graphdiff; #117): C lists the commits since the graph's base
+# and Enter draws one alone (the first row: all of them); N / P the commit after / before the one drawn.
+#
 keymap: {
   inherit: imageview_keymap,
   actions: {
@@ -17,6 +20,9 @@ keymap: {
     GraphMoreContext: "']'",
     GraphLessContext: "'['",
     GraphLive: "'l'",
+    GraphCommits: "'c'",
+    GraphNextCommit: "'n'",
+    GraphPreviousCommit: "'p'",
   },
   mouse: {
     OpenPlaceAtClick: ["DoubleClick", "KeyCode_Ctrl + Click"],

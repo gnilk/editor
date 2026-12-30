@@ -106,6 +106,9 @@ namespace gedit {
         kActionDiffPreviousHunk,        // P, Shift+F7     - the one before
         kActionDiffToggleContext,       // C (diff)        - the whole file / the changes with a few lines around
         kActionGraphLive,               // L (graph)      - keep the graph up to date: its run again when the code changes (#72 step 5)
+        kActionGraphCommits,            // C (graph)      - the commits since the graph's base, one drawn alone (#117)
+        kActionGraphNextCommit,         // N (graph)      - the commit after the one drawn (from the whole range: the first)
+        kActionGraphPreviousCommit,     // P (graph)      - the one before it (from the whole range: the last)
     };
 
     class ActionItem {

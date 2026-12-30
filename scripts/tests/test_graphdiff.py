@@ -258,6 +258,18 @@ class Feature(unittest.TestCase):
         self.assertEqual(len(title), 1 + graphdiff.BODY_LINES + 1)
         self.assertEqual(title[-1], f"... {added + 1 - graphdiff.BODY_LINES} more lines")
 
+    # #117: the root group names the commits compared, so the view can list the ones between - only a full sha
+    def test_the_commits_in_the_root_classes(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_NOW)
+        picture.diff.base_sha, picture.diff.head_sha = "a" * 40, ""
+        out = io.StringIO()
+        picture.write_dot(out)
+        self.assertIn(f'class="{graphdiff.GRAPH_CLASS} base-{"a" * 40}"', out.getvalue())
+        picture.diff.base_sha, picture.diff.head_sha = "a" * 40, "b" * 40
+        self.assertEqual(graphdiff.graph_classes(picture.diff), f'{graphdiff.GRAPH_CLASS} base-{"a" * 40} head-{"b" * 40}')
+        picture.diff.base_sha = "HEAD; rm"
+        self.assertEqual(graphdiff.graph_classes(picture.diff), f'{graphdiff.GRAPH_CLASS} head-{"b" * 40}')
+
     # An unchanged type a new call reaches is drawn; one many types call is a 'uses' line on the caller
     def test_unchanged_callee_and_helpers(self):
         callers = {"Log": 40, "Str": 3, **{f"T{i}": 1 for i in range(30)}}

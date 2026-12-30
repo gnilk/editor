@@ -35,6 +35,7 @@ extern "C" {
     DLL_EXPORT int test_gitrevision_diff_against_file(ITesting *t);
     DLL_EXPORT int test_gitrevision_parselog(ITesting *t);
     DLL_EXPORT int test_gitrevision_log(ITesting *t);
+    DLL_EXPORT int test_gitrevision_range(ITesting *t);
 }
 
 namespace {
@@ -333,5 +334,22 @@ DLL_EXPORT int test_gitrevision_log(ITesting *t) {
     WriteFile(plain / "x.txt", "x\n");
     std::string error;
     TR_ASSERT(t, GitRevision::LogAndWait(plain / "x.txt", 15, &error).empty() && !error.empty());
+    return kTR_Pass;
+}
+
+// #117: the commits since a base - newest first, the base itself left out; a revision that reads as an option refused
+DLL_EXPORT int test_gitrevision_range(ITesting *t) {
+    auto root = MakeRoot("range");
+    TR_ASSERT(t, MakeHistory(root));        // first, second
+    WriteFile(root / "b.txt", "another file\n");
+    TR_ASSERT(t, Git(root, "add b.txt") && Git(root, "commit -q -m third"));
+    auto all = GitRevision::RangeAndWait(root, "HEAD~2", "HEAD", 100);
+    TR_ASSERT(t, all.size() == 2);
+    TR_ASSERT(t, (all[0].subject == "third") && (all[1].subject == "second"));
+    TR_ASSERT(t, GitRevision::RangeAndWait(root, "HEAD~2", "HEAD", 1).size() == 1);
+    TR_ASSERT(t, GitRevision::RangeAndWait(root, "HEAD", "HEAD", 100).empty());
+    std::string error;
+    TR_ASSERT(t, GitRevision::RangeAndWait(root, "--all", "HEAD", 100, &error).empty() && !error.empty());
+    TR_ASSERT(t, GitRevision::RangeAndWait(root, "nosuchrev", "HEAD", 100, &error).empty() && !error.empty());
     return kTR_Pass;
 }

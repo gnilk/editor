@@ -11,6 +11,7 @@
 //     output: types_{type}.png         # a file name in <root>/.goatedit/runs/
 //     stdout: false                    # true: what the tool prints is written to the output file
 //     focus: "--focus={node} --context={steps}"   # what a view adds to run it again around one node (#72, optional)
+//     commit: "--head {head}"          # what a view adds to draw one commit alone (#117, optional; needs an arg 'revision')
 //
 // Placeholders: the args, {file} {line} {symbol} {class} {function} (the active document's caret, empty without one -
 // 'needs' makes one a must; Editor/CaretValues says what each is), {root}, {goatedit} (the running editor) and {output} (the output file's path; not in 'output' itself). An
@@ -21,6 +22,10 @@
 // Focus (the graph view's Enter, docs/graph-view.md): a recipe with 'focus' can be run again with these words added,
 // {node} the node's name (from the drawing - data, so each filled word stays one argument) and {steps} how far around
 // it; the output is the recipe's own with '.focus-<node>' in it (FocusOutputName).
+//
+// A commit (the graph view's C / N / P, #117): a recipe with 'commit' can draw one commit of a range alone - the arg
+// 'revision' set to '<sha>^', these words added with {head} the commit's sha; the output is the recipe's own with
+// '.commit-<sha>' in it (CommitOutputName). The sha comes from git, never from a file.
 //
 // Recipes live in the system 'Runs/' and the user's 'runs/' - never a project's: they run commands. Plain data -
 // running the tool and opening its output is the caller's (ToolRun).
@@ -83,6 +88,15 @@ namespace gedit {
             return !focusCommand.empty();
         }
         std::vector<std::string> FocusArguments(const Values &values) const;
+        // The arg 'commit' sets to '<sha>^'
+        static constexpr const char *COMMIT_BASE_ARG = "revision";
+        // Has a 'commit'; the words it adds, filled ({head} among the values)
+        bool CanDrawCommit() const {
+            return !commitCommand.empty();
+        }
+        std::vector<std::string> CommitArguments(const Values &values) const;
+        // 'featurediff.svg' (or one of its focus / commit drawings) for commit 1c0ba20c04... -> 'featurediff.commit-1c0ba20c04.svg'
+        static std::string CommitOutputName(const std::string &output, const std::string &sha);
         // 'graphdiff.svg' around 'gedit::Document' one step -> 'graphdiff.focus-gedit__Document.svg'; two: '...-2.svg'
         static std::string FocusOutputName(const std::string &output, const std::string &node, int steps);
 
@@ -97,6 +111,7 @@ namespace gedit {
         std::vector<std::string> needs;
         std::vector<std::string> command;
         std::vector<std::string> focusCommand;
+        std::vector<std::string> commitCommand;
         std::string output;
         bool isStdOut = false;
         std::filesystem::path origin;

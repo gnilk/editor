@@ -11,3 +11,4 @@ output: graphdiff.svg
 # The graph view's Enter on a box: one type and what is around it (graphdiff --focus), Backspace back, ] / [ a step more /
 # less around it
 focus: "--focus={node} --context={steps}"
+commit: "--head {head}"

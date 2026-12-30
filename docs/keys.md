@@ -207,6 +207,9 @@ Files: `Assets/Resources/macOS/imageview_keymap.yml`, `Assets/Resources/Linux/im
 | Graph more context (`GraphMoreContext`) | `]` | `]` |
 | Graph less context (`GraphLessContext`) | `[` | `[` |
 | Graph live (`GraphLive`) | `l` | `l` |
+| Graph commits (`GraphCommits`) | `c` | `c` |
+| Graph next commit (`GraphNextCommit`) | `n` | `n` |
+| Graph previous commit (`GraphPreviousCommit`) | `p` | `p` |
 
 Mouse:
 

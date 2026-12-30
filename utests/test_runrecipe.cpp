@@ -31,6 +31,9 @@ DLL_EXPORT int test_runrecipe_caret_index(ITesting *t);
 DLL_EXPORT int test_runrecipe_focus(ITesting *t);
 DLL_EXPORT int test_runrecipe_focus_errors(ITesting *t);
 DLL_EXPORT int test_runrecipe_focus_output(ITesting *t);
+DLL_EXPORT int test_runrecipe_commit(ITesting *t);
+DLL_EXPORT int test_runrecipe_commit_errors(ITesting *t);
+DLL_EXPORT int test_runrecipe_commit_output(ITesting *t);
 }
 
 DLL_EXPORT int test_runrecipe(ITesting *t) {
@@ -325,5 +328,58 @@ DLL_EXPORT int test_runrecipe_focus_output(ITesting *t) {
     // Never a path out of the runs folder
     auto name = RunRecipe::FocusOutputName("g.svg", "../../etc/passwd", 1);
     TR_ASSERT(t, name.find('/') == std::string::npos);
+    return kTR_Pass;
+}
+
+// A recipe with 'commit' (#117): the words it adds are filled with {head}; the shipped featurediff and graphdiff have it
+DLL_EXPORT int test_runrecipe_commit(ITesting *t) {
+    std::string error;
+    auto recipe = RunRecipe::FromText("name: g\nargs: [\"revision?\"]\ntool: graphdiff.py {revision} -o {output}\n"
+                                      "output: g.svg\ncommit: \"--head {head}\"\n", error);
+    TR_ASSERT(t, recipe != nullptr);
+    TR_ASSERT(t, recipe->CanDrawCommit());
+    RunRecipe::Values values;
+    values["revision"] = "1c0ba20^";
+    values["head"] = "1c0ba20";
+    values["output"] = "/p/g.svg";
+    auto arguments = recipe->CommitArguments(values);
+    TR_ASSERT(t, arguments.size() == 2);
+    TR_ASSERT(t, arguments[0] == "--head");
+    TR_ASSERT(t, arguments[1] == "1c0ba20");
+    TR_ASSERT(t, recipe->ToolArguments(values)[0] == "1c0ba20^");
+    auto plain = RunRecipe::FromText("name: p\ntool: a.py\noutput: a.png\n", error);
+    TR_ASSERT(t, plain != nullptr && !plain->CanDrawCommit());
+    auto &assetLoader = RuntimeConfig::Instance().GetAssetLoader();
+    auto folders = assetLoader.ResolveExistingDirectories("Runs", AssetLoaderBase::kLocationType::kSystem);
+    std::vector<std::string> errors;
+    auto all = RunRecipe::LoadAll(folders, errors);
+    for (auto name : {"featurediff", "graphdiff"}) {
+        auto shipped = RunRecipe::Find(all, name);
+        TR_ASSERT(t, shipped != nullptr && shipped->CanDrawCommit());
+    }
+    return kTR_Pass;
+}
+
+DLL_EXPORT int test_runrecipe_commit_errors(ITesting *t) {
+    std::string error;
+    // It sets 'revision' - the recipe must have it
+    TR_ASSERT(t, RunRecipe::FromText("name: g\ntool: a.py\noutput: g.svg\ncommit: \"--head {head}\"\n", error) == nullptr);
+    TR_ASSERT(t, error.find("'revision'") != std::string::npos);
+    // ... and fills 'head'
+    TR_ASSERT(t, RunRecipe::FromText("name: g\nargs: [revision, head]\ntool: a.py {revision} {head}\noutput: g.svg\n"
+                                     "commit: \"--head {head}\"\n", error) == nullptr);
+    TR_ASSERT(t, RunRecipe::FromText("name: g\nargs: [revision]\ntool: a.py {revision}\noutput: g.svg\n"
+                                     "commit: \"--x={typo}\"\n", error) == nullptr);
+    TR_ASSERT(t, error.find("{typo}") != std::string::npos);
+    return kTR_Pass;
+}
+
+// A commit's file: the recipe's own name with the commit in it - from a focus or another commit's file too
+DLL_EXPORT int test_runrecipe_commit_output(ITesting *t) {
+    auto sha = std::string("1c0ba20c04dd734f487d2203b596c5c6740a3c36");
+    TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.svg", sha) == "featurediff.commit-1c0ba20c04.svg");
+    TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.commit-e6bf399cbb.svg", sha) == "featurediff.commit-1c0ba20c04.svg");
+    TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.focus-gedit__Document.svg", sha) == "featurediff.commit-1c0ba20c04.svg");
+    TR_ASSERT(t, RunRecipe::CommitOutputName("g.svg", "../../x").find('/') == std::string::npos);
     return kTR_Pass;
 }

@@ -2391,6 +2391,78 @@ def graph_view(n):
     n(digest() == before, 'diff.svg is byte for byte what it was (nothing wrote it)')
 
 
+@check('#117 Commits in a graph: N / P draw the commits since the base one at a time (the recipe\'s commit:), N past the last is all of it, C lists them, Backspace walks back')
+def graph_commits(n):
+    sb, work = sandbox('graph_commits')
+    write(os.path.join(work, 'a.txt'), 'one\n')
+    git(work, 'init', '-q', '-b', 'main')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-q', '-m', 'first')
+    for subject in ('second', 'third'):
+        write(os.path.join(work, 'a.txt'), subject + '\n')
+        git(work, 'commit', '-q', '-a', '-m', subject)
+    sha = lambda rev: git(work, 'rev-parse', rev).stdout.decode().strip()
+    first, second, third = sha('HEAD~2'), sha('HEAD~1'), sha('HEAD')
+    user_dir = os.path.join(sb, 'home', '.config', 'goatedit')
+    # A graph naming the commits it compares, as graphdiff's does; what it was run with goes to a log
+    write(os.path.join(user_dir, 'tools', 'commits.py'), '''import os, subprocess, sys
+args = sys.argv[1:]
+out = args[args.index("-o") + 1]
+head = args[args.index("--head") + 1] if "--head" in args else ""
+base = [a for a in args if not a.startswith("-") and a not in (out, head)][0]
+sha = lambda rev: subprocess.run(["git", "rev-parse", rev], capture_output=True, text=True).stdout.strip()
+classes = "goatedit-graph base-" + sha(base) + (" head-" + sha(head) if head else "")
+open(os.path.join(".goatedit", "commits.log"), "a").write(" ".join(args) + "\\n")
+open(out, "w").write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g class="%s"><rect width="1" height="1"/></g></svg>' % classes)
+''')
+    write(os.path.join(user_dir, 'runs', 'commits.yml'), 'name: commits\ntitle: The commits\nargs: ["revision?"]\n'
+          'tool: commits.py {revision} -o {output}\noutput: commits.svg\ncommit: "--head {head}"\n')
+    log = os.path.join(work, '.goatedit', 'commits.log')
+    last_run = lambda: open(log).read().splitlines()[-1] if os.path.exists(log) else ''
+    status = lambda g: g.status_line()
+
+    g = Goat(sb, ['.'], cwd=work, skip_user_config=False)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('.run commits ' + first, wait=0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: 'commits.svg' in status(g), 6), f"'.run commits <first>': the graph opens ({status(g).strip()[:60]})")
+        g.send(alt('e'), 0.5)
+        n(g.wait_for(lambda g: g.view() == 'GRF', 3), f'the graph view has the focus ({g.view()})')
+
+        g.send('n', 0.3)
+        n(g.wait_for(lambda g: 'commit 1/2' in status(g) and 'second' in status(g), 6),
+          f"N from the whole range: the first commit since the base, 'commit 1/2 ... second' ({status(g).strip()[:80]})")
+        n(last_run() == f'{second}^ -o {os.path.join(work, ".goatedit", "runs", "commits.commit-" + second[:10] + ".svg")} --head {second}'
+          or (f'{second}^' in last_run() and f'--head {second}' in last_run()), f'... run with <sha>^ and --head <sha> ({last_run()[-60:]})')
+        g.send('n', 0.3)
+        n(g.wait_for(lambda g: 'commit 2/2' in status(g) and 'third' in status(g), 6), f"N: 'commit 2/2 ... third' ({status(g).strip()[:80]})")
+        g.send('n', 0.3)
+        n(g.wait_for(lambda g: 'commits.svg' in status(g) and 'commit ' not in status(g).split('|', 2)[-1], 4),
+          f'N past the last: all of the range again ({status(g).strip()[:80]})')
+        g.send('p', 0.3)
+        n(g.wait_for(lambda g: 'commit 2/2' in status(g), 6), f"P from the whole range: the last commit ({status(g).strip()[:80]})")
+        g.send('p', 0.3)
+        n(g.wait_for(lambda g: 'commit 1/2' in status(g), 6), f"P: the one before ({status(g).strip()[:80]})")
+        runs = len(open(log).read().splitlines())
+        g.send('p', 1.5)
+        n(len(open(log).read().splitlines()) == runs and 'commit 1/2' in status(g),
+          f'P at the first: draws nothing, stays at 1/2 ({status(g).strip()[:80]})')
+
+        g.send('c', 0.3)
+        n(g.wait_text('all of them  (2 commits)', 4), "C: the list - 'all of them  (2 commits)' first")
+        n(g.wait_text('third', 2) and g.wait_text('second', 2), '... then the commits, newest first')
+        g.send(UP, 0.2)
+        g.send(ENTER, 0.3)
+        n(g.wait_for(lambda g: 'commit 2/2' in status(g), 6), f"Up from the one drawn (second), Enter: 'third' drawn ({status(g).strip()[:80]})")
+        g.send(BACKSPACE, 0.6)
+        n(g.wait_for(lambda g: 'commit 1/2' in status(g), 4), f'Backspace: the commit drawn before ({status(g).strip()[:80]})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#72 Live graph: L keeps a .run graph up to date - a source file written from outside runs it again, reloaded in place; not the active file; no loop; L stops it')
 def graph_live(n):
     import time

@@ -218,6 +218,40 @@ void GitRevision::Log(const fs::path &file, size_t count, LogDelegate onDone) {
     });
 }
 
+void GitRevision::Range(const fs::path &root, const std::string &base, const std::string &head, size_t count, LogDelegate onDone) {
+    // A revision starting with '-' would be read as an option
+    if (base.empty() || (base[0] == '-') || head.empty() || (head[0] == '-')) {
+        onDone({}, "no range - '" + base + ".." + head + "'");
+        return;
+    }
+    std::vector<std::string> arguments = {"log", "-n", std::to_string(std::max<size_t>(1, count)), "--first-parent", "--date=short",
+                                          "--format=%H%x1f%h%x1f%ad%x1f%s%x1e", base + ".." + head, "--"};
+    GitCommand::Run(root.string(), arguments, [onDone, base](bool isSuccess, const std::string &out) {
+        if (!isSuccess) {
+            onDone({}, "no history since " + base.substr(0, 10) + " (not in this repository?)");
+            return;
+        }
+        onDone(GitRevision::ParseLog(out), "");
+    });
+}
+
+std::vector<GitRevision::Commit> GitRevision::RangeAndWait(const fs::path &root, const std::string &base, const std::string &head,
+                                                           size_t count, std::string *outError) {
+    struct Answer {
+        std::vector<Commit> commits;
+        std::string error;
+    };
+    auto answer = Wait<Answer>([&](std::function<void(const Answer &)> done) {
+        Range(root, base, head, count, [done](const std::vector<Commit> &commits, const std::string &error) {
+            done({commits, error});
+        });
+    });
+    if (outError != nullptr) {
+        *outError = answer.error;
+    }
+    return answer.commits;
+}
+
 std::vector<GitRevision::Commit> GitRevision::LogAndWait(const fs::path &file, size_t count, std::string *outError) {
     struct Answer {
         std::vector<Commit> commits;

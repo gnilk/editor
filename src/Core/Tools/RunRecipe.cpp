@@ -63,6 +63,7 @@ RunRecipe::Ref RunRecipe::FromText(const std::string &text, std::string &outErro
         result->output = node["output"] ? node["output"].as<std::string>() : "";
         result->isStdOut = node["stdout"] ? node["stdout"].as<bool>() : false;
         result->focusCommand = ToolCommand::SplitOnSpaces(node["focus"] ? node["focus"].as<std::string>() : "");
+        result->commitCommand = ToolCommand::SplitOnSpaces(node["commit"] ? node["commit"].as<std::string>() : "");
     } catch (const YAML::Exception &ex) {
         outError = ex.what();
         return nullptr;
@@ -136,6 +137,25 @@ RunRecipe::Ref RunRecipe::FromText(const std::string &text, std::string &outErro
         if (unknown.has_value()) {
             outError = "'focus': unknown placeholder {" + unknown.value() + "} - not node, steps, an arg or a value the editor fills";
             return nullptr;
+        }
+    }
+    // 'commit' sets the arg 'revision' and takes {head} - so the recipe has the one and no arg is called the other
+    if (!result->commitCommand.empty()) {
+        auto hasArg = [&result](const std::string &argName) {
+            return std::any_of(result->args.begin(), result->args.end(), [&argName](const Arg &arg) { return arg.name == argName; });
+        };
+        if (!hasArg(COMMIT_BASE_ARG) || hasArg("head")) {
+            outError = std::string("'commit' needs an arg '") + COMMIT_BASE_ARG + "' (the base it sets) and none called 'head' (it fills that)";
+            return nullptr;
+        }
+        for (auto &word : result->commitCommand) {
+            auto unknown = ToolCommand::UnknownPlaceholder(word, [&result](const std::string &placeholderName) {
+                return (placeholderName == "head") || result->IsKnownPlaceholder(placeholderName, false);
+            });
+            if (unknown.has_value()) {
+                outError = "'commit': unknown placeholder {" + unknown.value() + "} - not head, an arg or a value the editor fills";
+                return nullptr;
+            }
         }
     }
     for (auto &[argName, value] : result->defaults) {
@@ -267,6 +287,28 @@ std::vector<std::string> RunRecipe::FocusArguments(const Values &values) const {
         }
     }
     return arguments;
+}
+
+std::vector<std::string> RunRecipe::CommitArguments(const Values &values) const {
+    std::vector<std::string> arguments;
+    for (auto &word : commitCommand) {
+        auto filled = ToolCommand::Fill(word, values);
+        if (!filled.empty()) {
+            arguments.push_back(filled);
+        }
+    }
+    return arguments;
+}
+
+std::string RunRecipe::CommitOutputName(const std::string &output, const std::string &sha) {
+    auto path = fs::path(output);
+    auto stem = path.stem().string();
+    for (auto mark : {".commit-", ".focus-"}) {
+        if (auto at = stem.find(mark); at != std::string::npos) {
+            stem = stem.substr(0, at);
+        }
+    }
+    return stem + ".commit-" + SafeFileNamePart(sha.substr(0, 10)) + path.extension().string();
 }
 
 std::string RunRecipe::FocusOutputName(const std::string &output, const std::string &node, int steps) {

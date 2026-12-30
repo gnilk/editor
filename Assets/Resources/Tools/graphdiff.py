@@ -41,7 +41,7 @@
 # As .svg it is the graph view's document (#72, docs/graph-view.md): every type, row, edge and folder carries an id and
 # a class saying what it is, a type and a row link to their line ('src/Core/Document.h#L20', from the project root) and
 # have a tooltip - read by GoatEdit's graph view, and by a browser (hover, click).
-import argparse, collections, io, os, subprocess, sys
+import argparse, collections, io, os, re, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import structdiff
@@ -434,7 +434,7 @@ class Picture:
     def write_dot(self, out):
         changed, unchanged = self.edges
         out.write("digraph graphdiff {\n")
-        out.write(f'  id="graphdiff"; class="{GRAPH_CLASS}";\n')
+        out.write(f'  id="graphdiff"; class="{graph_classes(self.diff)}";\n')
         out.write(f"  label=<{self.title_html()}>; labelloc=t; labeljust=l; fontname=\"Helvetica\";\n")
         out.write('  rankdir=TB; newrank=true; nodesep=0.3; ranksep=0.55;\n')
         out.write('  node [shape=box, fontname="Helvetica", fontsize=11, margin="0.12,0.06"];\n')
@@ -679,6 +679,16 @@ def write_edge(out, source, target, kind, own, state, colour, width, label):
         loose = ", constraint=false" if own == "borrows" else ""
         out.write(f'  {dot_id(source)} -> {dot_id(target)} [{meta}, dir=both, arrowhead=vee, {OWN_STYLE.get(own, "")}, '
                   f'color="{colour}", penwidth={width}{loose}{text}];\n')
+
+
+# The root group's classes: a goatedit graph, and the commits it compares - 'base-<sha>' and 'head-<sha>' (none for the
+# work tree); the graph view lists the commits between them and has one drawn alone (#117)
+def graph_classes(diff):
+    classes = [GRAPH_CLASS]
+    for name, sha in (("base", diff.base_sha), ("head", diff.head_sha)):
+        if re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+            classes.append(f"{name}-{sha}")
+    return " ".join(classes)
 
 
 # A '~ Method()' row's tooltip: what changed in the body, then the lines - '-' at the base, '+' now - without the

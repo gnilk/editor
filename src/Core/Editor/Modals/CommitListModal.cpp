@@ -25,6 +25,12 @@ CommitListModal::CommitListModal(Document::Ref newDocument, std::vector<GitRevis
     QueryListModal("Diff against a commit", U"Commit: "), document(std::move(newDocument)), commits(std::move(newCommits)) {
 }
 
+CommitListModal::CommitListModal(const std::string &newCaption, const std::u32string &newWholeRow,
+                                 std::vector<GitRevision::Commit> newCommits, int newCurrent, PickDelegate newOnPick) :
+    QueryListModal(newCaption, U"Commit: "), commits(std::move(newCommits)), wholeRow(newWholeRow), current(newCurrent),
+    onPick(std::move(newOnPick)) {
+}
+
 std::vector<size_t> CommitListModal::Filter(const std::vector<GitRevision::Commit> &list, const std::u32string &query) {
     std::vector<std::string> words;
     std::string word;
@@ -55,21 +61,49 @@ std::vector<size_t> CommitListModal::Filter(const std::vector<GitRevision::Commi
 std::vector<std::u32string> CommitListModal::OnQuery(const std::u32string &query) {
     rowCommits = Filter(commits, query);
     std::vector<std::u32string> rows;
+    if (!wholeRow.empty()) {
+        rowCommits.insert(rowCommits.begin(), kWholeRow);
+    }
     for (auto idx : rowCommits) {
+        if (idx == kWholeRow) {
+            rows.push_back(wholeRow);
+            continue;
+        }
         rows.push_back(UnicodeHelper::utf8to32(commits[idx].shortSha + "  " + commits[idx].subject));
     }
     return rows;
 }
 
 std::u32string CommitListModal::OnRowDetail(int idxRow) {
-    if ((idxRow < 0) || ((size_t)idxRow >= rowCommits.size())) {
+    if ((idxRow < 0) || ((size_t)idxRow >= rowCommits.size()) || (rowCommits[idxRow] == kWholeRow)) {
         return {};
     }
-    return UnicodeHelper::utf8to32(commits[rowCommits[idxRow]].date);
+    auto idx = rowCommits[idxRow];
+    // A graph's list counts them as they came, oldest first: '3/12'
+    auto place = (onPick != nullptr) ? std::to_string(commits.size() - idx) + "/" + std::to_string(commits.size()) + "  " : std::string();
+    return UnicodeHelper::utf8to32(place + commits[idx].date);
+}
+
+int CommitListModal::OnInitialRow(const std::u32string &query) {
+    auto wanted = (current < 0) ? kWholeRow : (size_t)current;
+    auto it = std::find(rowCommits.begin(), rowCommits.end(), wanted);
+    return (query.empty() && (it != rowCommits.end())) ? (int)(it - rowCommits.begin()) : 0;
 }
 
 void CommitListModal::OnCommit(int idxRow) {
-    if ((idxRow < 0) || ((size_t)idxRow >= rowCommits.size()) || (document == nullptr)) {
+    if ((idxRow < 0) || ((size_t)idxRow >= rowCommits.size())) {
+        return;
+    }
+    if (onPick != nullptr) {
+        auto picked = rowCommits[idxRow];
+        auto pick = onPick;
+        // After the list is gone - the run is for the view behind it
+        Runloop::PostMessage(0x00, [pick, picked](uint32_t) {
+            pick((picked == kWholeRow) ? -1 : (int)picked);
+        });
+        return;
+    }
+    if (document == nullptr) {
         return;
     }
     auto sha = commits[rowCommits[idxRow]].sha;
@@ -86,5 +120,5 @@ void CommitListModal::OnCommit(int idxRow) {
 }
 
 std::u32string CommitListModal::OnStatusRow() {
-    return U"Enter : Diff against it   Esc : Close";
+    return (onPick != nullptr) ? U"Enter : Draw it   Esc : Close" : U"Enter : Diff against it   Esc : Close";
 }

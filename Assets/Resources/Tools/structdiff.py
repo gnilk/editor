@@ -143,6 +143,7 @@ class StructDiff:
         self.body_lines = collections.defaultdict(dict)
         self.base_records, self.now_records = base_records, now_records
         self.title = ""                 # 'base 5ead2e39 (the branch point with dev) .. the work tree'
+        self.base_sha = self.head_sha = ""   # the commits compared, in full; head '' for the work tree (load)
         self.left_out = []              # untracked files not read as part of the change
         self.in_build = []              # untracked files read as part of it - a tracked build file names them
         self.base_revision = None       # what was compared, when it was revisions (load) - not for two export files
@@ -763,6 +764,9 @@ def load(goatedit, bench, root, revision, head):
     head_texts = revision_texts(head, from_root) if head else None
     diff.compare_calls(set(from_root), base_texts.get, head_texts.get if head_texts is not None else None, root)
     short = git("rev-parse", "--short", base).strip()
+    # The commits compared, in full - the picture names them so the editor can list the ones between (#117)
+    diff.base_sha = git("rev-parse", "--verify", f"{base}^{{commit}}").strip()
+    diff.head_sha = git("rev-parse", "--verify", f"{head}^{{commit}}").strip() if head else ""
     diff.title = f"{revision or short}{f' ({how})' if how else ''} .. {head or 'the work tree'}"
     diff.left_out = left_out
     return diff

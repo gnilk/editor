@@ -2,16 +2,12 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
-## 2026-12-30 - #120: what an update added flashes, then keeps a dot (on dev)
+## 2026-12-30 - #116: a changed body's lines in a `~` row's tooltip (on dev)
 
-- [x] `.run featurediff <base>` + `l` on the raytracer: a type the agent adds flashes amber, fades to green in ~2 s
-- [x] a method added to a type already drawn: an amber strip across its row, fading into the box's colour
-- [x] a new call between drawn types: the edge flashes amber and thick, then normal
-- [x] after the fade: an amber dot at the new box's top right, one just left of a new row - until an update adds more
-- [x] an update that adds nothing (an edit inside a body): the dots stay, nothing flashes
-- [x] zoomed out to names only: a new box still flashes; the row dots are gone while rows aren't drawn
-- [x] another graph opened (`.run types ...`, Backspace / focus): nothing flashes
-- [x] the CPU goes quiet after the flash (no redraws while nothing animates)
+- [ ] `.run featurediff <base>` on a change that edits a method body: hovering its `~ Method()` row shows '~ Method(): its body changed - N lines added, M removed', then the lines
+- [ ] `+` lines green, `-` lines red, the rest (the count, '... N more lines') dark; the lines start at the method's own indentation
+- [ ] a long line is cut with '...'; the tooltip stays inside the view at the right and bottom edges
+- [ ] a box with more rows than fit ('... N more'): its tooltip lists the hidden rows' names only, not their lines
 
 ## 2026-12-28 - #85 way C: a file changed on disk is merged (on `feature/disk-merge`)
 

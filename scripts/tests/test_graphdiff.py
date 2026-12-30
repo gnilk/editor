@@ -238,6 +238,26 @@ class Feature(unittest.TestCase):
         self.assertIn('id="call:Runner->Config:added"', out.getvalue())
         self.assertIn("feature diff", out.getvalue())
 
+    # #116: a '~' row's tooltip has the changed lines - indentation the method shares taken off (a lone brace the diff
+    # paired elsewhere doesn't count), blank lines left out, long lines cut, at most BODY_LINES and a count of the rest
+    def test_changed_lines_in_the_tooltip(self):
+        picture = feature_picture(FEATURE_BASE, FEATURE_BASE, bodies={"Pipe": ["Read"]})
+        lines = [("-", "        forward(buf);"), ("+", "        forward(buf, n);"), ("+", ""),
+                 ("+", "        if (n > 0) {"), ("+", "            log(" + "x" * 200 + ");"), ("+", "}")]
+        more = [("+", f"        step{i}();") for i in range(graphdiff.BODY_LINES)]
+        picture.diff.body_lines["Pipe"] = {"Read": lines + more}
+        out = io.StringIO()
+        picture.write_dot(out)
+        title = re.search(r'TITLE="(~ Read\(\)[^"]*)"', out.getvalue()).group(1).split("&#10;")
+        added = len(lines) + len(more) - 2                      # less the removed line and the blank one
+        self.assertEqual(title[0], f"~ Read(): its body changed - {added} lines added, 1 removed")
+        self.assertEqual(title[1:4], ["- forward(buf);", "+ forward(buf, n);", "+ if (n &gt; 0) {"])
+        self.assertTrue(title[4].startswith("+     log(xxx") and title[4].endswith("...") and len(title[4]) <= 100)
+        self.assertEqual(title[5], "+ }")
+        self.assertEqual(title[6], "+ step0();")
+        self.assertEqual(len(title), 1 + graphdiff.BODY_LINES + 1)
+        self.assertEqual(title[-1], f"... {added + 1 - graphdiff.BODY_LINES} more lines")
+
     # An unchanged type a new call reaches is drawn; one many types call is a 'uses' line on the caller
     def test_unchanged_callee_and_helpers(self):
         callers = {"Log": 40, "Str": 3, **{f"T{i}": 1 for i in range(30)}}

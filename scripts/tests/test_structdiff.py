@@ -275,6 +275,19 @@ class Bodies(unittest.TestCase):
         same = {"Pipe": {"bodies": {"Read": ["n = read();"]}}}
         self.assertEqual(bodies(same, same), {})
 
+    # #116: the lines themselves, per method, for the '~' row's tooltip - removed before added, a hunk at a time, only
+    # the lines inside that method's body
+    def test_the_changed_lines(self):
+        base = {"Pipe": {"bodies": {"Read": ["n = read();", "forward(buf);"], "Close": ["close();"]}}}
+        now = {"Pipe": {"bodies": {"Read": ["n = read();", "forward(buf, n);", "log(n);"], "Close": ["shut();"]}}}
+        (base_records, base_text), (now_records, now_text) = code("a.h", base), code("a.h", now)
+        result = structdiff.StructDiff(base_records, now_records)
+        result.compare_calls({"a.h"}, {"a.h": base_text}.get, {"a.h": now_text}.get)
+        read = [(sign, text.strip()) for sign, text in result.body_lines["Pipe"]["Read"]]
+        self.assertEqual(read, [("-", "forward(buf);"), ("+", "forward(buf, n);"), ("+", "log(n);")])
+        close = [(sign, text.strip()) for sign, text in result.body_lines["Pipe"]["Close"]]
+        self.assertEqual(close, [("-", "close();"), ("+", "shut();")])
+
 
 # Logic moved out of a method into a file's static helper (testrunner a2113c8): the helper's calls are the method's -
 # the call into the decoder only moved, the frame buffer's are new

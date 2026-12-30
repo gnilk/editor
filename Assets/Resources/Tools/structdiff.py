@@ -139,6 +139,8 @@ class StructDiff:
         self.calls_compared = False
         # type -> {method whose body the change touched: (file, line) of the body now, None for one only at the base}
         self.bodies = collections.defaultdict(dict)
+        # type -> {the same methods: [(sign, line)] - '-' at the base, '+' now, a hunk at a time (#116, the row's tooltip)}
+        self.body_lines = collections.defaultdict(dict)
         self.base_records, self.now_records = base_records, now_records
         self.title = ""                 # 'base 5ead2e39 (the branch point with dev) .. the work tree'
         self.left_out = []              # untracked files not read as part of the change
@@ -346,19 +348,24 @@ class StructDiff:
     # their name now: the change in a fix that is only bodies (featurediff, #114). Free functions are left out.
     def compare_bodies(self, files, base_flow, now_flow, key_now):
         lines = {}                                      # file -> (lines changed at the base, now), 1-based, sorted
+        hunks = {}                                      # file -> [(base lines, now lines)] - each a range, 1-based
+        texts = {}                                      # file -> (lines at the base, now)
         for name in files:
             base_text, now_text = base_flow.read(name) or "", now_flow.read(name) or ""
             if base_text == now_text:
                 continue
             base_lines, now_lines = [], []
-            matcher = difflib.SequenceMatcher(None, base_text.splitlines(), now_text.splitlines(), autojunk=False)
+            texts[name] = (base_text.splitlines(), now_text.splitlines())
+            matcher = difflib.SequenceMatcher(None, *texts[name], autojunk=False)
             for tag, i1, i2, j1, j2 in matcher.get_opcodes():
                 if tag != "equal":
                     base_lines.extend(range(i1 + 1, i2 + 1))
                     now_lines.extend(range(j1 + 1, j2 + 1))
+                    hunks.setdefault(name, []).append((range(i1 + 1, i2 + 1), range(j1 + 1, j2 + 1)))
             lines[name] = (base_lines, now_lines)
         if not lines:
             return
+        extents = collections.defaultdict(dict)         # (type, method) now -> {0 base / 1 now: (file, first, last)}
         for flow, which, to_now in ((base_flow, 0, key_now), (now_flow, 1, lambda key: key)):
             for function in flow.functions.values():
                 if function.owner not in flow.types.types:
@@ -374,7 +381,28 @@ class StructDiff:
                         place = (body["file"], body["line"]) if which == 1 else None
                         if place or (short not in self.bodies[owner]):
                             self.bodies[owner][short] = place
+                        extents[(owner, short)][which] = (body["file"], first, last)
                         break
+        for (owner, short), sides in extents.items():
+            self.body_lines[owner][short] = self.lines_in(sides, hunks, texts)
+
+    # A method's changed lines from the hunks of its files: in one file a hunk's removed lines, then its added ones; a
+    # method that moved to another file all of the base's, then all of now's
+    @staticmethod
+    def lines_in(sides, hunks, texts):
+        def inside(which, numbers):
+            file, first, last = sides[which]
+            return [("-+"[which], texts[file][which][n - 1]) for n in numbers if first <= n <= last]
+        files = {side[0] for side in sides.values()}
+        out = []
+        if len(files) == 1:
+            for base_numbers, now_numbers in hunks.get(files.pop(), []):
+                out += (inside(0, base_numbers) if 0 in sides else []) + (inside(1, now_numbers) if 1 in sides else [])
+            return out
+        for which in (0, 1):
+            for hunk in hunks.get(sides[which][0], []):
+                out += inside(which, hunk[which])
+        return out
 
     # (caller's type, caller, callee's type, callee, 'via <poster>' or '') for every call between two types
     # A free function a method calls is part of what the method does: its calls count as the method's, through up to

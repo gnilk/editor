@@ -735,9 +735,15 @@ void GraphView::DrawTooltip(const DrawContext &dc, const std::string &text) {
     dc.FillRectPixels(box, border);
     dc.FillRectPixels({box.x + density, box.y + density, box.width - 2.0f * density, box.height - 2.0f * density},
                       ColorRGBA::FromRGBA(255, 251, 230, 255));
+    // A line that starts '+ ' / '- ' is one added / removed (a changed body's lines, #116) - the rows' green and red
     auto ink = ColorRGBA::FromRGBA(30, 30, 30, 255);
+    auto added = ColorRGBA::FromRGBA(0x2e, 0x7d, 0x32, 255);
+    auto removed = ColorRGBA::FromRGBA(0xc6, 0x28, 0x28, 255);
     for (size_t i = 0; i < lines.size(); i++) {
-        dc.DrawSizedTextPixels({box.x + pad, box.y + pad + lineHeight * (float)i + height * 0.8f}, lines[i], ink, height);
+        auto &line = lines[i];
+        auto isMarked = (line.size() >= 2) && (line[1] == U' ');
+        auto colour = (isMarked && (line[0] == U'+')) ? added : (isMarked && (line[0] == U'-')) ? removed : ink;
+        dc.DrawSizedTextPixels({box.x + pad, box.y + pad + lineHeight * (float)i + height * 0.8f}, line, colour, height);
     }
 }
 

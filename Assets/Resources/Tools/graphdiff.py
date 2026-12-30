@@ -75,6 +75,9 @@ MOVE_ARROWS = {"pulled up": ("\u2191 to", "\u2191 from"), "pushed down": ("\u219
                "moved": ("\u2192 to", "\u2190 from")}
 ROW_CHARS = 64                  # a grouped row's list of names is cut here
 HEADER_TYPES = 14               # folded types named above the picture, at most
+BODY_LINES = 12                 # changed lines in a '~' row's tooltip, at most (#116)
+BODY_CHARS = 100                # ... each cut here
+BRACES = {"{", "}", "};", "});"}
 
 
 def main():
@@ -564,7 +567,7 @@ class Picture:
         if len(rows) > limit:
             kept = limit - 1
             hidden = rows[kept:]
-            rows = rows[:kept] + [Row("", f"... {len(hidden)} more", None, "\n".join(r.tooltip for r in hidden))]
+            rows = rows[:kept] + [Row("", f"... {len(hidden)} more", None, "\n".join(r.tooltip.split("\n")[0] for r in hidden))]
         return rows
 
     # '~ ConsumePipes()' for a method whose body the change touched (not one added or removed - its own row says that),
@@ -572,7 +575,9 @@ class Picture:
     def feature_rows(self, change, name):
         listed = {text for _, text, _ in change.members} if change is not None else set()
         bodies = self.diff.bodies.get(name, {})
-        rows = [Row("~", f"~ {method}()", bodies[method] or self.member_place(name, method), f"~ {method}(): its body changed")
+        changed = self.diff.body_lines.get(name, {})
+        rows = [Row("~", f"~ {method}()", bodies[method] or self.member_place(name, method),
+                    body_tooltip(method, changed.get(method, [])))
                 for method in sorted(bodies) if f"{method}()" not in listed]
         if self.uses.get(name):
             helpers = sorted(short_name(t) for t in self.uses[name])
@@ -674,6 +679,28 @@ def write_edge(out, source, target, kind, own, state, colour, width, label):
         loose = ", constraint=false" if own == "borrows" else ""
         out.write(f'  {dot_id(source)} -> {dot_id(target)} [{meta}, dir=both, arrowhead=vee, {OWN_STYLE.get(own, "")}, '
                   f'color="{colour}", penwidth={width}{loose}{text}];\n')
+
+
+# A '~ Method()' row's tooltip: what changed in the body, then the lines - '-' at the base, '+' now - without the
+# indentation they share, blank ones left out, BODY_LINES of them (#116: a change whose point is in a body shows
+# without opening the file)
+def body_tooltip(method, lines):
+    added = sum(1 for sign, text in lines if sign == "+" and text.strip())
+    removed = sum(1 for sign, text in lines if sign == "-" and text.strip())
+    counts = [f"{n} {what}" for n, what in ((added, "added"), (removed, "removed")) if n]
+    if counts:
+        n, what = counts[0].split(" ", 1)
+        counts[0] = f"{n} line{'s' if n != '1' else ''} {what}"         # '3 lines added, 1 removed
+    out = [f"~ {method}(): its body changed" + (" - " + ", ".join(counts) if counts else "")]
+    shown = [(sign, text.expandtabs(4).rstrip()) for sign, text in lines if text.strip()]
+    # a lone brace is left out of the indent: the diff can pair a body's closing '}' with another one (testrunner 1c0ba20)
+    indent = min((len(text) - len(text.lstrip()) for _, text in shown if text.strip() not in BRACES), default=0)
+    for sign, text in shown[:BODY_LINES]:
+        line = f"{sign} {text[min(indent, len(text) - len(text.lstrip())):]}"
+        out.append(line if len(line) <= BODY_CHARS else line[:BODY_CHARS - 3] + "...")
+    if len(shown) > BODY_LINES:
+        out.append(f"... {len(shown) - BODY_LINES} more lines")
+    return "\n".join(out)
 
 
 # A line in a type's box: the text drawn, its link (file, line) or None, the whole line for its tooltip

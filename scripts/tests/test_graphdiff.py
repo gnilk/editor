@@ -409,5 +409,21 @@ class VendoredAndAnonymous(unittest.TestCase):
         self.assertEqual(sorted(picture.nodes), ["Grid", "Scene", "stbi_context", "stbi_png"])
 
 
+# dot can't rank some graphs with labelled loose lines (testrunner, the raytracer: 'trouble in init_rank'): the last
+# retry turns only those lines' labels into xlabels - the ranked lines and the boxes keep theirs
+class LooseLabels(unittest.TestCase):
+    def test_only_loose_lines(self):
+        import typegraph
+        text = ('  "A" [label=<<b>A</b>>];\n'
+                '  "A" -> "B" [label="calls 1", constraint=false];\n'
+                '  "B" -> "C" [label="holds"];\n'
+                '  "C" -> "A" [xlabel="x", labeltooltip="t", constraint=false];\n')
+        out = typegraph.loose_labels_as_xlabels(text).split("\n")
+        self.assertEqual(out[0], '  "A" [label=<<b>A</b>>];')
+        self.assertIn('xlabel="calls 1"', out[1])
+        self.assertIn('[label="holds"]', out[2])
+        self.assertEqual(out[3], '  "C" -> "A" [xlabel="x", labeltooltip="t", constraint=false];')
+
+
 if __name__ == "__main__":
     unittest.main()

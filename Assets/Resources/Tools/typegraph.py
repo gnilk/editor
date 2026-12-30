@@ -22,7 +22,7 @@
 # usually a way back (a parent, a host), so it doesn't decide the layering.
 # Names in edges are as written - resolved here as C++ would look them up from the holder's scope, then by a unique
 # suffix.
-import argparse, collections, json, os, subprocess, sys
+import argparse, collections, json, os, re, subprocess, sys
 
 TYPE_KINDS = {"class", "struct", "union"}
 VALUE_MIN_HOLDERS = 3
@@ -396,20 +396,36 @@ def write_folders(tree, label, depth, node_line, out, counter, path=""):
         out.write(f"{indent}}}\n")
 
 
-# The picture from DOT text through Graphviz's dot. Some graphs dot can't rank with newrank=true - clusters and the
-# loose lines (constraint=false) together: 'trouble in init_rank' (Graphviz 16) - those are ranked again without it,
-# cluster by cluster, and said so. Any other failure is the tool's error, as dot said it.
+# The picture from DOT text through Graphviz's dot. Some graphs dot can't rank - clusters and the loose lines
+# (constraint=false) with labels together: 'trouble in init_rank' (Graphviz 16). Tried again without newrank=true
+# (cluster by cluster), then with the loose lines' labels as xlabels - placed after the layout, so not ranked (the
+# raytracer's feature picture failed both ways before); each said so. Any other failure is the tool's error.
 def run_dot(dot_text, fmt, output, tool):
     run = subprocess.run(["dot", f"-T{fmt}", "-o", output], input=dot_text, text=True, capture_output=True)
-    if (run.returncode != 0) and ("newrank=true" in dot_text):
-        retry = subprocess.run(["dot", f"-T{fmt}", "-o", output], input=dot_text.replace("newrank=true; ", ""), text=True,
-                               capture_output=True)
+    if run.returncode == 0:
+        return
+    first = (run.stderr.strip().splitlines() or ["?"])[0]
+    retries = []
+    if "newrank=true" in dot_text:
+        retries.append((dot_text.replace("newrank=true; ", ""), "ranked by cluster instead"))
+    if "constraint=false" in dot_text:
+        retries.append((loose_labels_as_xlabels(dot_text), "the loose lines' labels placed after the layout"))
+    for text, how in retries:
+        retry = subprocess.run(["dot", f"-T{fmt}", "-o", output], input=text, text=True, capture_output=True)
         if retry.returncode == 0:
-            first = (run.stderr.strip().splitlines() or ["?"])[0]
-            print(f"{tool}: dot couldn't rank it as a whole ({first}) - ranked by cluster instead", file=sys.stderr)
+            print(f"{tool}: dot couldn't rank it as a whole ({first}) - {how}", file=sys.stderr)
             return
-    if run.returncode != 0:
-        raise SystemExit(f"{tool}: dot failed: {run.stderr.strip()}")
+    raise SystemExit(f"{tool}: dot failed: {run.stderr.strip()}")
+
+
+# 'label="calls 1"' -> 'xlabel="calls 1"' on the lines that don't take part in the ranking (constraint=false)
+def loose_labels_as_xlabels(dot_text):
+    lines = []
+    for line in dot_text.split("\n"):
+        if "constraint=false" in line:
+            line = re.sub(r'(?<![\w])label="', 'xlabel="', line)
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def dot_id(name):

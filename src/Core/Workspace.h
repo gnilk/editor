@@ -592,6 +592,10 @@ namespace gedit {
                 return (repoMonitor != nullptr);
             }
 
+            RepoMonitor::Ref GetRepoMonitor() {
+                return repoMonitor;
+            }
+
             // Takes ownership of 'newMonitor' and starts it; its handler says when the change set changed
             void StartRepoMonitor(RepoMonitor::Ref newMonitor) {
                 if (repoMonitor != nullptr) {

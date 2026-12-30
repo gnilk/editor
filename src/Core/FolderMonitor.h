@@ -10,6 +10,7 @@
 #include <set>
 #include <mutex>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <functional>
 #include <filesystem>
@@ -42,6 +43,22 @@ namespace gedit {
             // Main thread: the folders that may differ from the tree since the last call. 'isLostEvents' when
             // the OS dropped events - everything loaded below the root may be stale.
             using DirtyDelegate = std::function<void(const std::set<std::filesystem::path> &dirtyFolders, bool isLostEvents)>;
+            using Clock = std::chrono::steady_clock;
+
+            // What it has done, for '.ps' (hitlist #119): plain counts and times, taken under its locks
+            struct Status {
+                std::filesystem::path root;
+                bool isRunning = false;
+                size_t numEvents = 0;           // heard from the OS
+                size_t numLeftOut = 0;          // ... of them on a path the rules leave out (no folder made dirty)
+                size_t numLost = 0;             // times the OS said events were lost (a full rescan)
+                size_t numFlushes = 0;          // calls to the dirty handler
+                size_t numFoldersFlushed = 0;   // dirty folders handed over, all flushes
+                bool isFlushPending = false;
+                Clock::time_point lastEvent = {};   // {} when none yet
+                Clock::time_point lastFlush = {};
+                size_t numWatchedIgnored = 0;   // ignored folders the tree has open, watched too
+            };
         public:
             explicit MonitorPoint(const std::filesystem::path &path);
             virtual ~MonitorPoint() = default;
@@ -80,6 +97,8 @@ namespace gedit {
             // Its entries are heard, deeper levels when they are listed in turn. Any time, before or after Start.
             void WatchIgnored(const std::filesystem::path &folder);
 
+            Status GetStatus();
+
         protected:
             MonitorPoint() = default;
             // For OS-level exclusion (an optimisation only - OnRawEvent applies the filter regardless)
@@ -115,6 +134,13 @@ namespace gedit {
             std::set<std::filesystem::path> dirtyFolders = {};
             bool isLostEvents = false;
             bool isFlushPending = false;
+            std::atomic<size_t> numEvents = 0;
+            std::atomic<size_t> numLeftOut = 0;
+            size_t numLost = 0;                 // dataGuard, as the rest below
+            size_t numFlushes = 0;
+            size_t numFoldersFlushed = 0;
+            Clock::time_point lastEvent = {};
+            Clock::time_point lastFlush = {};
             // Read on the OS thread (the filter), written on the main thread
             mutable std::mutex watchGuard;
             std::set<std::filesystem::path> watchedIgnored = {};

@@ -61,6 +61,8 @@ void RepoMonitor::Refresh() {
             return;
         }
         isQueryRunning = true;
+        numQueries++;
+        queryStarted = Clock::now();
         currentGitDir = gitDir;
     }
     // Before the query: a git operation while it runs is then seen as a change by the next check
@@ -104,6 +106,9 @@ void RepoMonitor::OnSnapshot(const GitStatus::Snapshot &snapshot) {
         isPending = isQueryPending;
         isQueryPending = false;
         isQueryRunning = false;
+        lastAnswer = Clock::now();
+        isRepository = snapshot.isRepository;
+        lastError = snapshot.error;
     }
 
     if (isChanged && (postToMain != nullptr)) {
@@ -117,6 +122,20 @@ void RepoMonitor::OnSnapshot(const GitStatus::Snapshot &snapshot) {
     if (isPending) {
         Refresh();
     }
+}
+
+RepoMonitor::Status RepoMonitor::GetStatus() {
+    std::lock_guard<std::mutex> guard(lock);
+    Status status;
+    status.root = rootPath;
+    status.isRepository = isRepository;
+    status.numQueries = numQueries;
+    status.isQueryRunning = isQueryRunning;
+    status.isQueryPending = isQueryPending;
+    status.queryStarted = queryStarted;
+    status.lastAnswer = lastAnswer;
+    status.lastError = lastError;
+    return status;
 }
 
 // Main thread

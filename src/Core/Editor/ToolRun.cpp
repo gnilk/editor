@@ -156,6 +156,7 @@ bool ToolRun::Launch(const RunRecipe::Ref &recipe, const RunRecipe::Values &valu
     newRunning->outputFile = values.at("output");
     newRunning->arguments = arguments;
     newRunning->isLive = isLive;
+    newRunning->started = std::chrono::steady_clock::now();
     auto command = ToolCommand::ForFile(toolFile, arguments);
     newRunning->process = Process::Create(command.program, command.arguments);
     newRunning->process->SetWorkingDirectory(root);
@@ -238,6 +239,25 @@ bool ToolRun::Focus(const fs::path &output, const std::string &node, int steps, 
     // Copied: a focus run's record replaces this one's when it is done
     auto recipe = ran.recipe;
     return Launch(recipe, values, arguments, outMessage);
+}
+
+ToolRun::Status ToolRun::GetStatus() const {
+    Status status;
+    if (running != nullptr) {
+        status.running = running->recipe->Name();
+        for (auto &arg : running->recipe->Args()) {
+            if (auto it = running->values.find(arg.name); (it != running->values.end()) && !it->second.empty()) {
+                status.running += " " + it->second;
+            }
+        }
+        status.started = running->started;
+        status.isLiveRun = running->isLive;
+    }
+    for (auto &key : liveOutputs) {
+        status.live.emplace_back(key);
+    }
+    status.isLivePending = isLivePending;
+    return status;
 }
 
 bool ToolRun::CanDrawCommit(const fs::path &output) const {

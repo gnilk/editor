@@ -46,6 +46,10 @@ std::vector<std::string> EditorAPI::RunTool(const std::string &text) {
     return Editor::Instance().RunTool(text);
 }
 
+std::vector<std::string> EditorAPI::ProcessStatus() {
+    return Editor::Instance().ProcessStatus();
+}
+
 std::vector<std::string> EditorAPI::ShowDiff(const std::string &base) {
     return ActionHelper::ShowDiff(base);
 }

@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "Core/Editor/HealthReport.h"
 #include "Editor.h"
 #include "Core/RuntimeConfig.h"
 #include "Core/Runloop.h"
@@ -698,6 +699,10 @@ std::vector<std::string> Editor::SetEditorAgentModel(const std::string &name) {
 
 std::vector<std::string> Editor::RunTool(const std::string &text) {
     return toolRun.Run(text);
+}
+
+std::vector<std::string> Editor::ProcessStatus() {
+    return HealthReport::Format(HealthReport::Take(), HealthReport::Clock::now());
 }
 
 std::vector<std::string> Editor::AskEditorAgent(const std::string &text) {

@@ -39,6 +39,8 @@ namespace gedit {
         std::vector<std::string> AskEditorAgent(const std::string &text);
         // '.run <recipe> [args]' / '.run list' / '.run stop' (Editor::RunTool); lines for the user
         std::vector<std::string> RunTool(const std::string &text);
+        // '.ps' (Editor::ProcessStatus); lines for the user
+        std::vector<std::string> ProcessStatus();
         // '.diff [base]' (hitlist #68): the active file in the diff view, against 'base' (none: the one it has)
         std::vector<std::string> ShowDiff(const std::string &base);
         // '.ea [action]' (hitlist #111): no name - the All Actions list for the editor area; a name - that action

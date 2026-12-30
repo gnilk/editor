@@ -25,6 +25,7 @@
 #ifndef GEDIT_TOOLRUN_H
 #define GEDIT_TOOLRUN_H
 
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -56,6 +57,16 @@ namespace gedit {
         bool IsRunning() const {
             return running != nullptr;
         }
+
+        // What runs and what is live, for '.ps' (hitlist #119)
+        struct Status {
+            std::string running;                // '.run featurediff audit-base' - empty when nothing runs
+            std::chrono::steady_clock::time_point started = {};
+            bool isLiveRun = false;             // the one running is a live graph's
+            std::vector<std::filesystem::path> live;
+            bool isLivePending = false;         // a change came during a run: one more after it
+        };
+        Status GetStatus() const;
 
         // Where a focus run stands: the node and how many steps around it
         struct FocusPlace {
@@ -114,6 +125,7 @@ namespace gedit {
             std::string stdOut;
             std::string stdErr;
             bool isLive = false;                // reloads its output quietly - never opens or activates it
+            std::chrono::steady_clock::time_point started = {};
             CommitRange::Ref range = nullptr;   // a commit drawn alone: its range and place in it
             int commitIndex = -1;
         };

@@ -196,6 +196,10 @@ namespace gedit {
 
 
         // nullptr when 'codeindex.enabled' is off
+        // The code index's feeder; null when the index is off
+        Indexer::Ref GetIndexer() {
+            return indexer;
+        }
         CodeIndex::Ref GetCodeIndex() {
             return codeIndex;
         }
@@ -281,6 +285,8 @@ namespace gedit {
         std::vector<std::string> AskEditorAgent(const std::string &text);
         // '.run <recipe> [args]' / '.run list' / '.run stop' - a tool, and what it writes opened (hitlist #75)
         std::vector<std::string> RunTool(const std::string &text);
+        // '.ps' (hitlist #119): what runs in the background and when it last did something - lines for the user
+        std::vector<std::string> ProcessStatus();
         ToolRun &GetToolRun() {
             return toolRun;
         }

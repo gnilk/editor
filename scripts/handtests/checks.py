@@ -2391,6 +2391,50 @@ def graph_view(n):
     n(digest() == before, 'diff.svg is byte for byte what it was (nothing wrote it)')
 
 
+@check('#119 .ps: per root the folder monitor and git status, the code index, the tool run - and events in an ignored folder counted as left out')
+def ps(n):
+    import re
+    import time
+    sb, work = sandbox('ps')
+    write(os.path.join(work, '.gitignore'), 'bld/\n')
+    write(os.path.join(work, 'a.txt'), 'one\n')
+    git(work, 'init', '-q', '-b', 'main')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-q', '-m', 'first')
+    lines = lambda g: g.screen.lines()
+    has = lambda g, text: any(text in line for line in lines(g))
+    def left_out(g):
+        for line in reversed(lines(g)):
+            m = re.search(r'events? \((\d+) left out', line)
+            if m:
+                return int(m.group(1))
+        return -1
+    g = Goat(sb, ['.'], cwd=work)
+    try:
+        g.ready()
+        g.send(alt('t'), 0.4)
+        g.type('.ps', wait=0.2)
+        g.send(ENTER, 0.6)
+        n(g.wait_text('root           ' + os.path.realpath(work)[:40], 3) or g.wait_text('root ', 3), "'.ps': a line for the root")
+        n(g.wait_text('monitor      running', 3), '... its folder monitor, running')
+        n(g.wait_text('git status   ', 3) and g.wait_for(lambda g: re.search(r'git status   \d+ runs? - ', '\n'.join(lines(g))) is not None, 3),
+          '... git status: its runs and what it is doing')
+        n(g.wait_text('tool run       nothing runs', 3), '... the tool run: nothing runs')
+        before = left_out(g)
+        os.makedirs(os.path.join(work, 'bld'), exist_ok=True)
+        time.sleep(1.5)
+        for i in range(5):
+            write(os.path.join(work, 'bld', f'o{i}.o'), 'x')
+        time.sleep(1.5)
+        g.type('.ps', wait=0.2)
+        g.send(ENTER, 0.8)
+        after = left_out(g)
+        n(after > before >= 0, f'files written in the ignored bld/: counted as left out ({before} -> {after})')
+        n(g.quit(), 'quits')
+    finally:
+        g.kill()
+
+
 @check('#117 Commits in a graph: N / P draw the commits since the base one at a time (the recipe\'s commit:), N past the last is all of it, C lists them, Backspace walks back')
 def graph_commits(n):
     sb, work = sandbox('graph_commits')

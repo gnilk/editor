@@ -27,6 +27,8 @@ namespace gedit {
         std::vector<std::string> AskEditorAgent(std::string text);
         // Editor.RunTool(text) -> [lines] - '.run'
         std::vector<std::string> RunTool(std::string text);
+        // Editor.ProcessStatus() -> [lines] - '.ps'
+        std::vector<std::string> ProcessStatus();
         // Editor.ShowDiff(base) -> [lines] - '.diff'
         std::vector<std::string> ShowDiff(std::string base);
         // Editor.RunAction(name) -> [lines] - '.ea'

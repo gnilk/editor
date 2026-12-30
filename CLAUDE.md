@@ -384,6 +384,10 @@ Docs live under `docs/`. Three are *active references* — check them before tou
   target), not `libutests`. Configure a separate build dir with a global `CMAKE_CXX_FLAGS=-fsanitize=address`, run
   `trun -D` (no `RTLD_DEEPBIND`) with `LD_PRELOAD=libasan.so.8`, and `ASAN_OPTIONS=symbolize=0` - the in-process
   symbolizer stalls past the exit, which cut reports short; symbolize afterwards with `addr2line`.
+- **`.ps` first (hitlist #119):** when something in the background seems not to happen (a folder not in the tree, a graph not
+  updating, git marks stale), `.ps` in the editor says per root what the folder monitor heard / left out / lost and when it
+  last flushed, whether git status is in flight, the index's progress and the tool run - `HealthReport`; a subsystem
+  that can go quiet gets a field in its `Status` record rather than a one-off trace.
 - **Instrument-to-confirm:** before fixing a non-obvious bug, add a temporary `fprintf(stderr, ...)`
   diagnostic, do an incremental build, reproduce, read the trajectory, then REMOVE it.
 - **macOS keyboard / dead-key shortcuts (SDL3):** on macOS+SDL3 with text input active, *composing*

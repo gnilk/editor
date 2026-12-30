@@ -103,6 +103,11 @@ commands:
       - string, recipe | list | stop
       - string, the recipe's args (optional)
   -
+    name: ps
+    short: ps
+    description: "Ps: what runs in the background and when it last did something - per root the folder monitor and git status, the code index, the .run tool and live graphs"
+    script: Scripts/ps.js
+  -
     name: diff
     short: diff
     description: "Diff: the file in front against a revision, side by side (Alt+G) - HEAD (the default), bp (where this branch left its trunk: diff.base_branch, else main), list (pick one of the commits that changed the file), or any revision ('HEAD~3', a hash); none - the one it has"

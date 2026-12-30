@@ -80,6 +80,26 @@ void FolderMonitor::MonitorPoint::WatchIgnored(const std::filesystem::path &fold
     }
 }
 
+FolderMonitor::MonitorPoint::Status FolderMonitor::MonitorPoint::GetStatus() {
+    Status status;
+    status.root = pathToMonitor;
+    status.isRunning = isRunning;
+    status.numEvents = numEvents;
+    status.numLeftOut = numLeftOut;
+    {
+        std::lock_guard<std::mutex> guard(dataGuard);
+        status.numLost = numLost;
+        status.numFlushes = numFlushes;
+        status.numFoldersFlushed = numFoldersFlushed;
+        status.isFlushPending = isFlushPending;
+        status.lastEvent = lastEvent;
+        status.lastFlush = lastFlush;
+    }
+    std::lock_guard<std::mutex> guard(watchGuard);
+    status.numWatchedIgnored = watchedIgnored.size();
+    return status;
+}
+
 bool FolderMonitor::MonitorPoint::IsWatchedIgnored(const std::filesystem::path &folder) const {
     std::lock_guard<std::mutex> guard(watchGuard);
     return watchedIgnored.contains(folder);
@@ -102,13 +122,16 @@ void FolderMonitor::MonitorPoint::OnRawEvent(const std::filesystem::path &path) 
     if (!isRunning) {
         return;
     }
+    numEvents++;
     // A removed entry can't be canonicalized, its folder usually can (CanonicalPath keeps the missing tail)
     auto canonical = pathutil::CanonicalPath(path);
     if (IsPathExcluded(canonical)) {
+        numLeftOut++;
         // An ignored entry of a folder the tree lists ('bld/' made by cmake, .gitignore naming it before it existed):
         // that folder lists it, dimmed - the entry itself stays unheard until it is listed in turn
         if (IsIgnoredEntryOfListedFolder(canonical)) {
             std::lock_guard<std::mutex> guard(dataGuard);
+            lastEvent = Clock::now();
             dirtyFolders.insert(canonical.parent_path());
             PostFlush();
         }
@@ -116,6 +139,7 @@ void FolderMonitor::MonitorPoint::OnRawEvent(const std::filesystem::path &path) 
     }
 
     std::lock_guard<std::mutex> guard(dataGuard);
+    lastEvent = Clock::now();
     if (canonical == pathToMonitor) {
         dirtyFolders.insert(canonical);
     } else {
@@ -135,6 +159,8 @@ void FolderMonitor::MonitorPoint::OnLostEvents() {
     }
     std::lock_guard<std::mutex> guard(dataGuard);
     isLostEvents = true;
+    numLost++;
+    lastEvent = Clock::now();
     PostFlush();
 }
 
@@ -164,6 +190,9 @@ void FolderMonitor::MonitorPoint::Flush() {
         isLostEvents = false;
         isFlushPending = false;
         handler = dirtyHandler;
+        numFlushes++;
+        numFoldersFlushed += folders.size();
+        lastFlush = Clock::now();
     }
     if (handler != nullptr) {
         handler(folders, isLost);

@@ -2,6 +2,13 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-30 - #119: `.ps`, what runs in the background (on dev)
+
+- [ ] `.ps` in the editor on the editor repo (or the raytracer): a root line, its monitor running with events counted, git status idle with a last answer, the code index idle with files and symbols
+- [ ] `cmake --build bld` while watching: `.ps` again - the monitor's 'left out' grows (bld/ is ignored), git status stays idle
+- [ ] `.run featurediff <base>` + `l`: `.ps` during the run says '.run featurediff <base> running for N s (live)', and lists featurediff.svg under live
+- [ ] the lines read well in the console width you use (nothing important cut at the right)
+
 ## 2026-12-30 - #117: commits in a featurediff graph, one at a time (on dev)
 
 - [ ] on testrunner: `.run featurediff audit-base`, then `n` in the graph: the first audit fix drawn alone; the status line says 'commit 1/31 <sha> <subject>'

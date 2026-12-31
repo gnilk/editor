@@ -672,18 +672,26 @@ namespace {
     }
 }
 
+// A shape the point is on (inside an outline, on a text, on a line) before one it is only near: the tolerance is for a
+// thin line, and over a row's cell it reached the row below's (2026-12-31 - hovering 'Validate' showed 'Parse')
 int SvgDocument::LinkAt(const PixelPoint &point, float tolerance) const {
     int found = -1;
     int foundDepth = -1;
+    bool isFoundOn = false;
     for (auto &shape : shapes) {
         if ((shape.link < 0) || !IsOnShape(shape, point, tolerance)) {
             continue;
         }
+        auto isOn = IsOnShape(shape, point, 0.0f);
+        if (isFoundOn && !isOn) {
+            continue;
+        }
         // Later shapes are drawn over earlier ones: '>=' keeps the topmost of the same depth
         auto depth = LinkDepth(shape.link);
-        if (depth >= foundDepth) {
+        if ((isOn && !isFoundOn) || (depth >= foundDepth)) {
             found = shape.link;
             foundDepth = depth;
+            isFoundOn = isOn;
         }
     }
     return found;

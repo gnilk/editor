@@ -110,6 +110,8 @@ namespace gedit::SDL3 {
         int hoverCellX = -1;
         int hoverCellY = -1;
         uint8_t hoverModifiers = 0;
+        MouseEvent latestHover;             // the newest pointer position with no button nor modifier (main thread)
+        bool isHoverPending = false;        // a hover is posted and not yet handled - a newer position replaces latestHover
     };
 }
 

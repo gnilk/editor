@@ -317,7 +317,7 @@ namespace gedit {
         virtual bool IsSubCellDrag() const {
             return false;
         }
-        // The pointer moving with no button nor modifier held (kMouseEventKind_Hover, a cell at a time) is the root view's
+        // The pointer moving with no button nor modifier held (kMouseEventKind_Hover) is the root view's
         // alone - only the pointer's shape follows it. A view that follows it (the graph view's highlight and tooltip)
         // says so: it gets the hover while the pointer is over it, and a kMouseEventKind_Leave when the pointer goes on.
         virtual bool WantsHover() const {

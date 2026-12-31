@@ -10,6 +10,8 @@
 #include <sstream>
 #include <string>
 
+#include <fmt/format.h>
+
 #include "Core/UI/Graphics/Svg/SvgDocument.h"
 
 using namespace gedit;
@@ -31,6 +33,7 @@ extern "C" {
     DLL_EXPORT int test_svgdocument_textroom(ITesting *t);
     DLL_EXPORT int test_svgdocument_hit(ITesting *t);
     DLL_EXPORT int test_svgdocument_hitline(ITesting *t);
+    DLL_EXPORT int test_svgdocument_hit_inside_first(ITesting *t);
 }
 
 namespace {
@@ -473,5 +476,31 @@ DLL_EXPORT int test_svgdocument_hitline(ITesting *t) {
     // Inside its bounds, far from the line
     TR_ASSERT(t, document->LinkAt({45.0f, 30.0f}) == -1);
     TR_ASSERT(t, document->LinkAt({45.0f, 30.0f}, 40.0f) == 0);
+    return kTR_Pass;
+}
+
+// A point inside a row's cell hits that row - not the row below, whose cell edge is within the tolerance (2026-12-31,
+// the user on the raytracer: hovering 'Validate' near the bottom of its cell showed 'Parse's tooltip - the later shape
+// won among the near ones; the hover also came a cell at a time, SDLScreen::PostPointerMove)
+DLL_EXPORT int test_svgdocument_hit_inside_first(ITesting *t) {
+    // Two rows as graphviz writes them (the Options box at commit 35, moved down 200): cells 11.75 high, the text low in its cell
+    auto row = [](const char *title, float top, float baseline, const char *text) {
+        return std::string(R"svg(<g><a xmlns:xlink="http://www.w3.org/1999/xlink" xlink:title=")svg") + title + R"svg(">)svg" +
+               R"svg(<polygon fill="#fff0c2" stroke="none" points=")svg" + fmt::format("32.62,{0} 32.62,{1} 125.38,{1} 125.38,{0} 32.62,{0}", top + 11.75f, top) +
+               R"svg("/><text text-anchor="start" x="33.62" y=")svg" + fmt::format("{}", baseline) + R"svg(" font-size="9.00">)svg" + text +
+               R"svg(</text></a></g>)svg";
+    };
+    auto document = Parse(Svg(row("validate", 13.18f, 21.68f, "+ Validate()") + row("parse", 24.93f, 33.43f, "~ Parse()")));
+    TR_ASSERT(t, document != nullptr && document->Links().size() == 2);
+    auto titleAt = [&document](float y, float tolerance) {
+        auto link = document->LinkAt({60.0f, y}, tolerance);
+        return (link >= 0) ? document->Links()[link].title : std::string("-");
+    };
+    // On the Validate text's glyphs, 1.4 above Parse's cell, with a tolerance of 3 (4 logical pixels at about 1.3x)
+    TR_ASSERT(t, titleAt(23.5f, 3.0f) == "validate");
+    TR_ASSERT(t, titleAt(20.0f, 3.0f) == "validate");
+    TR_ASSERT(t, titleAt(26.0f, 3.0f) == "parse");
+    // Just outside both, within the tolerance: still the near one
+    TR_ASSERT(t, titleAt(37.5f, 3.0f) == "parse");
     return kTR_Pass;
 }

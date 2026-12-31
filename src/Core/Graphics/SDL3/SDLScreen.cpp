@@ -662,17 +662,36 @@ void SDLScreen::WakeUp() {
     SDL_PushEvent(&event);
 }
 
+// No button held. A modifier held: a move a cell at a time. None: a hover at every position, within a cell too - the
+// graph view hit-tests rows about a cell high, and the position a cell was entered at picked the row above / below
+// (2026-12-31, the user on the raytracer's Options box). A hover not yet handled takes the newer position: at most one
+// waits, so moving the mouse never floods the queue.
 void SDLScreen::PostPointerMove(MouseEvent &pointer) {
-    if ((pointer.x == hoverCellX) && (pointer.y == hoverCellY) && (pointer.modifiers == hoverModifiers)) {
+    bool isSameCell = (pointer.x == hoverCellX) && (pointer.y == hoverCellY) && (pointer.modifiers == hoverModifiers);
+    if (isSameCell && (pointer.modifiers != 0)) {
         return;
     }
     hoverCellX = pointer.x;
     hoverCellY = pointer.y;
     hoverModifiers = pointer.modifiers;
-    pointer.kind = (pointer.modifiers == 0) ? MouseEvent::kMouseEventKind_Hover : MouseEvent::kMouseEventKind_Move;
     pointer.button = MouseEvent::kButtonNone;
-    Runloop::PostMessage(0, [pointer](uint32_t) {
-        Runloop::ProcessMouseEvent(pointer);
+    if (pointer.modifiers != 0) {
+        pointer.kind = MouseEvent::kMouseEventKind_Move;
+        Runloop::PostMessage(0, [pointer](uint32_t) {
+            Runloop::ProcessMouseEvent(pointer);
+        });
+        return;
+    }
+    pointer.kind = MouseEvent::kMouseEventKind_Hover;
+    latestHover = pointer;
+    if (isHoverPending) {
+        return;
+    }
+    isHoverPending = true;
+    Runloop::PostMessage(0, [this](uint32_t) {
+        isHoverPending = false;
+        auto hover = latestHover;
+        Runloop::ProcessMouseEvent(hover);
     });
 }
 

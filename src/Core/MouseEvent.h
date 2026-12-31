@@ -20,7 +20,7 @@ namespace gedit {
             kMouseEventKind_Release,
             kMouseEventKind_Wheel,
             kMouseEventKind_Move,       // with a button held: a drag; without one (kButtonNone): a modifier is held (#92)
-            kMouseEventKind_Hover,      // no button nor modifier held, into another cell - only the pointer's shape follows it
+            kMouseEventKind_Hover,      // no button nor modifier held, at every position (SDL3) - only the pointer's shape follows it
             kMouseEventKind_Leave,      // RootView: the pointer left the view that got the last buttonless Move
             kMouseEventKind_Pinch,      // a trackpad pinch (SDL 3.4+): pinchScale since the last one, at the pointer
         } kMouseEventKind;

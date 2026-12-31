@@ -16,15 +16,15 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [x] `p` steps back; `p` at the first draws nothing; `n` past the last: the whole range again ('All of the range')
 - [x] `c`: the list - 'all of them (31 commits)' first, then newest first, the one drawn selected; typing filters ('pipe'); Enter draws it, Esc closes
 - [x] Backspace after a few steps walks back through them (instant - the files are there)
-- [ ] `.run featurediff` with no revision (the branch point) on a feature branch: `c` / `n` still find the commits since it
+- [x] `.run featurediff` with no revision (the branch point) on a feature branch: `c` / `n` still find the commits since it
       (testrunner sits on dev itself: there the branch point is HEAD, the graph says 0 types and `c` says 'No commits since 021ac33' - right)
-- [ ] the minimap fix (12-30, `rendering_bug_1.png`): quit with a graph in front, start again, resize the window, open a text file -
+- [x] the minimap fix (12-30, `rendering_bug_1.png`): quit with a graph in front, start again, resize the window, open a text file -
       the minimap at the editor's right edge, its usual width; the text and the tree drawn as always
-- [ ] live (`l`) on the whole range, then `n`: the commit drawn alone doesn't flash against the whole one (another drawing); back to the whole range: live still on
-- [ ] on the raytracer replay (after `./raytracer-replay.sh`): `.run featurediff base`, `c` lists the 38 commits, `n` walks the build-up of the tracer
+- [x] live (`l`) on the whole range, then `n`: the commit drawn alone doesn't flash against the whole one (another drawing); back to the whole range: live still on
+- [x] on the raytracer replay (after `./raytracer-replay.sh`): `.run featurediff base`, `c` lists the 38 commits, `n` walks the build-up of the tracer
       (12-31: `n` draws from the base up to the commit - the picture grows, the status says 'up to commit 3/38'; the
       last one is the whole picture)
-- [ ] `b` on a commit: that commit alone (against the one before it), 'commit 3/38 alone'; `n` / `p` go on alone; `b` again: up to it;
+- [x] `b` on a commit: that commit alone (against the one before it), 'commit 3/38 alone'; `n` / `p` go on alone; `b` again: up to it;
       Backspace walks back through both kinds
 
 ## 2026-12-30 - #116: a changed body's lines in a `~` row's tooltip (on dev)
@@ -33,6 +33,8 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 - [ ] `+` lines green, `-` lines red, the rest (the count, '... N more lines') dark; the lines start at the method's own indentation
 - [ ] a long line is cut with '...'; the tooltip stays inside the view at the right and bottom edges
 - [ ] a box with more rows than fit ('... N more'): its tooltip lists the hidden rows' names only, not their lines
+- [ ] (12-31 fix) move the pointer slowly over a box's rows, down and up (raytracer commit 35 alone, Options): the tooltip is
+      always the row under the pointer's tip - also on the text near a row's bottom edge
 
 ## 2026-12-28 - #85 way C: a file changed on disk is merged (on `feature/disk-merge`)
 

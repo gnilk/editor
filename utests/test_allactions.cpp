@@ -30,6 +30,7 @@ extern "C" {
     DLL_EXPORT int test_allactions_keys_ofview(ITesting *t);
     DLL_EXPORT int test_allactions_keys_notmodal(ITesting *t);
     DLL_EXPORT int test_allactions_viewown(ITesting *t);
+    DLL_EXPORT int test_allactions_bound_first(ITesting *t);
     DLL_EXPORT int test_allactions_filter(ITesting *t);
     DLL_EXPORT int test_allactions_recent(ITesting *t);
     DLL_EXPORT int test_allactions_nearest(ITesting *t);
@@ -165,6 +166,26 @@ DLL_EXPORT int test_allactions_viewown(ITesting *t) {
 
     auto text = ActionCatalog::Entries(KeyMappingCache::Instance().GetOrLoad("default_keymap"));
     TR_ASSERT(t, std::none_of(text.begin(), text.end(), [](const ActionCatalog::Entry &entry) { return entry.isViewOwn; }));
+    return kTR_Pass;
+}
+
+// The actions with a key in the view before the ones run by name only - in the text view, whose keymap is the base,
+// the keys that work there are what the list opens on (2026-12-31, the user)
+DLL_EXPORT int test_allactions_bound_first(ITesting *t) {
+    auto text = ActionCatalog::Entries(KeyMappingCache::Instance().GetOrLoad("default_keymap"));
+    auto firstUnbound = std::find_if(text.begin(), text.end(), [](const ActionCatalog::Entry &entry) { return entry.keys.empty(); });
+    TR_ASSERT(t, firstUnbound != text.begin() && firstUnbound != text.end());
+    TR_ASSERT(t, std::all_of(firstUnbound, text.end(), [](const ActionCatalog::Entry &entry) { return entry.keys.empty(); }));
+    auto rows = ActionCatalog::Filter(text, U"");
+    TR_ASSERT(t, !text[rows.front()].keys.empty() && text[rows.back()].keys.empty());
+    // A filtered list too: 'goto' - one with a key first
+    auto names = Names(text, ActionCatalog::Filter(text, U"goto"));
+    TR_ASSERT(t, !names.empty() && !FindEntry(text, names.front())->keys.empty());
+    // In the graph view: its own, then the base's with a key, then the rest
+    auto graph = ActionCatalog::Entries(KeyMappingCache::Instance().GetOrLoad("graphview_keymap"));
+    for (size_t i = 1; i < graph.size(); i++) {
+        TR_ASSERT(t, ActionCatalog::Group(graph[i - 1]) <= ActionCatalog::Group(graph[i]));
+    }
     return kTR_Pass;
 }
 

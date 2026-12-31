@@ -6,7 +6,7 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 
 - [ ] Cmd+Shift+A in a graph: the graph's and image view's actions first, in bold (Graph commit alone B, Graph commits C, Image zoom in E ...), then the rest as before
 - [ ] typing 'commit' there: the graph's commit actions before 'Commit line'
-- [ ] in the terminal: the terminal's own first; in the text editor: the list as it was (nothing bold)
+- [ ] in the terminal: the terminal's own first; in the text editor: nothing bold, the actions with a key first, the ones without (run by name) at the end
 - [ ] the bold rows read well in the default theme and Dark 2026, selected and not
 
 ## 2026-12-30 - #119: `.ps`, what runs in the background (on dev)

@@ -30,7 +30,8 @@ namespace gedit {
 
         static constexpr size_t kMaxRecent = 10;
     public:
-        // Every runnable action with the keys 'keymap' binds (none: no keys shown) - the view's own first, each part by label
+        // Every runnable action with the keys 'keymap' binds (none: no keys shown) - the view's own first, then the ones
+        // with a key there, then the ones run by name only (Group); each part by label
         static std::vector<Entry> Entries(const KeyMapping::Ref &keymap);
         // A runnable action by its name - as written, else ignoring case ('gotobase')
         static std::optional<Entry> Find(const std::string &name);
@@ -39,10 +40,13 @@ namespace gedit {
         // 'GotoBase' -> 'Goto base', 'UIViewModeHex' -> 'View mode hex'
         static std::u32string LabelOf(const std::string &name);
         static bool IsRunnable(const std::string &name);
+        // Where an entry is listed: 0 the view's own, 1 another with a key in that view, 2 run by name only
+        static int Group(const Entry &entry);
 
         // The entries that match 'query', best first: every word of it (any order, any case) in the label, the name or
-        // a key. An exact name first, then the view's own (Entry::isViewOwn) before the rest, each: labels starting with
-        // the first word, then the ones used last, the rest in the list's order. An empty query: the ones used last, then all.
+        // a key. An exact name first, then by Group (the view's own, with a key, by name only), each: labels starting
+        // with the first word, then the ones used last, the rest in the list's order. An empty query: the ones used last
+        // in each group, then the rest of it.
         static std::vector<size_t> Filter(const std::vector<Entry> &entries, const std::u32string &query);
 
         // The actions run from the list or by name, last first - for this run of the editor

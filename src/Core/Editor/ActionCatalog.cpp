@@ -81,6 +81,13 @@ namespace {
     }
 }
 
+int ActionCatalog::Group(const Entry &entry) {
+    if (entry.isViewOwn) {
+        return 0;
+    }
+    return entry.keys.empty() ? 2 : 1;
+}
+
 std::vector<ActionCatalog::Entry> ActionCatalog::Entries(const KeyMapping::Ref &keymap) {
     std::vector<Entry> entries;
     for (auto &name : RunnableNames()) {
@@ -99,8 +106,8 @@ std::vector<ActionCatalog::Entry> ActionCatalog::Entries(const KeyMapping::Ref &
         entries.push_back(std::move(entry));
     }
     std::stable_sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
-        if (a.isViewOwn != b.isViewOwn) {
-            return a.isViewOwn;
+        if (Group(a) != Group(b)) {
+            return Group(a) < Group(b);
         }
         return a.label < b.label;
     });
@@ -222,9 +229,9 @@ std::vector<size_t> ActionCatalog::Filter(const std::vector<Entry> &entries, con
         } else if (recentRank >= 0) {
             rank = 2000 + recentRank;
         }
-        // The view's own before the rest, but for an exact name
-        if ((rank > 0) && !entry.isViewOwn) {
-            rank += 10000;
+        // The view's own, then the ones with a key, then by name only - but an exact name first
+        if (rank > 0) {
+            rank += 10000 * Group(entry);
         }
         ranked.emplace_back(rank, idx);
     }

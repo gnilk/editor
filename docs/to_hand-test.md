@@ -22,6 +22,10 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
       the minimap at the editor's right edge, its usual width; the text and the tree drawn as always
 - [ ] live (`l`) on the whole range, then `n`: the commit drawn alone doesn't flash against the whole one (another drawing); back to the whole range: live still on
 - [ ] on the raytracer replay (after `./raytracer-replay.sh`): `.run featurediff base`, `c` lists the 38 commits, `n` walks the build-up of the tracer
+      (12-31: `n` draws from the base up to the commit - the picture grows, the status says 'up to commit 3/38'; the
+      last one is the whole picture)
+- [ ] `b` on a commit: that commit alone (against the one before it), 'commit 3/38 alone'; `n` / `p` go on alone; `b` again: up to it;
+      Backspace walks back through both kinds
 
 ## 2026-12-30 - #116: a changed body's lines in a `~` row's tooltip (on dev)
 

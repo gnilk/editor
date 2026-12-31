@@ -24,9 +24,11 @@
 //
 // Commits (#117): a graph whose recipe has 'commit:' (featurediff, graphdiff) names the commits it compares in its root
 // group ('base-<sha>', 'head-<sha>'). C lists the commits between them (git, newest first, the first row the whole
-// range) and Enter draws one alone (ToolRun::DrawCommit); N / P the commit after / before the one drawn - from the
-// whole range N starts at the first, P at the last; N past the last is the whole range again. The status line says
-// 'commit 3/12'. Each goes on the back stack, so Backspace walks back.
+// range) and Enter draws the range up to one - from the base, so stepping is the build-up (ToolRun::DrawCommit); N / P
+// the commit after / before the one drawn - from the whole range N starts at the first, P at the last; N past the last
+// is the whole range again. B switches to the commit alone (against the one before it) and back; N / P / C keep the
+// way the graph in front is drawn. The status line says 'up to commit 3/12' / 'commit 3/12 alone'. Each goes on the
+// back stack, so Backspace walks back.
 //
 // What an update added (the raytracer trial, 2026-12-30): when the same file is drawn again, the boxes, rows and edges
 // that weren't in the drawing before flash amber and fade to their own colours (kFreshFlashMs), then keep a dot until
@@ -224,6 +226,8 @@ namespace gedit {
         void ShowCommits();
         void StepCommit(int delta);
         void DrawCommitAt(const std::vector<GitRevision::Commit> &commits, int index);
+        void ToggleCommitAlone();
+        bool IsCommitAloneShown() const;
         void OpenWhole(const std::filesystem::path &whole);
         bool OnZoomAction(kAction action);
         bool OnPanAction(const EditorAction &kpAction);
@@ -277,6 +281,7 @@ namespace gedit {
         std::vector<int> nodeTitles;            // by group, -1 when not a node or no title
         // The graphs a focus left, the last on top - Backspace opens it again
         std::vector<std::filesystem::path> backStack;
+        bool isCommitAlone = false;                 // B: N / P / C draw a commit alone, else the range up to it
         // What the last update that added something added: the keys of the drawing before (of 'keysDocument'), what is
         // new by name, by group / shape index in the drawing prepared, when it came, the timer redrawing the flash
         GraphKeys previousKeys;

@@ -176,6 +176,9 @@ bool GraphView::OnGraphAction(kAction action) {
         case kAction::kActionGraphPreviousCommit:
             StepCommit(-1);
             return true;
+        case kAction::kActionGraphCommitAlone:
+            ToggleCommitAlone();
+            return true;
         default:
             return false;
     }
@@ -301,6 +304,7 @@ void GraphView::WithCommits(RangeDelegate then) {
 }
 
 void GraphView::ShowCommits() {
+    isCommitAlone = IsCommitAloneShown();
     WithCommits([this](const std::vector<GitRevision::Commit> &commits, int current, const std::filesystem::path &whole) {
         if (!RuntimeConfig::Instance().HasRootView()) {
             return;
@@ -322,6 +326,7 @@ void GraphView::ShowCommits() {
 
 // +1 the commit after the one drawn (newer), -1 the one before; the commits are newest first
 void GraphView::StepCommit(int delta) {
+    isCommitAlone = IsCommitAloneShown();
     WithCommits([this, delta](const std::vector<GitRevision::Commit> &commits, int current, const std::filesystem::path &whole) {
         auto count = (int)commits.size();
         auto target = (current < 0) ? ((delta > 0) ? count - 1 : 0) : current - delta;
@@ -337,14 +342,37 @@ void GraphView::StepCommit(int delta) {
     });
 }
 
-// The tool runs again for one commit; this graph goes on the back stack once it has started
+// B: the commit drawn, the other way - alone / the range up to it; from the whole range, how N / P / C draw from now on
+void GraphView::ToggleCommitAlone() {
+    isCommitAlone = !IsCommitAloneShown();
+    WithCommits([this](const std::vector<GitRevision::Commit> &commits, int current, const std::filesystem::path &) {
+        if (current >= 0) {
+            DrawCommitAt(commits, current);
+            return;
+        }
+        Editor::Instance().ShowStatusMessage(isCommitAlone ? U"N / P draw each commit alone (B: the range up to it)"
+                                                           : U"N / P draw the range up to each commit (B: the commit alone)");
+    });
+}
+
+// How the next commit is drawn: as the one in front is, else as B last said (up to it, at first)
+bool GraphView::IsCommitAloneShown() const {
+    if (document != nullptr) {
+        if (auto place = Editor::Instance().GetToolRun().CommitOf(document->GetPath()); place.has_value()) {
+            return place->isAlone;
+        }
+    }
+    return isCommitAlone;
+}
+
+// The tool runs again up to one commit (or for it alone); this graph goes on the back stack once it has started
 void GraphView::DrawCommitAt(const std::vector<GitRevision::Commit> &commits, int index) {
     if (document == nullptr) {
         return;
     }
     std::string message;
     auto path = document->GetPath();
-    if (Editor::Instance().GetToolRun().DrawCommit(path, commits, index, message)) {
+    if (Editor::Instance().GetToolRun().DrawCommit(path, commits, index, isCommitAlone, message)) {
         backStack.push_back(path);
     }
     Editor::Instance().ShowStatusMessage(UnicodeHelper::utf8to32(message));
@@ -1299,8 +1327,9 @@ std::pair<std::u32string, std::u32string> GraphView::GetStatusBarInfo() {
         if (auto place = Editor::Instance().GetToolRun().CommitOf(document->GetPath()); place.has_value() && (place->index >= 0) &&
             ((size_t)place->index < place->commits.size())) {
             auto &commit = place->commits[(size_t)place->index];
-            statusCenter += UnicodeHelper::utf8to32(fmt::format(" | commit {}/{} {} {}", place->commits.size() - (size_t)place->index,
-                                                                place->commits.size(), commit.shortSha, commit.subject));
+            statusCenter += UnicodeHelper::utf8to32(fmt::format(" | {}commit {}/{}{} {} {}", place->isAlone ? "" : "up to ",
+                                                                place->commits.size() - (size_t)place->index, place->commits.size(),
+                                                                place->isAlone ? " alone" : "", commit.shortSha, commit.subject));
         }
     }
     if ((document != nullptr) && Editor::Instance().GetToolRun().IsLive(document->GetPath())) {

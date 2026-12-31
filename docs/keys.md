@@ -210,6 +210,7 @@ Files: `Assets/Resources/macOS/imageview_keymap.yml`, `Assets/Resources/Linux/im
 | Graph commits (`GraphCommits`) | `c` | `c` |
 | Graph next commit (`GraphNextCommit`) | `n` | `n` |
 | Graph previous commit (`GraphPreviousCommit`) | `p` | `p` |
+| Graph commit alone (`GraphCommitAlone`) | `b` | `b` |
 
 Mouse:
 

@@ -2435,7 +2435,7 @@ def ps(n):
         g.kill()
 
 
-@check('#117 Commits in a graph: N / P draw the commits since the base one at a time (the recipe\'s commit:), N past the last is all of it, C lists them, Backspace walks back')
+@check('#117 Commits in a graph: N / P draw the range up to each commit since the base (the recipe\'s commit:), B the commit alone, N past the last is all of it, C lists them, Backspace walks back')
 def graph_commits(n):
     sb, work = sandbox('graph_commits')
     write(os.path.join(work, 'a.txt'), 'one\n')
@@ -2476,10 +2476,16 @@ open(out, "w").write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10
         n(g.wait_for(lambda g: g.view() == 'GRF', 3), f'the graph view has the focus ({g.view()})')
 
         g.send('n', 0.3)
-        n(g.wait_for(lambda g: 'commit 1/2' in status(g) and 'second' in status(g), 6),
-          f"N from the whole range: the first commit since the base, 'commit 1/2 ... second' ({status(g).strip()[:80]})")
-        n(last_run() == f'{second}^ -o {os.path.join(work, ".goatedit", "runs", "commits.commit-" + second[:10] + ".svg")} --head {second}'
-          or (f'{second}^' in last_run() and f'--head {second}' in last_run()), f'... run with <sha>^ and --head <sha> ({last_run()[-60:]})')
+        n(g.wait_for(lambda g: 'up to commit 1/2' in status(g) and 'second' in status(g), 6),
+          f"N from the whole range: up to the first commit since the base, 'up to commit 1/2 ... second' ({status(g).strip()[:80]})")
+        n(last_run().startswith(first + ' ') and f'--head {second}' in last_run() and 'commits.upto-' + second[:10] in last_run(),
+          f'... run from the base, --head <sha>, its own .upto- file ({last_run()[-70:]})')
+        g.send('b', 0.3)
+        n(g.wait_for(lambda g: 'commit 1/2 alone' in status(g), 6), f"B: the commit alone, 'commit 1/2 alone' ({status(g).strip()[:80]})")
+        n(last_run().startswith(second + '^ ') and f'--head {second}' in last_run() and 'commits.commit-' + second[:10] in last_run(),
+          f'... run with <sha>^ and --head <sha> ({last_run()[-70:]})')
+        g.send('b', 0.3)
+        n(g.wait_for(lambda g: 'up to commit 1/2' in status(g), 6), f"B again: up to it ({status(g).strip()[:80]})")
         g.send('n', 0.3)
         n(g.wait_for(lambda g: 'commit 2/2' in status(g) and 'third' in status(g), 6), f"N: 'commit 2/2 ... third' ({status(g).strip()[:80]})")
         g.send('n', 0.3)

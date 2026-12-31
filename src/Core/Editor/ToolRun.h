@@ -14,7 +14,8 @@
 // '.goatedit/' (the runs' own output) and '.git/' (what the tools' git commands touch) don't count. A change during a
 // run gives one more run after it. Live ends when the file is no longer open.
 //
-// Commits (the graph view's C / N / P, #117): a recipe with 'commit' draws one commit of a range alone - the range
+// Commits (the graph view's C / N / P / B, #117): a recipe with 'commit' draws a range up to one of its commits (from the
+// range's base - the build-up), or that commit alone (against the one before it) - the range
 // (git's list of the commits since the drawing's base, newest first) is handed in once, from the whole range's
 // output; each commit's run keeps it and its place in it, so the next / previous commit needs no git call. A commit's
 // sha comes from git, never from the drawing.
@@ -85,17 +86,18 @@ namespace gedit {
         struct CommitPlace {
             std::vector<GitRevision::Commit> commits;   // newest first, as git lists them
             int index = -1;                             // into commits; -1: the whole range
+            bool isAlone = false;                       // the commit alone, else the range up to it
             std::filesystem::path whole;                // the output that draws the whole range
         };
         // Can the recipe that wrote 'output' draw a commit alone
         bool CanDrawCommit(const std::filesystem::path &output) const;
         // The range and the commit 'output' draws; none when it draws no commit alone (the whole range, or not a run)
         std::optional<CommitPlace> CommitOf(const std::filesystem::path &output) const;
-        // Runs the recipe that wrote 'output' again for commits[index] alone; 'commits' is used when 'output' draws the
-        // whole range, else the range it has. Its own file opens when it is done. True when it started; 'outMessage'
-        // says what happens, or why not
+        // Runs the recipe that wrote 'output' again up to commits[index] (from the range's base), or for that commit
+        // alone; 'commits' is used when 'output' draws the whole range, else the range it has. Its own file opens when
+        // it is done. True when it started; 'outMessage' says what happens, or why not
         bool DrawCommit(const std::filesystem::path &output, const std::vector<GitRevision::Commit> &commits, int index,
-                        std::string &outMessage);
+                        bool isAlone, std::string &outMessage);
 
         // Keep 'output' up to date (live) or stop; false when this editor didn't run what wrote it
         bool SetLive(const std::filesystem::path &output, bool isLive);
@@ -126,8 +128,9 @@ namespace gedit {
             std::string stdErr;
             bool isLive = false;                // reloads its output quietly - never opens or activates it
             std::chrono::steady_clock::time_point started = {};
-            CommitRange::Ref range = nullptr;   // a commit drawn alone: its range and place in it
+            CommitRange::Ref range = nullptr;   // a commit drawn: its range and place in it
             int commitIndex = -1;
+            bool isCommitAlone = false;         // the commit alone, else the range up to it
         };
 
     private:
@@ -150,6 +153,7 @@ namespace gedit {
             std::vector<std::string> arguments;     // as it ran - a live run runs it so again
             CommitRange::Ref range = nullptr;
             int commitIndex = -1;
+            bool isCommitAlone = false;
         };
 
     private:

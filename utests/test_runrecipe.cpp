@@ -381,5 +381,9 @@ DLL_EXPORT int test_runrecipe_commit_output(ITesting *t) {
     TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.commit-e6bf399cbb.svg", sha) == "featurediff.commit-1c0ba20c04.svg");
     TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.focus-gedit__Document.svg", sha) == "featurediff.commit-1c0ba20c04.svg");
     TR_ASSERT(t, RunRecipe::CommitOutputName("g.svg", "../../x").find('/') == std::string::npos);
+    // Up to a commit: its own name, so the two drawings of one commit are both kept
+    TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.svg", sha, false) == "featurediff.upto-1c0ba20c04.svg");
+    TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.commit-e6bf399cbb.svg", sha, false) == "featurediff.upto-1c0ba20c04.svg");
+    TR_ASSERT(t, RunRecipe::CommitOutputName("featurediff.upto-e6bf399cbb.svg", sha) == "featurediff.commit-1c0ba20c04.svg");
     return kTR_Pass;
 }

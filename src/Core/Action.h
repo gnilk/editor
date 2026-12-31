@@ -109,6 +109,7 @@ namespace gedit {
         kActionGraphCommits,            // C (graph)      - the commits since the graph's base, one drawn alone (#117)
         kActionGraphNextCommit,         // N (graph)      - the commit after the one drawn (from the whole range: the first)
         kActionGraphPreviousCommit,     // P (graph)      - the one before it (from the whole range: the last)
+        kActionGraphCommitAlone,        // B (graph)      - the commit alone / the range up to it (the build-up, the default)
     };
 
     class ActionItem {

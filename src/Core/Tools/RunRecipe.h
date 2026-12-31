@@ -23,9 +23,10 @@
 // {node} the node's name (from the drawing - data, so each filled word stays one argument) and {steps} how far around
 // it; the output is the recipe's own with '.focus-<node>' in it (FocusOutputName).
 //
-// A commit (the graph view's C / N / P, #117): a recipe with 'commit' can draw one commit of a range alone - the arg
-// 'revision' set to '<sha>^', these words added with {head} the commit's sha; the output is the recipe's own with
-// '.commit-<sha>' in it (CommitOutputName). The sha comes from git, never from a file.
+// A commit (the graph view's C / N / P / B, #117): a recipe with 'commit' can draw a range up to one of its commits -
+// the arg 'revision' kept (the base), these words added with {head} the commit's sha, the output the recipe's own with
+// '.upto-<sha>' in it - or that commit alone: 'revision' set to '<sha>^', '.commit-<sha>' (CommitOutputName). The sha
+// comes from git, never from a file.
 //
 // Recipes live in the system 'Runs/' and the user's 'runs/' - never a project's: they run commands. Plain data -
 // running the tool and opening its output is the caller's (ToolRun).
@@ -88,7 +89,7 @@ namespace gedit {
             return !focusCommand.empty();
         }
         std::vector<std::string> FocusArguments(const Values &values) const;
-        // The arg 'commit' sets to '<sha>^'
+        // The arg a commit drawn alone sets to '<sha>^' (up to a commit keeps it - the base)
         static constexpr const char *COMMIT_BASE_ARG = "revision";
         // Has a 'commit'; the words it adds, filled ({head} among the values)
         bool CanDrawCommit() const {
@@ -96,7 +97,8 @@ namespace gedit {
         }
         std::vector<std::string> CommitArguments(const Values &values) const;
         // 'featurediff.svg' (or one of its focus / commit drawings) for commit 1c0ba20c04... -> 'featurediff.commit-1c0ba20c04.svg'
-        static std::string CommitOutputName(const std::string &output, const std::string &sha);
+        // alone, 'featurediff.upto-1c0ba20c04.svg' up to it
+        static std::string CommitOutputName(const std::string &output, const std::string &sha, bool isAlone = true);
         // 'graphdiff.svg' around 'gedit::Document' one step -> 'graphdiff.focus-gedit__Document.svg'; two: '...-2.svg'
         static std::string FocusOutputName(const std::string &output, const std::string &node, int steps);
 

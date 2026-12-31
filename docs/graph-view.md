@@ -120,17 +120,23 @@ SVG wherever `dot` is installed.
      `3/12` and the date dimmed), filtered as you type, newest first, the first row the whole range, the one drawn now
      selected (`CommitListModal`, as `.diff list`); Enter draws it. `n` / `p` the commit after / before the one drawn;
      from the whole range `n` starts at the first commit, `p` at the last; `n` past the last is the whole range again.
-     Each goes on the back stack, so Backspace walks back. The status line says `commit 3/12 <sha> <subject>`.
+     Each goes on the back stack, so Backspace walks back. The status line says `up to commit 3/12 <sha> <subject>`.
+   - **Up to a commit, or the commit alone** (2026-12-31, the user on the raytracer replay: "when starting with a
+     baseline I would expect that baseline to be what we compare against"): a commit is drawn from the graph's base up
+     to it - stepping `n` is the build-up, the last commit the whole picture (the tree's own changes aside). `b`
+     switches the commit in front to itself alone (against the one before it, `commit 3/12 alone`) and back; `n` / `p` /
+     `c` keep the way the graph in front is drawn. No revision given: the base is the branch point - the same one.
    - **The range:** graphdiff writes the commits it compares into the root group's classes (`base-<sha>`, and
      `head-<sha>` with `--head`; none for the work tree), so a graph whose base was the branch point (no revision
      given) still knows it. The editor asks git for `base..head` (`GitRevision::Range`, first parents, at most 500;
      `HEAD` when the graph is of the work tree). Only full shas are read from the file, and only to ask git - what runs
      is the recipe's.
-   - **A commit alone:** a recipe with `commit:` (`featurediff.yml`, `graphdiff.yml`: `--head {head}`) runs again with
-     its arg `revision` set to `<sha>^` and those words added; the output is `<recipe>.commit-<sha10>.svg`
-     (`RunRecipe::CommitOutputName`), so stepping back is instant. A commit run keeps its range and place
+   - **The runs:** a recipe with `commit:` (`featurediff.yml`, `graphdiff.yml`: `--head {head}`) runs again with those
+     words added - up to a commit its arg `revision` as the whole range had it, output `<recipe>.upto-<sha10>.svg`; a
+     commit alone `revision` set to `<sha>^`, output `<recipe>.commit-<sha10>.svg` (`RunRecipe::CommitOutputName`), so
+     stepping back is instant. A commit run keeps its range and place
      (`ToolRun::CommitOf`), so `n` / `p` from it need no git call. A commit is never drawn around a focus.
-   - Checks: `checks.py graph_commits` (a fake tool, three commits: n / p, past either end, c, Backspace),
+   - Checks: `checks.py graph_commits` (a fake tool, three commits: n / p up to each, b alone and back, past either end, c, Backspace),
      `test_graphview commits / commitlist`, `test_runrecipe commit*`, `test_gitrevision range`,
      `test_graphdiff Feature.test_the_commits_in_the_root_classes`.
    - Not done: a right-click menu on a commit (#121); the commit strip drawn above the picture (the list was cheaper and

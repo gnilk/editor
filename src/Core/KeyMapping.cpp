@@ -105,6 +105,7 @@ static std::unordered_map<std::string, kAction> strToActionMap = {
         {"GraphCommits",            kAction::kActionGraphCommits},
         {"GraphNextCommit",         kAction::kActionGraphNextCommit},
         {"GraphPreviousCommit",     kAction::kActionGraphPreviousCommit},
+        {"GraphCommitAlone",        kAction::kActionGraphCommitAlone},
         {"UIViewModeDiff",          kAction::kActionViewModeDiff},
         {"DiffNextHunk",            kAction::kActionDiffNextHunk},
         {"DiffPreviousHunk",        kAction::kActionDiffPreviousHunk},

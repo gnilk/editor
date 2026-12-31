@@ -300,15 +300,15 @@ std::vector<std::string> RunRecipe::CommitArguments(const Values &values) const 
     return arguments;
 }
 
-std::string RunRecipe::CommitOutputName(const std::string &output, const std::string &sha) {
+std::string RunRecipe::CommitOutputName(const std::string &output, const std::string &sha, bool isAlone) {
     auto path = fs::path(output);
     auto stem = path.stem().string();
-    for (auto mark : {".commit-", ".focus-"}) {
+    for (auto mark : {".commit-", ".upto-", ".focus-"}) {
         if (auto at = stem.find(mark); at != std::string::npos) {
             stem = stem.substr(0, at);
         }
     }
-    return stem + ".commit-" + SafeFileNamePart(sha.substr(0, 10)) + path.extension().string();
+    return stem + (isAlone ? ".commit-" : ".upto-") + SafeFileNamePart(sha.substr(0, 10)) + path.extension().string();
 }
 
 std::string RunRecipe::FocusOutputName(const std::string &output, const std::string &node, int steps) {

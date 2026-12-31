@@ -180,7 +180,10 @@ bool ToolRun::Launch(const RunRecipe::Ref &recipe, const RunRecipe::Values &valu
     newRunning->process->Start();
     auto description = recipe->Describe(values);
     if (auto head = values.find("head"); (head != values.end()) && recipe->CanDrawCommit()) {
-        description = (recipe->Title().empty() ? recipe->Name() : recipe->Title()) + ", commit " + head->second.substr(0, 7);
+        auto base = values.find(RunRecipe::COMMIT_BASE_ARG);
+        auto isAlone = (base != values.end()) && (base->second == head->second + "^");
+        description = (recipe->Title().empty() ? recipe->Name() : recipe->Title()) + (isAlone ? ", commit " : ", up to ") +
+                      head->second.substr(0, 7) + (isAlone ? " alone" : "");
     }
     if (auto node = values.find("node"); (node != values.end()) && recipe->CanFocus()) {
         description += " around " + node->second;
@@ -270,10 +273,11 @@ std::optional<ToolRun::CommitPlace> ToolRun::CommitOf(const fs::path &output) co
     if ((it == runs.end()) || (it->second.range == nullptr)) {
         return std::nullopt;
     }
-    return CommitPlace{it->second.range->commits, it->second.commitIndex, it->second.range->whole};
+    return CommitPlace{it->second.range->commits, it->second.commitIndex, it->second.isCommitAlone, it->second.range->whole};
 }
 
-bool ToolRun::DrawCommit(const fs::path &output, const std::vector<GitRevision::Commit> &commits, int index, std::string &outMessage) {
+bool ToolRun::DrawCommit(const fs::path &output, const std::vector<GitRevision::Commit> &commits, int index, bool isAlone,
+                         std::string &outMessage) {
     auto it = runs.find(RunKey(output));
     if (it == runs.end()) {
         outMessage = "Can't draw a commit - this editor didn't run what wrote " + output.filename().string() + " (.run it again)";
@@ -298,10 +302,13 @@ bool ToolRun::DrawCommit(const fs::path &output, const std::vector<GitRevision::
     }
     auto &commit = range->commits[(size_t)index];
     auto values = range->values;
-    values[RunRecipe::COMMIT_BASE_ARG] = commit.sha + "^";
+    // Up to the commit: the range's own base (its 'revision', or the tool's default - the branch point), the commit as head
+    if (isAlone) {
+        values[RunRecipe::COMMIT_BASE_ARG] = commit.sha + "^";
+    }
     values["head"] = commit.sha;
     auto origin = fs::path(range->values.at("output"));
-    values["output"] = (origin.parent_path() / RunRecipe::CommitOutputName(origin.filename().string(), commit.sha)).string();
+    values["output"] = (origin.parent_path() / RunRecipe::CommitOutputName(origin.filename().string(), commit.sha, isAlone)).string();
     auto arguments = ran.recipe->ToolArguments(values);
     auto commitArguments = ran.recipe->CommitArguments(values);
     arguments.insert(arguments.end(), commitArguments.begin(), commitArguments.end());
@@ -311,6 +318,7 @@ bool ToolRun::DrawCommit(const fs::path &output, const std::vector<GitRevision::
     }
     running->range = range;
     running->commitIndex = index;
+    running->isCommitAlone = isAlone;
     return true;
 }
 
@@ -353,7 +361,7 @@ void ToolRun::OnExit(const Running::Ref &done, const Process::Result &result) {
                ".run " + name + " ran, but wrote no " + done->outputFile.string());
         return;
     }
-    runs[RunKey(done->outputFile)] = {done->recipe, done->values, done->arguments, done->range, done->commitIndex};
+    runs[RunKey(done->outputFile)] = {done->recipe, done->values, done->arguments, done->range, done->commitIndex, done->isCommitAlone};
     if (done->isLive) {
         // Reloaded where it is; the file the user is in stays the active one
         if (auto workspace = Editor::Instance().GetWorkspace(); workspace != nullptr) {
@@ -450,6 +458,7 @@ void ToolRun::RunLive() {
     if (Launch(ran.recipe, ran.values, ran.arguments, message, true)) {
         running->range = ran.range;
         running->commitIndex = ran.commitIndex;
+        running->isCommitAlone = ran.isCommitAlone;
     }
 }
 

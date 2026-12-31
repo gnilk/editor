@@ -10,7 +10,8 @@
 # graph live: its run again when the code changes (a save, an agent writing files), reloaded where it is.
 #
 # Commits (a recipe with 'commit:' - .run featurediff, .run graphdiff; #117): C lists the commits since the graph's base
-# and Enter draws one alone (the first row: all of them); N / P the commit after / before the one drawn.
+# and Enter draws the range up to one (the first row: all of them); N / P the commit after / before the one drawn; B
+# switches between the range up to the commit (from the base - the build-up) and the commit alone.
 #
 keymap: {
   inherit: imageview_keymap,
@@ -23,6 +24,7 @@ keymap: {
     GraphCommits: "'c'",
     GraphNextCommit: "'n'",
     GraphPreviousCommit: "'p'",
+    GraphCommitAlone: "'b'",
   },
   mouse: {
     OpenPlaceAtClick: ["DoubleClick", "KeyCode_Ctrl + Click"],

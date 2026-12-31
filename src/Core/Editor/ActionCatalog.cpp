@@ -94,10 +94,14 @@ std::vector<ActionCatalog::Entry> ActionCatalog::Entries(const KeyMapping::Ref &
         entry.action = *action;
         if (keymap != nullptr) {
             entry.keys = keymap->KeyTexts(name);
+            entry.isViewOwn = keymap->IsOwnBinding(name);
         }
         entries.push_back(std::move(entry));
     }
     std::stable_sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
+        if (a.isViewOwn != b.isViewOwn) {
+            return a.isViewOwn;
+        }
         return a.label < b.label;
     });
     return entries;
@@ -217,6 +221,10 @@ std::vector<size_t> ActionCatalog::Filter(const std::vector<Entry> &entries, con
             rank = 1000 + ((recentRank >= 0) ? recentRank : (int)kMaxRecent);
         } else if (recentRank >= 0) {
             rank = 2000 + recentRank;
+        }
+        // The view's own before the rest, but for an exact name
+        if ((rank > 0) && !entry.isViewOwn) {
+            rank += 10000;
         }
         ranked.emplace_back(rank, idx);
     }

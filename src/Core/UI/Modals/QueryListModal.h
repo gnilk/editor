@@ -46,6 +46,10 @@ namespace gedit {
         virtual std::u32string OnRowDetail(int idxRow) {
             return {};
         }
+        // A row's text set apart - bold (All Actions: the view's own actions)
+        virtual bool IsRowEmphasised(int idxRow) {
+            return false;
+        }
         // Screen lines per row - more when a subclass draws something under each row (the code a message points at)
         virtual int LinesPerRow() const {
             return 1;

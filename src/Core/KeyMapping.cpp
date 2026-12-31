@@ -331,6 +331,15 @@ std::vector<std::string> KeyMapping::KeyTexts(const std::string &actionName) con
     return texts;
 }
 
+bool KeyMapping::IsOwnBinding(const std::string &actionName) const {
+    if (!hasParent) {
+        return false;
+    }
+    return std::any_of(actionItems.begin(), actionItems.end(), [this, &actionName](const ActionItem::Ref &actionItem) {
+        return (actionItem->Name() == actionName) && (baseItems.count(actionItem.get()) == 0);
+    });
+}
+
 // Every action a keymap can name - the editor's and the toolkit's - sorted
 std::vector<std::string> KeyMapping::ActionNames() {
     std::vector<std::string> names;
@@ -886,6 +895,15 @@ bool KeyMapping::ResolveInheritance(const ConfigNode &cfgNode, const ParentResol
         // ActionItem is immutable after build, so sharing the Ref across keymaps is safe.
         for (auto &actionItem : parent->actionItems) {
             actionItems.push_back(actionItem);
+        }
+        // The base's bindings: the parent's own when it is the base, else what it inherited from it
+        hasParent = true;
+        if (parent->hasParent) {
+            baseItems = parent->baseItems;
+        } else {
+            for (auto &actionItem : parent->actionItems) {
+                baseItems.insert(actionItem.get());
+            }
         }
         // The parent's modifiers fill in what this keymap doesn't define itself
         for (auto &[modifier, mask] : parent->modifierMasks) {

@@ -25,11 +25,12 @@ namespace gedit {
             std::u32string label;
             std::vector<std::string> keys;      // empty: not bound in that keymap
             EditorAction action;
+            bool isViewOwn = false;             // the view's own (KeyMapping::IsOwnBinding) - listed first
         };
 
         static constexpr size_t kMaxRecent = 10;
     public:
-        // Every runnable action, by label, with the keys 'keymap' binds (none: no keys shown)
+        // Every runnable action with the keys 'keymap' binds (none: no keys shown) - the view's own first, each part by label
         static std::vector<Entry> Entries(const KeyMapping::Ref &keymap);
         // A runnable action by its name - as written, else ignoring case ('gotobase')
         static std::optional<Entry> Find(const std::string &name);
@@ -40,8 +41,8 @@ namespace gedit {
         static bool IsRunnable(const std::string &name);
 
         // The entries that match 'query', best first: every word of it (any order, any case) in the label, the name or
-        // a key. An exact name first, then labels starting with the first word, then the ones used last; the rest in
-        // the list's order. An empty query: the ones used last, then all.
+        // a key. An exact name first, then the view's own (Entry::isViewOwn) before the rest, each: labels starting with
+        // the first word, then the ones used last, the rest in the list's order. An empty query: the ones used last, then all.
         static std::vector<size_t> Filter(const std::vector<Entry> &entries, const std::u32string &query);
 
         // The actions run from the list or by name, last first - for this run of the editor

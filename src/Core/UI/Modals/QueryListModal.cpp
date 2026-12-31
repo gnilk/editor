@@ -210,12 +210,13 @@ void QueryListModal::DrawViewContents() {
         auto widthText = detail.empty() ? width : (width - (int)detail.size() - 1);
         auto text = rows[idxRow].substr(0, std::max(0, widthText));
         auto xDetail = rect.Width() - kMarginX - (int)detail.size();
+        auto emphasis = IsRowEmphasised(idxRow) ? kTextAttributes::kBold : kTextAttributes::kNormal;
         if (idxRow == idxSelected) {
             dc.FillLine(y, kTextAttributes::kInverted, ' ');
-            dc.DrawStringWithAttributesAt(kMarginX, y, kTextAttributes::kInverted, text);
+            dc.DrawStringWithAttributesAt(kMarginX, y, kTextAttributes::kInverted | emphasis, text);
             dc.DrawStringWithAttributesAt(xDetail, y, kTextAttributes::kInverted, detail);
         } else {
-            dc.DrawStringWithAttributesAt(kMarginX, y, kTextAttributes::kNormal, text);
+            dc.DrawStringWithAttributesAt(kMarginX, y, emphasis, text);
             dc.SetColor(dimmed, bg);
             dc.DrawStringWithAttributesAt(xDetail, y, kTextAttributes::kNormal, detail);
             dc.SetColor(fg, bg);

@@ -1,6 +1,6 @@
 //
 // All Actions (hitlist #111, JetBrains' Find Action): every action, its keys, filtered as you type - Enter runs the
-// selected one, Esc closes. Cmd+Shift+A / Ctrl+Shift+A for the view in focus; '.ea' (typed in the terminal) for the
+// selected one, Esc closes. The view's own actions (its keymap's, short of default_keymap) first, in bold. Cmd+Shift+A / Ctrl+Shift+A for the view in focus; '.ea' (typed in the terminal) for the
 // editor area. The keys shown are the target view's keymap's, never the list's own. The list and filter are
 // ActionCatalog's; running is ActionHelper::RunAction, after the list has closed - so the action reaches the view
 // the list was opened for, not the list.
@@ -32,6 +32,7 @@ namespace gedit {
     protected:
         std::vector<std::u32string> OnQuery(const std::u32string &query) override;
         std::u32string OnRowDetail(int idxRow) override;
+        bool IsRowEmphasised(int idxRow) override;
         void OnCommit(int idxRow) override;
         std::u32string OnStatusRow() override;
     private:

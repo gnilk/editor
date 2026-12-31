@@ -2,6 +2,13 @@
 
 What is built but not yet tried by hand. Tick when tried; drop a section when all of it is ticked.
 
+## 2026-12-31 - All Actions: the view's own keys first, in bold (on dev)
+
+- [ ] Cmd+Shift+A in a graph: the graph's and image view's actions first, in bold (Graph commit alone B, Graph commits C, Image zoom in E ...), then the rest as before
+- [ ] typing 'commit' there: the graph's commit actions before 'Commit line'
+- [ ] in the terminal: the terminal's own first; in the text editor: the list as it was (nothing bold)
+- [ ] the bold rows read well in the default theme and Dark 2026, selected and not
+
 ## 2026-12-30 - #119: `.ps`, what runs in the background (on dev)
 
 - [x] `.ps` in the editor on the editor repo (or the raytracer): a root line, its monitor running with events counted, git status idle with a last answer, the code index idle with files and symbols
@@ -29,11 +36,11 @@ What is built but not yet tried by hand. Tick when tried; drop a section when al
 
 ## 2026-12-30 - #116: a changed body's lines in a `~` row's tooltip (on dev)
 
-- [ ] `.run featurediff <base>` on a change that edits a method body: hovering its `~ Method()` row shows '~ Method(): its body changed - N lines added, M removed', then the lines
-- [ ] `+` lines green, `-` lines red, the rest (the count, '... N more lines') dark; the lines start at the method's own indentation
-- [ ] a long line is cut with '...'; the tooltip stays inside the view at the right and bottom edges
-- [ ] a box with more rows than fit ('... N more'): its tooltip lists the hidden rows' names only, not their lines
-- [ ] (12-31 fix) move the pointer slowly over a box's rows, down and up (raytracer commit 35 alone, Options): the tooltip is
+- [x] `.run featurediff <base>` on a change that edits a method body: hovering its `~ Method()` row shows '~ Method(): its body changed - N lines added, M removed', then the lines
+- [x] `+` lines green, `-` lines red, the rest (the count, '... N more lines') dark; the lines start at the method's own indentation
+- [x] a long line is cut with '...'; the tooltip stays inside the view at the right and bottom edges
+- [x] a box with more rows than fit ('... N more'): its tooltip lists the hidden rows' names only, not their lines
+- [x] (12-31 fix) move the pointer slowly over a box's rows, down and up (raytracer commit 35 alone, Options): the tooltip is
       always the row under the pointer's tip - also on the text near a row's bottom edge
 
 ## 2026-12-28 - #85 way C: a file changed on disk is merged (on `feature/disk-merge`)

@@ -53,6 +53,10 @@ std::u32string AllActionsModal::OnRowDetail(int idxRow) {
     return UnicodeHelper::utf8to32(keys);
 }
 
+bool AllActionsModal::IsRowEmphasised(int idxRow) {
+    return (idxRow >= 0) && ((size_t)idxRow < rowEntries.size()) && entries[rowEntries[idxRow]].isViewOwn;
+}
+
 void AllActionsModal::OnCommit(int idxRow) {
     if ((idxRow < 0) || ((size_t)idxRow >= rowEntries.size())) {
         return;

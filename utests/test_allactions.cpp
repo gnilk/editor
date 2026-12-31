@@ -29,6 +29,7 @@ extern "C" {
     DLL_EXPORT int test_allactions_keys(ITesting *t);
     DLL_EXPORT int test_allactions_keys_ofview(ITesting *t);
     DLL_EXPORT int test_allactions_keys_notmodal(ITesting *t);
+    DLL_EXPORT int test_allactions_viewown(ITesting *t);
     DLL_EXPORT int test_allactions_filter(ITesting *t);
     DLL_EXPORT int test_allactions_recent(ITesting *t);
     DLL_EXPORT int test_allactions_nearest(ITesting *t);
@@ -138,6 +139,32 @@ DLL_EXPORT int test_allactions_keys_ofview(ITesting *t) {
     TR_ASSERT(t, !FindEntry(graph, "GraphFocus")->keys.empty());
     // What the graph view inherits shows there too
     TR_ASSERT(t, !FindEntry(graph, "ShowOpenFiles")->keys.empty());
+    return kTR_Pass;
+}
+
+// The view's own actions - bound in its keymap or one it inherits short of the base (default_keymap) - first, so a
+// special view's keys are what the list opens on (2026-12-31, the user: "I can hardly remember how to navigate them").
+// The text view's keymap is the base: nothing is its own, the list as before
+DLL_EXPORT int test_allactions_viewown(ITesting *t) {
+    auto graph = ActionCatalog::Entries(KeyMappingCache::Instance().GetOrLoad("graphview_keymap"));
+    TR_ASSERT(t, FindEntry(graph, "GraphCommitAlone")->isViewOwn);
+    TR_ASSERT(t, FindEntry(graph, "GraphFocus")->isViewOwn);
+    // The image view's, which the graph view inherits - the zoom keys are its own too
+    TR_ASSERT(t, FindEntry(graph, "ImageZoomIn")->isViewOwn);
+    // The base's, though shown with their keys
+    TR_ASSERT(t, !FindEntry(graph, "ShowOpenFiles")->isViewOwn && !FindEntry(graph, "ShowOpenFiles")->keys.empty());
+    TR_ASSERT(t, !FindEntry(graph, "GotoBase")->isViewOwn);
+    // First in the list, and in the empty query's order
+    auto firstOther = std::find_if(graph.begin(), graph.end(), [](const ActionCatalog::Entry &entry) { return !entry.isViewOwn; });
+    TR_ASSERT(t, std::none_of(firstOther, graph.end(), [](const ActionCatalog::Entry &entry) { return entry.isViewOwn; }));
+    auto rows = ActionCatalog::Filter(graph, U"");
+    TR_ASSERT(t, !rows.empty() && graph[rows.front()].isViewOwn);
+    // A query still filters - the view's own matches first
+    auto commit = Names(graph, ActionCatalog::Filter(graph, U"commit"));
+    TR_ASSERT(t, !commit.empty() && FindEntry(graph, commit.front())->isViewOwn);
+
+    auto text = ActionCatalog::Entries(KeyMappingCache::Instance().GetOrLoad("default_keymap"));
+    TR_ASSERT(t, std::none_of(text.begin(), text.end(), [](const ActionCatalog::Entry &entry) { return entry.isViewOwn; }));
     return kTR_Pass;
 }
 

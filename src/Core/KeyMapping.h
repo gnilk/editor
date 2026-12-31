@@ -7,6 +7,7 @@
 
 #include <vector>
 #include <map>
+#include <set>
 #include <optional>
 #include <memory>
 #include <string>
@@ -62,6 +63,10 @@ namespace gedit {
         std::optional<std::string> KeyText(kAction action) const;
         // Every key bound to the named action ('GotoBase'), each once - All Actions shows them (#111)
         std::vector<std::string> KeyTexts(const std::string &actionName) const;
+        // Bound in this keymap, or one it inherits short of the base of its chain (the keymap with no 'inherit' -
+        // default_keymap): the view's own keys, which All Actions lists first. False in the base itself, and in a
+        // keymap built without the cache (no resolver: the bindings aren't told apart)
+        bool IsOwnBinding(const std::string &actionName) const;
         // Every action name a keymap can bind, sorted; the action one stands for (none: not an action)
         static std::vector<std::string> ActionNames();
         static std::optional<EditorAction> ActionByName(const std::string &actionName);
@@ -94,6 +99,8 @@ namespace gedit {
     private:
         bool isInitialized = false;
         std::vector<ActionItem::Ref> actionItems = {};
+        bool hasParent = false;
+        std::set<const ActionItem *> baseItems = {};    // the bindings from the base of the inherit chain
         // From the 'modifiers' tables: own first, then the inherited ones (first one in wins)
         std::map<kActionModifier, int> modifierMasks = {};
         std::vector<MouseBinding> mouseBindings = {};
